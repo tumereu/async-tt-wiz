@@ -1403,6 +1403,11 @@ internal object Events {
             val status = if (m.groupValues[2] == "untapped") ObjectFilter.Not(tapped) else tapped
             return EventPattern.ZoneChange(Filters.all(subject(m.groupValues[1], self) ?: return null, status), to = Zone.Battlefield)
         }
+        // avr chunk 01: "this Aura enters attached to a creature" (CR 303.4a, 603.6a)
+        Avr.ENTERS_ATTACHED_TO.matchEntire(text)?.let { m ->
+            return EventPattern.ZoneChange(Filters.all(subject(m.groupValues[1], self) ?: return null,
+                ObjectFilter.Attached(to = Objects.Each(Filters.noun(m.groupValues[2]) ?: return null))), to = Zone.Battlefield)
+        }
         ENTERS.matchEntire(text)?.let { m -> return EventPattern.ZoneChange(subject(m.groupValues[1], self) ?: return null, to = Zone.Battlefield) }
         PUT_INTO_GRAVEYARD_FROM_BATTLEFIELD.matchEntire(text)?.let { m ->
             // bro chunk 07: also "is put into exile from the battlefield" (a leaves-the-battlefield trigger, CR 603.10a)

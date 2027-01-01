@@ -2735,6 +2735,13 @@ internal class Sentences(
                     arcanum.api.Condition.Compare(Value.Count(Objects.AttachmentsOf(Objects.AttachedTo(Objects.Self), Filters.all(ObjectFilter.Not(ObjectFilter.Is(Objects.Self)),
                         ObjectFilter.Sub(Subtype(m.groupValues[1]))))), arcanum.api.Comparison.AtLeast, Value.Fixed(1))
                 }
+                // avr chunk 01: "Enchanted creature has intimidate as long as its controller controls no other creatures.": the enchanted creature's
+                // controller, who needn't be this Aura's (CR 303.4e), and creatures other than it
+                ?: Avr.ITS_CONTROLLER_CONTROLS_NO_OTHER.matchEntire(text)?.takeIf { Rtr.ATTACHED_SUBJECT.find(rest)?.range?.first == 0 }?.let { m ->
+                    val attached = Objects.AttachedTo(Objects.Self)
+                    arcanum.api.Condition.Not(arcanum.api.Condition.Exists(Filters.all(ObjectFilter.Not(ObjectFilter.Is(attached)), Filters.noun(m.groupValues[1]) ?: return@let null,
+                        ObjectFilter.ControlledBy(PlayerFilter.Is(Players.ControllerOf(attached)))), atLeast = 1))
+                }
                 // vow chunk 03: "This creature can't be blocked as long as it's attacking alone.", "Enchanted creature can't be blocked as long as
                 // it's attacking alone.": "it" is the subject of the ability
                 ?: Vow.ITS_AT_START.matchEntire(text)?.let { i -> Vow.SUBJECT_AT_START.find(rest)?.let { s ->
@@ -4357,7 +4364,10 @@ internal class Sentences(
     private fun that(trigger: arcanum.api.Trigger.On): Objects = when (val event = trigger.events.first()) {
         // grn chunk 04: "Whenever another creature you control enters or dies, … that creature …": the object each move tests, the creature that
         // entered or the one that died as it last existed (CR 603.6a, 603.10a); grn sweep: also with another kind of event ([sharedRole])
-        is EventPattern.ZoneChange -> Objects.EventObject(sharedRole(trigger, if (event.to == Zone.Battlefield) EventRole.After else EventRole.Before))
+        // avr chunk 01: "When this Aura enters attached to a creature, … that creature": what it entered attached to, also once the Aura has moved
+        // on or left (CR 608.2c, 608.2h)
+        is EventPattern.ZoneChange -> if (trigger.events.all { EventRole.To in arcanum.api.DefinitionChecks.eventRoles(it) }) Objects.EventObject(EventRole.To)
+            else Objects.EventObject(sharedRole(trigger, if (event.to == Zone.Battlefield) EventRole.After else EventRole.Before))
         is EventPattern.Discard -> Objects.EventObject(arcanum.api.EventRole.After)
         is EventPattern.Unattach -> Objects.EventObject(arcanum.api.EventRole.From)
         is EventPattern.Attach -> Objects.EventObject(arcanum.api.EventRole.To) // otj
@@ -21998,13 +22008,14 @@ internal class Sentences(
         // trample, and haste." (CR 613.4c, 613.1f)
         // rna chunk 05: "Enchanted creature has defender and loses flying." (no bonus: only with a keyword lost, a plain "has" line is
         // another rule's)
+        // avr chunk 01: "Enchanted creature loses flying." alone
         Blb.ATTACHED_GETS_HAS_LOSES.matchEntire(line)?.let { m ->
             fun keywords(text: String) = text.split(LazyRegexes.AND_LIST).map { OracleParser.keyword(it) }
             val has = m.groupValues[3].takeIf { it.isNotEmpty() }?.let { keywords(it) }
             val loses = m.groupValues[4].takeIf { it.isNotEmpty() }?.let { keywords(it) }
             val bonus = m.groupValues[1].takeIf { it.isNotEmpty() }
             if (has == null && loses == null) return null
-            if (bonus == null && (has == null || loses == null)) return null
+            if (bonus == null && loses == null) return null
             if (has?.contains(null) == true || loses?.contains(null) == true) return null
             val mechanics = listOfNotNull<Mechanic>(bonus?.let { Mechanic.ModifyPowerToughness(Value.Fixed(it.toInt()), Value.Fixed(m.groupValues[2].toInt())) }) +
                 listOfNotNull(has?.let { Mechanic.GainAbilities(it.filterNotNull()) }) +
@@ -25827,7 +25838,7 @@ internal class Sentences(
         val IT_IS = Regex("""(?:that creature|that permanent|that target|that card|it)(?: (is|isn't|was|wasn't)|'s) (?:an? )?(.+)""")
         // one chunk 03: "enchanted creature gets an additional +1/+0 and has first strike" (in addition to its other bonus, CR 613.4c)
         // rna chunk 05: also no bonus ("Enchanted creature has defender and loses flying.")
-        val ATTACHED_GETS_HAS_LOSES = Regex("""(?:Equipped|Enchanted) creature (?:gets (?:an additional )?([+-]\d+)/([+-]\d+)(?: and )?)?(?:has ([a-z ,]+?))?(?: and loses ([a-z ,]+?))?\.""")
+        val ATTACHED_GETS_HAS_LOSES = Regex("""(?:Equipped|Enchanted) creature (?:gets (?:an additional )?([+-]\d+)/([+-]\d+)(?: and )?)?(?:has ([a-z ,]+?))?(?:(?: and )?loses ([a-z ,]+?))?\.""")
         // eld chunk 06a: also "up to X" (Dance of the Manse)
         val RETURN_COUNTED_FROM_GRAVEYARD = Regex("""[Rr]eturn (up to )?(two|three|four|five|X) target (.+?) from your graveyard to (your hand|the battlefield)\.""")
         val DESTROY_N_TARGETS = Regex("""[Dd]estroy (two|three|X) target (.+)\.""") // thb chunk 07b: X
@@ -33881,10 +33892,12 @@ internal class Sentences(
                 condition = has, affects = Affected.Objects(Objects.Self))
         }
         // isd chunk 06: "Creatures you control enter as a copy of this creature." (a replacement on how they enter, CR 614.1c, 707.9; not optional)
-        Isd.ENTER_AS_COPY_OF_SELF.matchEntire(line)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->
+        // avr chunk 01: also "… enter as a copy of enchanted creature." (the creature this Aura is attached to as they enter, CR 303.4, 614.12)
+        Isd.ENTER_AS_COPY_OF.matchEntire(line)?.let { m ->
+            val of = if (isSelf(m.groupValues[2])) Objects.Self else attachedSubject(m.groupValues[2]) ?: return@let
             val filter = Filters.noun(m.groupValues[1].replaceFirstChar { it.lowercase() }) ?: return@let
             return Ability.Static(listOf(Mechanic.Replacement(EventPattern.ZoneChange(filter, to = Zone.Battlefield),
-                modify = listOf(Modification.EntersAsCopy(ObjectFilter.Is(Objects.Self), optional = false)))), affects = Affected.Objects(Objects.Self))
+                modify = listOf(Modification.EntersAsCopy(ObjectFilter.Is(of), optional = false)))), affects = Affected.Objects(Objects.Self))
         }
         // isd chunk 06: "Spells with the chosen name can't be cast." (by any player, CR 101.2; the name chosen as it entered, CR 607.2d)
         if (line == "Spells with the chosen name can't be cast.")
@@ -41781,6 +41794,14 @@ internal class Sentences(
             val each = Filters.noun(m.groupValues[1]) ?: return null
             val target = context.target(Filters.slotName(m.groupValues[2]), Filters.noun(m.groupValues[2]) ?: return null)
             return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.CopyOf(target)), Affected.Objects(Objects.Each(each)), arcanum.api.Duration.Indefinitely)))
+        }
+        // avr chunk 01: "each other nontoken creature you control becomes a copy of that creature." (the objects as it resolves, for good, CR 611.2a,
+        // 611.2c, 707.2)
+        Avr.EACH_BECOMES_COPY_OF_THAT.matchEntire(sentence)?.let { m ->
+            val that = gtcSubject(m.groupValues[3], context) ?: return null
+            val each = Filters.noun(m.groupValues[2]) ?: return null
+            val affected = if (m.groupValues[1].isEmpty()) each else Filters.all(ObjectFilter.Not(ObjectFilter.Is(that)), each)
+            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.CopyOf(that)), Affected.Objects(Objects.Each(affected)), arcanum.api.Duration.Indefinitely)))
         }
         // ecl chunk 11: "The owner of target spell or creature puts it on their choice of the top or bottom of their library." (CR 401.4)
         Ecl.OWNER_PUTS_TOP_OR_BOTTOM.matchEntire(sentence)?.let { m ->

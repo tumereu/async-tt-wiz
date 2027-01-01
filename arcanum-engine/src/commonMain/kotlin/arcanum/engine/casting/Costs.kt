@@ -602,6 +602,13 @@ internal object Costs {
         else -> false
     }
 
+    /** The cards a cost discarding at random picks among (CR 701.9b) from [player]'s hand but for [but]; null for any other part. */
+    fun randomDiscard(snap: Snapshot, player: PlayerId, but: Set<ObjectId>, part: CostPart, eval: Evaluator): ObjectChoice? {
+        val choose = (part as? CostPart.Discard)?.takeIf { it.random }?.what as? CostObjects.Choose ?: return null
+        val among = snap.state.cardsIn(Zone.Hand, player).filter { it !in but && eval.matches(choose.filter, it) }
+        return ObjectChoice(among, choose.count?.let { eval.value(it) } ?: 0, null, describe(part), null)
+    }
+
     /** The objects [part] names, chosen or not, a keyword action's too; null when it names none. */
     private fun named(part: CostPart): CostObjects? = when (part) {
         // CR 701.4a: beholding is revealing a card from the hand or choosing a permanent you control

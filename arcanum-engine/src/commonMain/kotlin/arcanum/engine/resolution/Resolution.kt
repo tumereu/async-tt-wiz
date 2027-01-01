@@ -197,42 +197,53 @@ internal object Resolution {
         while (true) {
             val item = c.left ?: recorder.state.stackItems[c.item] ?: return Progress.Done
             val steps = stepsOf(item)
-            val mark = recorder.changes.size
-            val act = Act(recorder, Asker(c.answers, "${c.item}/${c.step}")).also { it.resolving = item; it.searches = c.searches }
+            // jou fixes 3: a step that has done something already as it asked ([Continuation.Resolving.kept]) is redone on the game as it was, and only what is new passed on
+            val done = c.kept
+            val on = if (done.isEmpty()) recorder else Recorder(arcanum.engine.casting.AfterMana.before(recorder.state, done, c.keptFrom), prefs = recorder.prefs).also { it.asked = recorder.asked }
+            c = c.copy(kept = emptyList(), keptFrom = 0)
+            fun passOn() { if (on !== recorder) arcanum.engine.casting.AfterMana.passOn(recorder, done, on) }
+            val mark = on.changes.size
+            val counter = on.state.timestampCounter
+            val act = Act(on, Asker(c.answers, "${c.item}/${c.step}")).also { it.resolving = item; it.searches = c.searches }
             try {
                 // dsk gaps: "Do this only once each turn" (CR 603.2h): once its action was taken this turn, it does nothing
                 val once = (item.ability as? Ability.Triggered)?.takeIf { it.actionOncePerTurn } != null
-                if (once && c.step == 0 && arcanum.engine.trigger.Triggers.actionTaken(recorder.state, item.source, item.origin, item.controller)) {
+                if (once && c.step == 0 && arcanum.engine.trigger.Triggers.actionTaken(on.state, item.source, item.origin, item.controller)) {
+                    passOn()
                     c = c.copy(step = steps.size)
                     continue
                 }
                 // cr 49, CR 610.3: an "until" return a player leaving the game caused that asked something as it entered ([GameEnd.concede]): before the
                 // step goes on; its answers are its own
-                if (recorder.state.triggered.any { it.oneShot }) {
+                if (on.state.triggered.any { it.oneShot }) {
                     arcanum.engine.trigger.Triggers.runOneShots(act)
+                    passOn()
                     c = c.copy(answers = c.answers.filterIsInstance<Answer.Given>())
                     continue
                 }
                 if (c.step < steps.size) {
                     val scope = Scope(act, causeOf(act, partOf(item, c.step)), partNames(item, c.step, c.names), item.event)
                     Steps.run(scope, steps[c.step])
-                    if (once && c.step == actionStep(steps) && actionDone(steps[c.step], scope, changedSince(recorder, mark))) {
+                    if (once && c.step == actionStep(steps) && actionDone(steps[c.step], scope, changedSince(on, mark))) {
                         actionTakenBy(act, item)
                     }
                     // CR 701.20a, 701.20e: what the step showed a player stays shown to them for the steps left
-                    c = c.copy(shown = arcanum.engine.action.Knowledge.shownSoFar(recorder, mark, c.shown))
+                    c = c.copy(shown = arcanum.engine.action.Knowledge.shownSoFar(on, mark, c.shown))
                     // Its card may have left the Stack (CR 400.7): the item stays with the flow for the steps left
-                    val left = c.left ?: item.takeIf { it.id !in recorder.state.stackItems }
+                    val left = c.left ?: item.takeIf { it.id !in on.state.stackItems }
                     c = c.copy(step = c.step + 1, names = scope.names, answers = emptyList(), left = left, searches = act.searches)
+                    passOn()
                 } else {
                     if (c.left == null) finish(act, item, fizzled = false)
+                    passOn()
                     return Progress.Done
                 }
             } catch (n: NeedDecision) {
                 // CR 701.20a: what the step revealed before it stopped stays revealed while the decision waits
-                val reveals = arcanum.engine.action.Knowledge.revealsSince(recorder, mark)
-                recorder.rollback(mark)
-                return Progress.Waiting(Pending(n.decision, c, reveals, n.about, act.answeredFor.toList(), n.secret, n.group, act.voting))
+                val reveals = arcanum.engine.action.Knowledge.revealsSince(on, mark)
+                val kept = arcanum.engine.casting.AfterMana.keep(on, mark)
+                passOn()
+                return Progress.Waiting(Pending(n.decision, c.copy(kept = kept, keptFrom = if (kept.isEmpty()) 0 else counter), reveals, n.about, act.answeredFor.toList(), n.secret, n.group, act.voting))
             }
         }
     }

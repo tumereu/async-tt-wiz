@@ -30,8 +30,9 @@ class PickOnTableTest : E2e() {
 
     /** A game with Alice holding at least these cards (by name, how many); both have kept. */
     private fun start(aliceDeck: TestDeck, aliceHolds: Map<String, Int>, aliceSettings: PlaySettings? = null) {
-        startGame(aliceDeck, TestDeck.glimmers(), aliceSettings = aliceSettings, deal = { a, _ ->
-            aliceHolds.all { (name, n) -> hand(a).count { it == name } >= n }
+        // Bob holds a free Glimmer: he could respond, so what Alice casts stays on the Stack until he passes (his Quick passes by itself without)
+        startGame(aliceDeck, TestDeck.glimmers(), aliceSettings = aliceSettings, deal = { a, b ->
+            aliceHolds.all { (name, n) -> hand(a).count { it == name } >= n } && "Idle Glimmer" in hand(b)
         })
         bothOpen()
         bothKeep(bobAway = false)

@@ -108,7 +108,7 @@ object UndoEntries {
             is Input.DeclareAttackers -> EntryStep.Attackers
             is Input.DeclareBlockers -> EntryStep.Blockers
             is Input.Answer -> step.changes.firstNotNullOfOrNull { (it as? Change.PendingSet)?.before }
-                ?.takeIf { it.decision.player == me }?.let { stepOf(it.continuation) }
+                ?.takeIf { e.decidedBy(me, it.decision.player) }?.let { stepOf(it.continuation) }
             else -> null
         }
     }
@@ -118,9 +118,9 @@ object UndoEntries {
     private fun movesOn(e: GameEvent): Boolean = e.engine?.changes.orEmpty().any { c ->
         c is Change.Step || c is Change.Combat && c.before?.firstStrikeStep != c.after?.firstStrikeStep }
 
-    /** Whether [e]'s first input is [me]'s pass. */
+    /** Whether [e]'s first input is [me]'s pass: their own, or one they made for a player they control (TRN-172). */
     fun ownPass(e: GameEvent, me: PlayerId): Boolean =
-        e.engine?.steps?.firstNotNullOfOrNull { it.input } == Input.PassPriority(me)
+        (e.engine?.steps?.firstNotNullOfOrNull { it.input } as? Input.PassPriority)?.let { e.decidedBy(me, it.player) } == true
 
     /**
      * The index of the first event of [me]'s group for [step] that runs back from [from] (inclusive, an index in [events]),

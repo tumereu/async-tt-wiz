@@ -124,6 +124,8 @@ class TableBoardWire(
     val definitions: List<String>? = null,
     val state: StateRef? = null,
     val viewer: String? = null,
+    /** Whose device shows it, when the board is drawn from another player's side ([org.asyncttwiz.protocol.game.EngineView.actor]); null: [viewer]. */
+    val actor: String? = null,
     /** What the viewer may see of the state, as the list of the board decoded before it changed. */
     val visible: ListDelta<ObjectId>? = null,
     val computed: ComputedBoard.Wire? = null,

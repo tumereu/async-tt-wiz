@@ -50,7 +50,7 @@ fun TableToolkitScreen(toolkit: TableToolkitController, play: TableBoard, game: 
         popup?.bounds, popup?.owner == null || popup.owner == toolkit.viewer),
         LocalPlayerAccounts provides listOf(game.inviter, game.recipient).associateBy { it.accountId }) {
     if (bound != null && toolkit.panel == null) EngineCardMenu(toolkit, play, bound, names, enabled)
-    toolkit.player?.let { PlayerPanel(play, it, toolkit.viewer, toolkit::dismiss) }
+    toolkit.player?.let { PlayerPanel(play, it, toolkit.account, toolkit::dismiss) }
 
     // STK-048: picking a target on the Stack, its list opens in place with the legal entries glowing
     if (toolkit.stackTargeting) ManageStackDialog(play, toolkit.viewer, toolkit::closeStackTargets, names = names,
@@ -59,7 +59,7 @@ fun TableToolkitScreen(toolkit: TableToolkitController, play: TableBoard, game: 
         "manageStack" -> ManageStackDialog(play, toolkit.viewer, toolkit::dismiss, names = names)
         "table" -> {
             TableActionMenu(play, toolkit.table, toolkit::dismiss, perform = toolkit::perform, names = names, onTimeline = onTimeline, onLog = onLog,
-                suggestionWaits = gameActionsBlocked, settings = toolkit.assumeReveals?.let { change -> GameSettingsAccess(game, toolkit.viewer, change) }, autoplay = autoplay,
+                suggestionWaits = gameActionsBlocked, settings = toolkit.assumeReveals?.let { change -> GameSettingsAccess(game, toolkit.account, change) }, autoplay = autoplay,
                 macros = macros)
         }
         "deck" -> DeckViewPanel(play, toolkit.viewer, toolkit::dismiss)

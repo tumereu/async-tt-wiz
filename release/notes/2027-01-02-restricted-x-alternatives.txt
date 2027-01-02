@@ -1,0 +1,1 @@
+3: Rules fix: convoke, improvise, delve and assist can now pay for an X that only certain colors of mana may be spent on, and paying life for black mana no longer can.

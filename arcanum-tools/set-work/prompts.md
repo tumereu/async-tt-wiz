@@ -26,7 +26,7 @@ SET-WORK <code> chunk <NN>
 
 Worktree: <wt> (branch set/<code>; work there by absolute path, never in another checkout).
 Plan: <plan>, your chunk: chunks/<NN>.md.
-Start with `arcanum-tools/set-work/bin/sync-master.sh <CODE>` in <wt>; if it reports a conflict with master, resolve it as it says (then it runs again) and check the result with `arcanum-tools/set-work/bin/set-tests.sh <code>`.
+Start with `arcanum-tools/set-work/bin/sync-master.sh <CODE> <NN>` in <wt>, before you read the chunk file (it takes out cards another plan did or is doing); if it reports a conflict with master, resolve it as it says (then it runs again) and check the result with `arcanum-tools/set-work/bin/set-tests.sh <code>`.
 [If the last merge to master or the rotating run on master failed: First fix: <the failures merge-to-master.sh or the run's result file printed>.]
 
 Follow <wt>/arcanum-tools/set-work/worker-brief.md.

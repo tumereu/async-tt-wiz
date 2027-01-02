@@ -25,27 +25,33 @@ internal class EngineTableKit(val scenario: EngineCombatScenario = EngineCombatS
     val bob = scenario.bob
     val me = PlayerId(f.a)
     val other = PlayerId(f.b)
-    val routes = EngineTableRoutes(f.a, { alice }, {}, { alice.play() }).apply { opponentName = "Bob" }
+    val routes = EngineTableRoutes(f.a, { alice }, {}, { alice.play() }).apply { opponentName = "Bob"; ownName = "Alice" }
     val toolkit = toolkit(f.a, alice, routes)
-    val bobRoutes = EngineTableRoutes(f.b, { bob }, {}, { bob.play() }).apply { opponentName = "Alice" }
+    val bobRoutes = EngineTableRoutes(f.b, { bob }, {}, { bob.play() }).apply { opponentName = "Alice"; ownName = "Bob" }
     val bobToolkit = toolkit(f.b, bob, bobRoutes)
+    /** TRN-172, CMB-108: Alice's own table while it is drawn from Bob's side, made when the table turns to it, as the table screen makes one for
+     * the side drawn: the one made last is whose open cast her Undo drops (STK-025). */
+    val controlToolkit by lazy { toolkit(f.b, alice, routes, account = f.a) }
+    /** Alice's table as it is drawn now: from her own side, or from Bob's. */
+    val drawn get() = if (routes.seat == f.b) controlToolkit else toolkit
     val scope get() = TableActionScope(f.game.id, alice.play().playId)
 
-    private fun toolkit(viewer: String, game: EngineGame, routes: EngineTableRoutes) =
+    private fun toolkit(viewer: String, game: EngineGame, routes: EngineTableRoutes, account: String = viewer) =
         TableToolkitController(viewer, { game.play() }, { routes.canAct() && routes.review == null },
             { action, _ -> routes.local(listOf(action)) }, playBatch = { actions, id -> routes.local(actions, id) }, engine = routes,
             // As the app's table: at it whoever's move it is (TRN-064, STK-034)
-            atTable = { routes.review == null })
+            atTable = { routes.review == null }, account = account)
 
     fun state(): GameState = alice.device.model.engine
     fun atw(id: ObjectId): String = (id as ObjectId.Card).card.value
     fun hand(name: String, player: PlayerId = me): List<ObjectId> = scenario.cards(state(), player, state().player(player).hand, name)
     fun field(name: String, player: PlayerId = me): List<ObjectId> = scenario.cards(state(), player, state().battlefield, name)
 
-    /** [viewer]'s scene of their own table (portrait). */
+    /** [viewer]'s scene of their own table (portrait), from the side it is drawn from (TRN-172). */
     fun scene(viewer: String = f.a): TableScene = (if (viewer == f.a) alice else bob).play().let { play ->
-        TablePresentation.scene(f.game, play, viewer, 412f, 892f, false,
-            (if (viewer == f.a) toolkit else bobToolkit).layoutState.value, handRow = HandRow.cards(play, viewer), appearance = PhoneCardAppearance)
+        val side = play.engine?.viewer?.value ?: viewer
+        TablePresentation.scene(f.game, play, side, 412f, 892f, false,
+            (if (viewer == f.a) drawn else bobToolkit).layoutState.value, handRow = HandRow.cards(play, side), appearance = PhoneCardAppearance)
     }
 
     /** The table item of [card] in [viewer]'s scene: its real card (not a combat or Stack copy) in [zone]. */
@@ -58,7 +64,7 @@ internal class EngineTableKit(val scenario: EngineCombatScenario = EngineCombatS
         scene(viewer).items.first { it.zone == zone && it.owner == owner && it.kind == TableItemKind.PILE }
 
     /** A tap on [item] as a finger makes it on [viewer]'s table (the gesture's single tap, after the double-tap window). */
-    fun tap(item: TableItem, by: TableToolkitController = toolkit, viewer: String = f.a) {
+    fun tap(item: TableItem, by: TableToolkitController = drawn, viewer: String = f.a) {
         val (gestures, _) = gestures(by, viewer)
         gestures.down(item.bounds.center, 0); gestures.up(item.bounds.center, 40); gestures.tick(1_000)
     }
@@ -153,7 +159,8 @@ internal class EngineTableKit(val scenario: EngineCombatScenario = EngineCombatS
     /** Settles until [done] (at most [rounds] times), failing with [what] when it never holds. */
     fun playOn(what: String, rounds: Int = 20, bobActs: Boolean = true, done: () -> Boolean) {
         repeat(rounds) { if (done()) return; settle(bobActs) }
-        if (!done()) fail("$what: ${state().turn}; Alice: ${alice.device.status}; Bob: ${bob.device.status} at ${bob.device.model.engine.turn.step}")
+        if (!done()) fail("$what: ${state().turn}; Alice: ${alice.device.status}; Bob: ${bob.device.status} at ${bob.device.model.engine.turn.step}\n" +
+            "Alice's device: ${alice.device.recentRecord(25).joinToString("\n  ") { it.take(300) }}\n${AppLog.text().lines().takeLast(25).joinToString("\n  ") { it.take(300) }}")
     }
 
     /** Alice's own Main 1 with priority, the Stack empty. */

@@ -355,7 +355,7 @@ fun TableSurface(game: GameSummary, play: TableBoard, accountId: String, landsca
         val computed = LocalComputedBoard.current
         // CMB-028: the viewer declares attackers: the band's lanes keep room for the next
         val attackerSlots = !runtime.reviewing && writable && toolkit?.combat?.readyOrLast(play)?.choices
-            ?.let { it.attackers && it.declaring == accountId } == true
+            ?.let { it.attackers && play.declares(it, accountId) } == true
         // STK-024: what pays the open payment lies in its own pile, to the right of its stack
         val paying = if (runtime.reviewing) emptySet() else toolkit?.paySources().orEmpty()
         val shownLayout = layoutShown.value
@@ -405,7 +405,7 @@ fun TableSurface(game: GameSummary, play: TableBoard, accountId: String, landsca
         val targetScene = Snapshot.withoutReadObservation { sceneNow.value.scene }
         // One interpolated scene feeds Canvas, hit testing AND semantic nodes. No destination-only overlays.
         val animation = remember(play.playId, accountId) { HistorySceneAnimation(targetScene) }
-        val movePreferences = rememberCardMovePreferences(accountId)
+        val movePreferences = rememberCardMovePreferences(runtime.account ?: accountId)
         val moveMultiplier by movePreferences.multiplierState()
         SideEffect { animation.cardMoveSpeedDpPerMs = DEFAULT_CARD_MOVE_SPEED * moveMultiplier }
         val progress = remember(animation) { androidx.compose.animation.core.Animatable(1f) }
@@ -585,7 +585,7 @@ fun TableSurface(game: GameSummary, play: TableBoard, accountId: String, landsca
             } finally { coordinator.cancel(); preview = coordinator.preview }
         }) {
             // Read while drawing: its fade (a turn's change) redraws the bars only, recomposing nothing
-            val barColor = animateColorAsState(tableBarColor(play.board, accountId, runtime.reviewing), tween(200), label = "Table bars")
+            val barColor = animateColorAsState(tableBarColor(play.board, runtime.account ?: accountId, runtime.reviewing), tween(200), label = "Table bars")
             val bars = Modifier.drawBehind { drawRect(barColor.value) }
             // A cast or an Automatum decision choosing targets (I-D6): its legal targets glow
             val castGlow = toolkit?.cast?.glow(play).orEmpty() + toolkit?.flows?.glow(play).orEmpty()
@@ -698,7 +698,7 @@ fun TableSurface(game: GameSummary, play: TableBoard, accountId: String, landsca
                     .filter { it.kind == TableItemKind.CARD && it.zone == PlayZone.HAND && it.owner == accountId }
                     .associate { it.id to minOf(targetAlphas[it.id] ?: 1f, HAND_DIMMED) }
                 drawTable(frame.scene, accountId, play.board.turn.accountId, preview, alphas, artwork, drawCache,
-                    presenceDot, glows.targets, glows.playable, shaking?.let { it.id to shakeOffset.value }?.takeIf { it.second != 0f }, raisedSources,
+                    presenceDot, runtime.account, glows.targets, glows.playable, shaking?.let { it.id to shakeOffset.value }?.takeIf { it.second != 0f }, raisedSources,
                     attackable = glows.attack, expandGlow = glows.expand, mana = glows.mana, pressed = pressGlow.value, picked = glows.picked, pileBadges = false,
                     // WEB-140: what the mouse is over on the desktop table (not while it is on a hand card's chips above it)
                     hovered = mouse.hovered?.takeIf { desktopFrame != null && !desktopHover.overChips && it.kind != TableItemKind.HAND }?.id,
@@ -774,7 +774,7 @@ fun TableSurface(game: GameSummary, play: TableBoard, accountId: String, landsca
                 DEFAULT_CARD_MOVE_SPEED * moveMultiplier, flying = { progress.isRunning })
             // LOB-136, LOB-137 (owner, 2026-11-08): chat messages as speech bubbles at the life squares, over what lies there;
             // last here, so a tap on the other player's takes that tap from the table and its chips
-            runtime.chatBubbles?.let { ChatBubblesOverlay(scene, accountId, it, tableWidth, tableHeight) }
+            runtime.chatBubbles?.let { ChatBubblesOverlay(scene, runtime.account ?: accountId, it, tableWidth, tableHeight) }
             // WEB-026: the quick look of the card the mouse rests on, in a scope of its own: its coming and going recomposes only
             // it. Inside the table's own box, whose mouse and gestures get every move and click over it: nothing to press, it
             // never takes them from the table (as a box over it, the mouse moving onto it kept it shown and a click on the card
@@ -804,7 +804,7 @@ fun TableSurface(game: GameSummary, play: TableBoard, accountId: String, landsca
             LocalPromptOpenings provides openings.takeIf { desktopGeometry != null }) {
         TableBoardOverlays(game, play, accountId, runtime, scene, rendered, sceneNow)
         // WEB-020: on the desktop table the top row is the screen's, above the table
-        if (desktopGeometry == null) TableChromeHeader(game, play, accountId, landscape, runtime, toolkit, compactHeader, scene.appearance)
+        if (desktopGeometry == null) TableChromeHeader(game, play, runtime.account ?: accountId, landscape, runtime, toolkit, compactHeader, scene.appearance)
         CardPanelHeaders(scene, accountId, toolkit)
         TableControlsLayer(game, play, accountId, landscape, connected, runtime, toolkit, scene)
         // WEB-017: the right chat dock, under the table's popups and panels

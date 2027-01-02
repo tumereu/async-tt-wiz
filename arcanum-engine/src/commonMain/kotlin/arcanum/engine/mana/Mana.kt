@@ -1401,6 +1401,10 @@ internal object Mana {
             ManaSymbol.Colorless -> listOf(Need(i, listOf(listOf(colorless)), false, false))
             ManaSymbol.Snow -> listOf(Need(i, listOf(listOf { p: Payer -> p.snow }), false, false))
             is ManaSymbol.Variable -> emptyList()
+            // m12, CR 107.4b: the restriction is on the mana spent: a creature, an artifact or a card pays for it as for any generic mana (CR 702.51a, 702.66a, 702.126a);
+            // not for a waterbend cost, whose own generic mana alone is paid by tapping (CR 701.67b)
+            is ManaSymbol.GenericOf -> listOf(Need(i, listOf(listOf { p: Payer ->
+                if (p.unit == null) (p.use as? ManaUse.Special)?.way != ManaPaymentWay.Waterbend else any(p) && s.colors.any { it in p.colors } }), false, false))
             is ManaSymbol.Hybrid -> listOf(Need(i, listOf(listOf(color(s.first)), listOf(color(s.second))), false, false))
             is ManaSymbol.GenericHybrid -> listOf(Need(i, listOf(listOf(color(s.color)), List(s.amount) { any }), false, false))
             is ManaSymbol.ColorlessHybrid -> listOf(Need(i, listOf(listOf(colorless), listOf(color(s.color))), false, false))

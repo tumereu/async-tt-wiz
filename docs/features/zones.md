@@ -13,7 +13,7 @@ also lets you look through your deck as you play it, which changes nothing in th
 
 ## Hands
 
-- **ZON-001** Your hand row shows your cards face up. The other player's hand shows card backs. (r64)
+- **ZON-001** Your hand row shows your cards face up. The other player's hand shows card backs, but for a turn or combat of theirs you control (TRN-172). (r64)
 - **ZON-125** In portrait the other player's hand is a small fan of card backs in their life and pile row, after their piles (their dungeon too) and never over them, with its count at its right; it has no row of its own (the battlefields take that room). (r64, owner 2026-11-29)
 - **ZON-126** In landscape (phone layout) the other player's hand is their hand row in the top bar, looking just like yours (TBL-009); on the desktop table it is the same small fan as in portrait, with its count in their seat header, after their piles (WEB-016). (r64)
 - **ZON-127** Holding one of the other player's hand cards inspects it as a covered card (TBL-109); cards of their hand that are revealed or looked at open in a panel (HIS-110). A look at a hand ("Look at target player's hand.") opens a panel above the looker's hand titled "You look at Bob's hand" with its cards and OK, and one above the hand's owner's titled "Alice looks at your hand" with the cards looked at, each with the reveal's stops, refusals and OK; not when a choice of the looker's shows those cards (STK-225). (r64; owner, 2026-12-01)

@@ -140,6 +140,8 @@ internal object Payment {
         // (CR 106.6: spent to cast this spell, so mana restricted to such spells pays; CR 800.4f: not paid by a player who left)
         val assisted = plan.choices.assist?.let { a ->
             if (a.player == null || plan.assistPaid <= 0) return@let null
+            // m12: read before that mana is gone from the game
+            plan.manaToPay
             // cr 54, CR 800.4f: what they paid before they left the game stays paid
             Assisted(a.player, a.spent ?: payAssist(act, plan, a.player, a.uses ?: refuse("The assisting player hasn't paid")).also { act.assisted(a.player, plan.sourceId, it) })
         }
@@ -230,7 +232,17 @@ internal object Payment {
 
     /** CR 702.132a: [player] pays the part of [plan]'s generic mana they said they would, with [uses]; returns the mana spent. */
     private fun payAssist(act: Act, plan: Plan, player: PlayerId, uses: List<ManaUse>): List<ManaUnit> =
-        payOnResolution(act, player, ManaCost(listOf(arcanum.api.ManaSymbol.Generic(plan.assistPaid))), uses, spell = plan)
+        payOnResolution(act, player, plan.assistCost(plan.assistPaid), uses, spell = plan)
+
+    // m12
+    /** The mana [payAssist] would spend, tried on a copy of the game; null when paying asks something first or [uses] don't pay. */
+    fun assistMana(state: arcanum.engine.state.GameState, plan: Plan, player: PlayerId, uses: List<ManaUse>): List<ManaUnit>? = try {
+        payAssist(Act(Recorder(state.deepCopy()), Asker.NONE).also { it.underway = 1 }, plan, player, uses)
+    } catch (_: arcanum.engine.action.NeedDecision) {
+        null
+    } catch (_: IllegalArgumentException) {
+        null
+    }
 
     /** reaudit cr 27: refuses [uses] that don't pay the assisting player's part of [plan] as they answer (CR 118.3), tried on a copy of the game: the
      * caster, who is asked for the rest next, can't change them. What paying would ask is asked when it is paid. */
@@ -307,8 +319,8 @@ internal object Payment {
             }
         }
         val payers = plan.spendingAt(board).pool(funds) + specialPayers
-        if (Mana.leastMana(cost, lifeFor) > payers.size) refuse("That doesn't pay $cost")
-        val used = Mana.assign(Mana.needs(cost, lifeFor), payers) ?: refuse("That doesn't pay $cost")
+        if (Mana.leastMana(cost, lifeFor) > payers.size) refuse("That doesn't pay ${cost.shown()}")
+        val used = Mana.assign(Mana.needs(cost, lifeFor), payers) ?: refuse("That doesn't pay ${cost.shown()}")
         // CR 107.4f, 119.4: 2 life for each Phyrexian symbol paid with life, only with that much life
         if (lifeFor.isNotEmpty()) {
             val life = 2 * lifeFor.size
@@ -368,7 +380,7 @@ internal object Payment {
         } }
         val poolNow = recorder.state.player(player).manaPool
         val payers = spending(board()).pool(funds)
-        val used = Mana.assign(Mana.needs(cost, lifeFor), payers) ?: refuse("That doesn't pay $cost")
+        val used = Mana.assign(Mana.needs(cost, lifeFor), payers) ?: refuse("That doesn't pay ${cost.shown()}")
         if (lifeFor.isNotEmpty()) {
             val life = 2 * lifeFor.size
             if (recorder.state.player(player).life < life) refuse("Not enough life to pay $life")
@@ -1068,9 +1080,10 @@ internal object Payment {
             divided = plan.item.divided + plan.wholeShares(), timestamp = s.nextTimestamp(), cast = null)
         // CR 702.47a: the spliced cards are revealed (and stay so until the spell leaves the Stack, CR 701.20a: [REVEALED_FOR_COST])
         if (plan.spliced.isNotEmpty()) recorder.record(Change.Happened(GameEvent.Revealed(plan.player, plan.spliced.map { it.card })))
-        // CR 601.2i: the spell becomes cast
-        recorder.record(Change.StackItemAdded(item, null, listOf(Meaning.Cast)), targeting = plan.snap)
+        // CR 601.2i: the spell becomes cast; cr 68, CR 611.2f: with what an effect gives the next spell, so its "when you cast this spell" abilities
+        // (storm, cascade) trigger
         NextSpells.useUp(recorder, id)
+        recorder.record(Change.StackItemAdded(item, null, listOf(Meaning.Cast)), targeting = plan.snap)
         arcanum.engine.prepare.Prepare.onCast(recorder, id) // fra: CR 723.3c
         // CR 700.14: each player's own mana counts for them, an assisting player's too
         spentOnSpells(recorder, plan.player, own.size)

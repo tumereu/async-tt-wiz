@@ -36,6 +36,11 @@ data class TableBoard(
 ) {
     /** A choice of the game is open (a shared flow waits for an answer, D32): on engine state its pending decision. */
     val flowOpen: Boolean get() = engine?.let { it.state.pending != null } ?: Automatum.flowOpen(board)
+
+    /** Whether the player whose table this is, drawn from [viewer]'s side, makes the declaration [choices] awaits: their own, or that of the player whose
+     * side they see it from, whose turn or blocks they decide (TRN-172, CMB-108). */
+    fun declares(choices: org.asyncttwiz.automatum.CombatChoices, viewer: String?): Boolean =
+        choices.declaring != null && choices.declaring == (engine?.actor?.value ?: viewer)
 }
 
 /**

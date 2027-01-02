@@ -51,6 +51,7 @@ merge() { # merge <branch> <path>: a merge of that branch, changing the path, on
         git merge -q --no-ff -m "Merge branch '$1'" "$1" && git push -q origin master
 }
 verify() { "$here/scripts/master-verify.sh" "$@" >>"$root/out" 2>&1; }
+merge_of() { git log --format=%H --fixed-strings --grep "Merge branch '$1'" -1 master; }
 newest() { ls "$ATW_MASTER_VERIFY"/*.txt | tail -1; }
 count() { ls "$ATW_MASTER_VERIFY" | grep -c '^2.*\.txt$'; }
 says() { grep -qF -- "$1" "$(newest)"; }
@@ -81,7 +82,9 @@ check "the test, with the first merge that touched its module" \
     'grep -A1 -F "engine x.FooTest > bar()[jvm]: expected 1" "$(newest)" | grep -q "touching engine: .*set/b"'
 check "the failed task, through the module's dependencies" \
     'grep -A1 "task :tools:setSupport" "$(newest)" | grep -q "tools depends on: .*set/a" && ! says "task :engine:jvmTest"'
-check "--covers: a failed run covers nothing" '! verify --covers master'
+check "--covers after a failed run: not the set a failure is traced to, nor what is no set's" \
+    '! verify --covers "$(merge_of set/b)" && grep -q "not covered: .* has for set/b" "$root/out" && ! verify --covers "$(merge_of fix/app)"'
+check "--covers after a failed run: a set without a failure of its own" 'verify --covers "$(merge_of set/c)"'
 
 merge set/d api/file.txt; merge set/e api/file.txt
 sleep 1; echo ':androidApp: compile' >"$PLAN"

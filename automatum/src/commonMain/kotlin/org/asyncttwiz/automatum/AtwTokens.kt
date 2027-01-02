@@ -112,6 +112,8 @@ internal object AtwTokens {
     /** The text [ability] was parsed from, or what it says of itself (a keyword's number or cost); null when none. */
     fun text(ability: Ability): String? = when (ability) {
         is Keyword -> when (ability) {
+            // CR 702.139a: a copy of a companion (its own card is drawn from its card data) reads its line too
+            is Keyword.CompanionAbility -> "${ability.kind.text} — ${ability.requirement}"
             is HasAmount -> "${ability.text} ${ability.amount}"
             is HasCost -> (ability.cost.parts.singleOrNull() as? CostPart.Mana)?.let { "${ability.text} ${it.cost}" }
             else -> null

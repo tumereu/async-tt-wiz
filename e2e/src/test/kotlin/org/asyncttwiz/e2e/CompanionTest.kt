@@ -32,7 +32,7 @@ class CompanionTest : E2e() {
     private val ok = hasTestTag(COMPANION_OK_TAG)
     private fun option(name: String) = hasTestTag("$COMPANION_OPTION_TAG-$name")
     private val inRow get() = "Ember Stowaway, owner ${alice.name}, untapped, Creature, 3/2, your companion"
-    private val chip = hasContentDescription("Way Put into hand {3}")
+    private val chip = hasContentDescription("Way Companion {3}")
 
     /** Alice in the lobby of a game with [deck] against Bob's Glimmers, Ready tapped: the companion dialog open. */
     private fun readyAsks(deck: TestDeck, deal: Deal.(TestAccount, TestAccount) -> Boolean = { _, _ -> true }) {
@@ -103,6 +103,12 @@ class CompanionTest : E2e() {
         alice.described(inRow).performClick()
         waitUntil("raised with its chip greyed: ${alice.screen()}") { alice.raisedInHand() == "Ember Stowaway" && alice.shows(chip and greyed) }
         waitUntil("told why: ${alice.shownTexts}") { alice.told("Not enough mana.") }
+        // ZON-147, ZON-111 (owner, 2027-01-01): held, the chip's popup says the card's companion line, not its other text
+        holding(alice.node(chip)) {
+            assertTrue(alice.shows(hasContentDescription("Details Companion {3}")), "the chip's popup: ${alice.screen()}")
+            assertTrue(alice.showsText("Companion — Each permanent card in your starting deck has mana value 2 or less.", substring = true), alice.screen())
+            assertFalse(alice.showsText("Haste", substring = true), alice.screen())
+        }
         for (n in 1..3) {
             alice.playFromHand("Ember Geode", this)
             waitUntil("Geode $n on the battlefield", along = listOf(bob)) { alice.field("Ember Geode").size == n && alice.inOwnMain() && alice.settled(this) }
@@ -115,8 +121,9 @@ class CompanionTest : E2e() {
         }
         assertTrue(companionOutside().isEmpty())
         waitUntil("Alice is told: ${alice.shownTexts}") { alice.told("You put Ember Stowaway into your hand ({3})") }
-        waitUntil("Bob is told: ${bob.shownTexts}", along = listOf(alice)) { bob.told("${alice.name} put Ember Stowaway into their hand ({3})") }
-        waitUntil("no longer on Bob's chip: ${bob.screen()}", along = listOf(alice)) { !bob.shows(others) }
+        // Alice waits too: playing along she would end her turn whenever this reaches Bob's table a moment late
+        waitUntil("Bob is told: ${bob.shownTexts}") { bob.told("${alice.name} put Ember Stowaway into their hand ({3})") }
+        waitUntil("no longer on Bob's chip: ${bob.screen()}") { !bob.shows(others) }
         // An ordinary hand card from then on
         alice.playFromHand("Ember Stowaway", this)
         waitUntil("the Stowaway cast", along = listOf(bob)) { alice.field("Ember Stowaway").size == 1 && alice.inOwnMain() }

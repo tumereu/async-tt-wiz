@@ -1,0 +1,1 @@
+3: Rules fix: when the disguise or morph cost of a creature has an X, its other abilities now use the X you chose as you turned it face up.

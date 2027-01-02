@@ -45,7 +45,7 @@ internal object Lci {
     val WOULD_DEAL_LESS_THAN_POWER = Regex("""If an? (.+?) source you control would deal an amount of (noncombat |combat )?damage less than (.+?)'s power to (an opponent), that source deals damage equal to (.+?)'s power instead\.""")
     val A_PLAYER_HAS_N_OR_FEWER_IN_HAND = Regex("""a player has (\w+) or fewer cards in hand""")
     val SOURCES_YOU_CONTROLLED_DEALT_NONCOMBAT = Regex("""(\w+) sources you controlled dealt (\d+) or more (noncombat )?damage this turn""")
-    val IT_GAINS_KEYWORD = Regex("""(?:[Ii]t|[Tt]hat spell) gains ([a-z][a-z ]+)\.""")
+    val IT_GAINS_KEYWORD = Regex("""(?:[Ii]t|[Tt]hat spell) gains ([a-z][a-z ]+(?: \d+)?)\.""") // m12 chunk 02: "it gains bloodthirst 3."
     val IT_HAS_NO_COUNTERS = Regex("""it has no (\S+) counters on it""")
     val UNTIL_EOT_LOOK_AND_PLAY_FROM_TOP = Regex("""[Uu]ntil end of turn, you may look at the top card of your library any time,? and you may play (?:cards|lands and cast spells) from the top of your library\.""")
     val HAS_DURING_YOUR_TURN_OTHERWISE = Regex("""(.+?) has ([a-z ,]+) during your turn\. Otherwise, it has ([a-z ,]+)\.""")

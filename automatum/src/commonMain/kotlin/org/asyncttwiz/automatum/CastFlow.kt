@@ -496,8 +496,11 @@ class CastFlow private constructor(
             }
         }
 
-        /** What a revealed companion's special action (CR 702.139a) is called on its chip and in its card's menu. */
+        /** What a revealed companion's special action (CR 702.139a) does, where a special action reads as an ability ([specialActionText]). */
         const val PUT_INTO_HAND = "Put into hand"
+
+        /** ZON-147 (owner, 2027-01-01): the same action on its chip: the keyword, as "Cycling" and "Plot" name theirs. */
+        const val COMPANION = "Companion"
 
         /** Whether [origin] is the special action [definition]'s companion ability gives it outside the game (CR 702.139a, 116.2g). */
         fun companionAction(definition: CardDefinition?, origin: AbilityOrigin): Boolean {

@@ -704,7 +704,10 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
         val ids = (if (e.keeps == null) e.locked else e.locked?.filter { id -> state.obj(id)?.zone.let { it == null || it == Zone.Battlefield || it == Zone.Stack } }) ?: when (val a = e.affects) {
             // spm: a keyword with an alternative cost given to spells is on the cards as the spells they would be (CR 601.2a, b)
             is Affected.Objects -> if (e.mechanics.isNotEmpty() && e.mechanics.all { grantsAlternativeCost(it) })
-                evaluator(board, e).let { ev -> ev.with(ev.ctx.copy(prospectiveCast = true)) }.objects(a.objects).filter { state.obj(it)?.zone != Zone.Battlefield }
+                // cr 73: a card not on the Stack as its owner would cast it ("spells you cast" are no other player's), [arcanum.engine.casting.Legality.alternativeCosts] asks
+                // for any other caster
+                evaluator(board, e).let { ev -> state.players.flatMap { p -> ev.with(ev.ctx.copy(prospectiveCast = true, caster = p.id)).objects(a.objects)
+                    .filter { id -> state.obj(id).let { it?.zone != Zone.Battlefield && (it == null || it.zone == Zone.Stack || it.owner == p.id) } } } }.distinct()
                 else permanentsOnly(a.objects, evaluator(board, e).objects(a.objects))
             else -> emptyList()
         }

@@ -47,7 +47,7 @@ slot=${ATW_GRADLE_SLOT:-$wt/arcanum-tools/set-work/bin/gradle-slot.sh}
 # Its own Kotlin daemon (the merge gate has its own too): in the shared one, other builds wear the heap down until the
 # web build's Wasm compile runs out of memory. It holds its heap until it idles out, so it stops with the run (left
 # running beside other builds, the gate's filled the build slice's memory cap, 2026-11-24).
-kotlin="-Pkotlin.daemon.jvmargs=-Xmx6g -Datw.kotlin.daemon=full-verify"
+export ATW_KOTLIN_MARK="-Datw.kotlin.daemon=full-verify"
 stop_kotlin_daemon() { pgrep -f -- '^[^ ]*/java .*-Datw.kotlin.daemon=full-verify .*KotlinCompileDaemon' | xargs -r kill; }
 # A release branch's run holds every other build on the machine's slots for its length (gradle-slot.sh waits while
 # $holdfile names a live process): beside the lanes, their gates and other sessions, the 0.3.14 verify lost its build to
@@ -68,7 +68,7 @@ run() {
     local log=$1; shift
     local name t0=$SECONDS rc
     name=$(basename "$log" .log)
-    "$slot" "$kotlin" --continue "$@" > "$log" 2>&1
+    "$slot" --continue "$@" > "$log" 2>&1
     rc=$?
     # A Kotlin daemon killed mid-compile makes the plugin compile without it, which can succeed with no classes, so the
     # tests after it run none and the run passes (2026-12-24): once more with the caches and classes cleared, and losing
@@ -78,7 +78,7 @@ run() {
         mv "$log" "$log.daemon-lost"
         stop_kotlin_daemon
         find "$wt" \( -path '*/build/kotlin' -o -path '*/build/classes' \) -type d -prune -not -path '*/node_modules/*' -exec rm -rf {} +
-        "$slot" "$kotlin" --continue "$@" > "$log" 2>&1
+        "$slot" --continue "$@" > "$log" 2>&1
         rc=$?
         if lost "$log"; then
             echo "full-verify: [$name] the Kotlin daemon was lost mid-compile again: failing, as its tests may not have run" | tee -a "$summary"
@@ -89,7 +89,7 @@ run() {
         echo "full-verify: [$name] stale Kotlin build cache after $(( (SECONDS - t0) / 60 ))m: clearing build/kotlin and running it once more (first log: $log.stale-cache)" | tee -a "$summary"
         mv "$log" "$log.stale-cache"
         find "$wt" -path '*/build/kotlin' -type d -prune -not -path '*/node_modules/*' -exec rm -rf {} +
-        "$slot" "$kotlin" --continue "$@" > "$log" 2>&1
+        "$slot" --continue "$@" > "$log" 2>&1
         rc=$?
     elif [ $rc = 137 ] || [ $rc = 143 ] || { [ $rc != 0 ] && grep -q -e 'Not enough memory to run compilation' \
             -e 'Gradle build daemon disappeared unexpectedly' -e 'java.lang.OutOfMemoryError' "$log"; }; then
@@ -100,7 +100,7 @@ run() {
         # A compile killed halfway leaves the incremental caches broken: the retry then fails on "Unresolved reference"s
         # to classes that are there (merge gate, 2026-11-24), so they're cleared too.
         find "$wt" -path '*/build/kotlin' -type d -prune -not -path '*/node_modules/*' -exec rm -rf {} +
-        "$slot" "$kotlin" --continue "$@" > "$log" 2>&1
+        "$slot" --continue "$@" > "$log" 2>&1
         rc=$?
     fi
     return $rc

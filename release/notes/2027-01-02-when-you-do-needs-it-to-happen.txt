@@ -1,0 +1,1 @@
+3: "When you do, ..." on cards like Back for More now follows only if it really happened: if another card kept the creature or token from entering the battlefield, nothing more happens.

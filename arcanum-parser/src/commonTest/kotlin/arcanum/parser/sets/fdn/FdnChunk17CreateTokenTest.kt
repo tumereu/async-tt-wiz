@@ -91,8 +91,9 @@ class FdnChunk17CreateTokenTest {
         type = "Instant",
         text = "Create two 1/1 blue Faerie creature tokens with flying. When you do, tap target creature an opponent controls.",
     ) parsesTo abilities(
-        spell(create(faerie, n(2)),
-            reflexive(tapIt(target("creature")), targets = listOf(slot("creature", creatureOpponentControls)))),
+        spell(create(faerie, n(2), bind = "done this way"),
+            Step.If(Condition.NonEmpty("done this way"), then = listOf(
+                reflexive(tapIt(target("creature")), targets = listOf(slot("creature", creatureOpponentControls)))))),
     )
 
     // CR 702.15 (lifelink), 603.6a (enters trigger)

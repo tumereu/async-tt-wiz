@@ -30,6 +30,7 @@ import arcanum.api.Value
 import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
+import arcanum.parser.cube.paidInto
 import arcanum.parser.cube.parsesTo
 import kotlin.test.Test
 
@@ -296,8 +297,8 @@ class Mh2Chunk06BlackTest {
         pt = "2/3",
     ) parsesTo abilities(
         triggered(entersSelf,
-            Step.Pay(Cost(listOf(CostPart.Exile(CostObjects.Choose(cardFilter, count = n(2)), from = Zone.Graveyard))), payer = Players.You, bind = "paid"),
-            Step.If(Condition.Did("paid"), then = listOf(reflexive(move(target("card"), Zone.Battlefield), targets = listOf(slot("card", inYourGraveyard(creature)))))),
+            Step.Pay(Cost(listOf(CostPart.Exile(CostObjects.Choose(cardFilter, count = n(2)), from = Zone.Graveyard, postBind = "moved this way"))), payer = Players.You, bind = "paid"),
+            Step.If(paidInto(Zone.Exile), then = listOf(reflexive(move(target("card"), Zone.Battlefield), targets = listOf(slot("card", inYourGraveyard(creature)))))),
         ),
     )
 }

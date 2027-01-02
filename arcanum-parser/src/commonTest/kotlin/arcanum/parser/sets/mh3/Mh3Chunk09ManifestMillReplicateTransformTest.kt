@@ -362,8 +362,8 @@ class Mh3Chunk09ManifestMillReplicateTransformTest {
             """,
         ) to abilities(
             loyalty(2, counters(Objects.Each(and(sub("Cat"), you)), 1)),
-            loyalty(0, create(creatureToken("Cat Warrior", listOf(Color.White), 2, 1)),
-                ifThen(redOtherThanSelf, Step.Do(Effect.ReflexiveTrigger(Instructions(targets = listOf(anyTarget), steps = listOf(
+            loyalty(0, create(creatureToken("Cat Warrior", listOf(Color.White), 2, 1), bind = "done this way"),
+                ifThen(Condition.And(listOf(redOtherThanSelf, Condition.NonEmpty("done this way"))), Step.Do(Effect.ReflexiveTrigger(Instructions(targets = listOf(anyTarget), steps = listOf(
                     ifThen(redOtherThanSelf, damage(count(creatureYouControl), toAny)))))))),
             loyalty(-4, Step.ForEach(Each.Players(Players.Each(PlayerFilter.Opponent)), "player", together = true,
                 steps = listOf(artifact, creature, enchantment, ObjectFilter.Type(CardType.Planeswalker)).zip(listOf("artifact", "creature", "enchantment", "planeswalker")).map { (type, word) ->

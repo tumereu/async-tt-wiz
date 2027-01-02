@@ -22,6 +22,7 @@ import arcanum.api.Value
 import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
+import arcanum.parser.cube.paidInto
 import arcanum.parser.cube.parsesTo
 import kotlin.test.Test
 
@@ -137,8 +138,8 @@ class TmtChunk10BlackTest {
     ) parsesTo abilities(
         triggered(entersSelf, mill(3)),
         triggered(diesSelf,
-            Step.Pay(cost(CostPart.Exile(CostObjects.These(enteredOne), from = Zone.Graveyard)), payer = Players.You, bind = "paid"),
-            Step.If(Condition.Did("paid"), then = listOf(reflexive(move(target("card"), Zone.Library, position = 0),
+            Step.Pay(cost(CostPart.Exile(CostObjects.These(enteredOne), from = Zone.Graveyard, postBind = "moved this way")), payer = Players.You, bind = "paid"),
+            Step.If(paidInto(Zone.Exile), then = listOf(reflexive(move(target("card"), Zone.Library, position = 0),
                 targets = listOf(slot("card", inYourGraveyard(creature))))))),
     )
 

@@ -24,6 +24,7 @@ import arcanum.api.TurnStep
 import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
+import arcanum.parser.cube.paidInto
 import arcanum.parser.cube.parsesTo
 import kotlin.test.Test
 
@@ -138,8 +139,8 @@ class TrkChunk01SurveilTest {
     ) parsesTo abilities(
         triggered(entersSelf, surveil(2)),
         triggered(beginningOfCombatOnYourTurn,
-            Step.Pay(cost(mana("{1}"), CostPart.Exile(CostObjects.Choose(cardFilter, count = n(1)), from = Zone.Graveyard)), payer = Players.You, bind = "paid"),
-            ifThen(Condition.Did("paid"), reflexive(counters(target("creature")), targets = targetCreature))),
+            Step.Pay(cost(mana("{1}"), CostPart.Exile(CostObjects.Choose(cardFilter, count = n(1)), from = Zone.Graveyard, postBind = "moved this way")), payer = Players.You, bind = "paid"),
+            ifThen(paidInto(Zone.Exile), reflexive(counters(target("creature")), targets = targetCreature))),
     )
 
     // CR 207.2d: the mode names are flavor words; CR 603.7a: the delayed return; CR 400.7: "that card" is the exiled card

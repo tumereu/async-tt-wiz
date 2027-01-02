@@ -146,7 +146,8 @@ internal object Texts {
 
     // dka
     /** The words of an ability with [origin] among [abilities] that a keyword stands for, on an object that doesn't have the keyword: the keyword's line as its
-     * object prints it ("Equip {2}", "Equip legendary creature {3}", "Crew 2. Activate only once each turn.", "Ward—Pay 2 life."). */
+     * object prints it ("Equip {2}", "Equip legendary creature {3}", "Equip {3}. This ability costs {1} less to activate for each other Equipment you control.",
+     * "Crew 2. Activate only once each turn.", "Ward—Pay 2 life."). */
     fun lent(origin: AbilityOrigin, abilities: List<AbilityInstance>): String? {
         val keyword = (origin as? AbilityOrigin.Expansion)?.let { o -> abilities.firstOrNull { it.origin == o.keyword }?.ability as? Keyword } ?: return null
         val equip = keyword as? Keyword.Equip
@@ -161,7 +162,9 @@ internal object Texts {
             else -> cost?.let(CostWords::printed)?.let { "$named—$it." } ?: named
         }
         val perTurn = equip?.perTurn ?: (keyword as? Keyword.Crew)?.perTurn
-        return if (perTurn == 1) line.removeSuffix(".") + ". Activate only once each turn." else line
+        // CR 601.2f, 602.5b: the sentences after it
+        val more = listOfNotNull(equip?.costChange?.let(CostWords::equipChange), "Activate only once each turn.".takeIf { perTurn == 1 })
+        return if (more.isEmpty()) line else (listOf(line.removeSuffix(".") + ".") + more).joinToString(" ")
     }
 
     /** dka: whether [text] is a keyword's line ("Myriad", "Ward—Pay 2 life.": what [lent] says of an ability another object lent) and not an ability's own words: it

@@ -1,0 +1,1 @@
+2: Abilities that trigger when a face-down permanent is turned face up now work, such as putting a +1/+1 counter on it.

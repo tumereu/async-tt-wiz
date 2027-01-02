@@ -1,0 +1,1 @@
+2: When a card gives you control of another player's turn or combat, you now play it on your table from their side, with their hand in front of you; they see it played back afterwards. Before, such a game got stuck.

@@ -50,6 +50,14 @@ and nobody goes back to the lobby until both have tapped its OK.
 - **TRN-074** Turn banner: at a turn change "Your turn" or "<name>'s turn" shows at the screen's centre in the turn player's colour and fades out in about 1.2 s, taking no touches, holding nothing and waiting for nothing but a play shown before it (HIS-112), live and in catch-up playback. Never in timeline mode, a take-back (an undo, a rewind, a branch's) or on opening a game; when your own move lost a race to the server, the corrected board shows the banner of a turn change it brings. (r61)
 - **TRN-102** The turn banner and the plays shown never overlap: a play that went on the Stack before the turn change shows first, one after it waits for the banner. (r61)
 
+## Controlling another player's turn
+
+- **TRN-172** While you control another player's turn or combat (CR 724), you make every decision of theirs, with their cards and mana, on your own table, drawn from their side: their hand face up in the hand row, yours face up at the top, and what they may see shown to you. It ends with that turn or combat, and you see nothing more of their hidden cards. (owner, 2026-12-31)
+- **TRN-173** The whole time a violet band in the wait band's place (TRN-150; the wait's words stay under it) says "You control Bob's turn" ("Bob's combat" when it is only that). When a decision of your own comes in it (your blocks, a stop of your response mode), the table turns to your own side for it, then back; your own automatic passes don't turn it. (owner, 2026-12-31)
+- **TRN-174** Meanwhile the controlled player's table stands as it was when the control began, showing nothing of what is done and taking no moves, and their wait says "Alice controls your turn" ("… your combat", TRN-151). Chat, the timeline, conceding and answering an undo request or a result suggestion work as always. (owner, 2026-12-31)
+- **TRN-175** When the controlled turn or combat ends, their table plays it back as any moves made meanwhile (HIS-095): by itself when they are at the table, after their tap when they come back to it. (owner, 2026-12-31)
+- **TRN-176** What you do for a controlled player counts as your own action: your Undo takes it back, free while nothing else asks for approval (HIS-087), your response mode, Autotap and End turn hold for it, and nobody's remembered answers (Autoplay) do, nor can one be remembered. (owner, 2026-12-31)
+
 ## Bottom bar
 
 - **TRN-015** The bottom bar shows your toggles (TRN-059) on either player's turn and the main button with what it holds now (TRN-063, TRN-004); where it holds nothing its place shows the quiet waiting status while you wait on the other player (TRN-004) and otherwise stays empty, in your own turn too. During your opening your quick actions are Mulligan and Keep (TRN-062). (r60)

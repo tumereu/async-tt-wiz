@@ -39,17 +39,21 @@ inline fun TableBoardOverlays(game: GameSummary, play: TableBoard, accountId: St
     val showing = LocalEngineRoutes.current?.showing() == true
     // TRN-066 (owner, 2026-11-09): the wait, in the band under the other player's hand; purely visual (no pointer handlers),
     // so the board stays usable
-    if (!runtime.reviewing && !showing) runtime.waitingLine?.let { line -> WaitBand(scene, accountId) {
-        Text(line, Modifier.semantics { contentDescription = line }, color = Color.White,
+    val control = runtime.controlLine.takeIf { !runtime.reviewing }
+    val waiting = runtime.waitingLine.takeIf { !runtime.reviewing && !showing }
+    if (waiting != null) WaitBand(scene, accountId, control) {
+        Text(waiting, Modifier.semantics { contentDescription = waiting }, color = Color.White,
             style = WaitBandText, maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-    } }
+    }
     // STK-057 (owner playtest 2026-11-07, 2026-11-09): what the other player's top Stack entry is while you hold priority over it,
     // in the wait's place (they never show together) and look; purely visual. Live and in catch-up playback, not under the
     // catch-up's centre text or in timeline mode
+    var stackShown = false
     if (!runtime.reviewing && runtime.waitingLine == null && runtime.centreAction == null && !showing) {
         val names = remember(game) { gameNames(game) }
         val pieces = remember(IdentityKey(play.board), accountId, names) { StackLine.pieces(play, accountId, names) }
-        if (pieces != null) WaitBand(scene, accountId) {
+        stackShown = pieces != null
+        if (pieces != null) WaitBand(scene, accountId, control) {
             val stackLine = pieces.plain()
             val (main, detail) = remember(pieces) { StackLine.split(pieces) }
             // STK-057 (owner, 2026-11-09): who did what a little bigger, what it does small under it, up to 8 lines
@@ -62,6 +66,8 @@ inline fun TableBoardOverlays(game: GameSummary, play: TableBoard, accountId: St
             }
         }
     }
+    // TRN-173: whose turn the player controls, the whole time they do
+    if (control != null && waiting == null && !stackShown) WaitBand(scene, accountId, control, null)
     // HIS-094: the catch-up's centre text, a tap resumes playback
     if (!runtime.reviewing) runtime.centreAction?.let { action -> scene.boardArea?.let { board ->
         Box(Modifier.offset(board.x.dp, board.y.dp).size(board.width.dp, board.height.dp), contentAlignment = Alignment.Center) {
@@ -79,7 +85,7 @@ inline fun TableBoardOverlays(game: GameSummary, play: TableBoard, accountId: St
         item = { id -> rendered.value.items[id] }, controls = scene.floatingControls)
     // TBL-249: the coin chips of the coins flipped in the events shown
     if (runtime.changes?.coins?.isNotEmpty() == true) CoinFlipChips(runtime.changes, accountId, scene, remember(game) { gameNames(game) })
-    ResultActions.pendingPresentation(game, play, accountId)?.let { result ->
+    ResultActions.pendingPresentation(game, play, runtime.account ?: accountId)?.let { result ->
         val board = scene.boardArea
         Box(if (board == null) Modifier.fillMaxSize() else
             Modifier.offset(board.x.dp, board.y.dp).size(board.width.dp, board.height.dp),
@@ -112,20 +118,33 @@ const val WAIT_BAND_TEXT_INSET = WAIT_BAND_FADE + 8f
  * semi-transparent dark band right under the other player's hand (in portrait under their row, which holds it, ZON-001),
  * edge to edge, fading out toward both sides, its words kept
  * in its dark middle. Purely visual: it has no pointer handlers, so touches go through to the table under it.
+ * [control] (TRN-173): whose turn, combat or blocks the player decides, in a violet band of the same shape over it; [content] null: that band alone.
  */
 @Composable
-fun WaitBand(scene: TableScene, viewer: String, content: @Composable () -> Unit) {
+fun WaitBand(scene: TableScene, viewer: String, control: String? = null, content: (@Composable () -> Unit)?) {
     val hand = scene.items.firstOrNull { it.kind == TableItemKind.HAND && it.owner != viewer } ?: return
     // WEB-016 (owner notes 2026-11-16): on the desktop table at the battlefields' top, beside the other player's seat box at
     // their top left, across the rest of the battlefields (not the dock)
     val desktop = LocalDesktopGeometry.current
     val box = scene.desktopPlates[hand.owner]
     if (desktop != null && box != null) {
-        WaitBandStrip(Modifier.offset(box.right.dp, 0.dp).width((desktop.tableRight - box.right).coerceAtLeast(0f).dp), content)
+        WaitBands(Modifier.offset(box.right.dp, 0.dp).width((desktop.tableRight - box.right).coerceAtLeast(0f).dp), control, content)
         return
     }
-    WaitBandStrip(Modifier.offset(0.dp, waitBandTop(scene, viewer).dp)
-        .then(if (desktop != null) Modifier.width(desktop.tableRight.dp) else Modifier), content)
+    WaitBands(Modifier.offset(0.dp, waitBandTop(scene, viewer).dp)
+        .then(if (desktop != null) Modifier.width(desktop.tableRight.dp) else Modifier), control, content)
+}
+
+/** The band and, over it, the violet one ([WaitBand]). */
+@Composable
+private fun WaitBands(modifier: Modifier, control: String?, content: (@Composable () -> Unit)?) {
+    Column(modifier) {
+        if (control != null) WaitBandStrip(Modifier, AutomatumViolet, "control-band") {
+            Text(control, Modifier.semantics { contentDescription = control }, color = Color.White, style = WaitBandText, maxLines = 2,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }
+        if (content != null) WaitBandStrip(Modifier, content = content)
+    }
 }
 
 /** TRN-066 (owner playtest 2026-11-19): how far under the other player's hand the band lies: a one-line chat bubble's room
@@ -143,17 +162,17 @@ fun waitBandTop(scene: TableScene, viewer: String): Float {
 /**
  * TRN-066 (owner gallery review 2026-11-10, gallery 79): the band itself, edge to edge: solid in the middle, each side fading
  * out over [WAIT_BAND_FADE] dp only, and its words inset past the fades ([WAIT_BAND_TEXT_INSET]), so white text never lies on
- * a faded part, however wide the screen.
+ * a faded part, however wide the screen. [shade]: its colour in the middle.
  */
 @Composable
-fun WaitBandStrip(modifier: Modifier, content: @Composable () -> Unit) {
+fun WaitBandStrip(modifier: Modifier, shade: Color = WaitBandShade, tag: String = "wait-band", content: @Composable () -> Unit) {
     Box(modifier.fillMaxWidth()
         .drawBehind {
             val fade = (WAIT_BAND_FADE.dp.toPx() / size.width).coerceAtMost(.5f)
-            drawRect(androidx.compose.ui.graphics.Brush.horizontalGradient(0f to Color.Transparent, fade to WaitBandShade,
-                1f - fade to WaitBandShade, 1f to Color.Transparent))
+            drawRect(androidx.compose.ui.graphics.Brush.horizontalGradient(0f to Color.Transparent, fade to shade,
+                1f - fade to shade, 1f to Color.Transparent))
         }
-        .testTag("wait-band").padding(horizontal = WAIT_BAND_TEXT_INSET.dp, vertical = 4.dp),
+        .testTag(tag).padding(horizontal = WAIT_BAND_TEXT_INSET.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center) { content() }
 }
 

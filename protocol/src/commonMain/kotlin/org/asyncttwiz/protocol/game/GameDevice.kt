@@ -399,6 +399,8 @@ class GameDevice(
         @kotlinx.serialization.Serializable @kotlinx.serialization.SerialName("blockers") data object Blockers : Wait
         /** They are choosing how this player's creatures block (CMB-108). */
         @kotlinx.serialization.Serializable @kotlinx.serialization.SerialName("your-blocks") data object YourBlocks : Wait
+        /** They control this player's turn (TRN-174, CR 724.1), or only its combat phase ([combat], CR 724.2): they make every decision in it. */
+        @kotlinx.serialization.Serializable @kotlinx.serialization.SerialName("controlled") data class Controlled(val combat: Boolean) : Wait
         /** They are deciding on a mulligan. */
         @kotlinx.serialization.Serializable @kotlinx.serialization.SerialName("keep") data object Keep : Wait
         /** They are choosing ([source]: the card it comes from, null when this player can't see it). */
@@ -478,6 +480,7 @@ class GameDevice(
         if (needsReload) return Status.Reload
         if (holding) return Status.CatchUp
         if (session.drafting) return Status.Drafting
+        controlledNow()?.let { return Status.Waiting(Wait.Controlled(it.combatOnly)) }
         if (session.behind) {
             val next = session.buffered.first()
             val decision = stopAt(next, mode)
@@ -510,6 +513,82 @@ class GameDevice(
         headStatus = key to status
         return status
     }
+
+    /**
+     * TRN-174 (owner, 2026-12-31, CR 724): the control of this player's turn (or combat) that the game is in, while they wait for its end: the shown
+     * point is in it and so is the main line's head. Playback holds there, so they are shown the whole of it once it is over ([step]); before that
+     * only where they are asked something themselves: the game's result, an undo request or a result suggestion of the other player's.
+     */
+    fun controlledNow(): arcanum.engine.state.PlayerControl? {
+        val now = model.engine.control?.takeIf { it.player == me } ?: return null
+        if (!session.behind) return now.takeIf { Engine.result(model.engine) == null && model.table.suggestion == null }.also { saidControl(it, "at the head") }
+        if (request?.by.let { it != null && it != me.value }) return null.also { saidControl(null, "an undo request of the other player's is open") }
+        if (session.drafting) return now
+        val key = session.localHead to session.head
+        controlMemo?.takeIf { it.first == key }?.let { return it.second }
+        val head = session.headModel()
+        val why = when {
+            Engine.result(head.engine) != null -> "the game is over at the head"
+            head.table.suggestion != null -> "a result suggestion is open at the head"
+            head.engine.turn.number != model.engine.turn.number || head.engine.control != now -> "the control is over at the head"
+            else -> null
+        }
+        val held = now.takeIf { why == null }
+        saidControl(held, why ?: "${session.buffered.size} event(s) of it received")
+        controlMemo = key to held
+        return held
+    }
+
+    /** [controlledNow] worked out last while behind: the local head and head, and the answer. */
+    private var controlMemo: Pair<Pair<String, String>, arcanum.engine.state.PlayerControl?>? = null
+    /** Whether this player was last said to wait for the end of a control of theirs. */
+    private var controlSaid: Boolean? = null
+
+    private fun saidControl(held: arcanum.engine.state.PlayerControl?, why: String) {
+        if (controlSaid == (held != null)) return
+        controlSaid = held != null
+        remember(if (held != null) "${held.controller.value.take(8)} controls this player's ${if (held.combatOnly) "combat" else "turn"} ${model.engine.turn.number}: " +
+            "playback holds at ${session.localHead.take(8)} until it is over ($why)" else "the controlled turn plays back from ${session.localHead.take(8)}: $why")
+    }
+
+    /**
+     * TRN-172, TRN-173 (CR 724.5): whose side this player's table shows: the player whose turn they control, and while they choose another player's
+     * blocks (CMB-108) that player; their own side whenever the game really stops for a decision of their own (a pass their device makes by itself
+     * doesn't). While a flow of theirs is open the side stays.
+     */
+    val seat: PlayerId get() {
+        if (session.drafting) return seatShown
+        val status = status
+        val side = seatAt(model.engine, status, status == Status.YourMove && ownStepComes())
+        if (side != seatShown) {
+            val s = model.engine
+            remember("table turns to ${side.value.take(8)}'s side (was ${seatShown.value.take(8)}'s) at ${session.tip.take(8)}, turn ${s.turn.number} ${s.turn.step}: " +
+                "${s.control ?: "nobody controlled"}, asks ${askedOn(s)?.value?.take(8)}, status ${status::class.simpleName}")
+            seatShown = side
+        }
+        return side
+    }
+
+    /** [seat] at another point with the state [s] and [status] there (where the view comes to rest); [stepComes]: the device makes this player's next step itself. */
+    fun seatAt(s: GameState, status: Status, stepComes: Boolean = false): PlayerId {
+        if (Engine.result(s) != null) return me
+        val controlled = s.control?.takeIf { it.controller == me }?.player
+        val asked = if (status == Status.YourMove || status is Status.Stopped) askedOn(s) else null
+        return when {
+            controlled == null -> asked?.takeIf { it != me && Attention.blocksChosenFor(s, it) == me } ?: me
+            asked == me && !stepComes -> me
+            else -> controlled
+        }
+    }
+
+    /** The player [s] asks something: of the open decision, with priority, or whose creatures attack or block next. */
+    private fun askedOn(s: GameState): PlayerId? =
+        s.pending?.decision?.player ?: s.priority.holder ?: s.players.firstOrNull { p -> Attention.declares(s, p.id) }?.id
+
+    private var seatShown: PlayerId = session.me
+
+    /** Whether this player makes [player]'s decisions on [s]: their own, or those of a player they control. */
+    private fun decides(s: GameState, player: PlayerId): Boolean = Host.decider(s, player) == me
 
     /**
      * What the device's decisions at the head read besides the engine state at the tip (the
@@ -861,6 +940,7 @@ class GameDevice(
             return null
         }
         if (viewHolds()) { playbackHeld("view held: ${viewState()}"); return null }
+        if (controlledNow() != null) { playbackHeld("the other player controls this turn (TRN-174)"); return null }
         stopAt(session.buffered.first())?.let { playbackHeld("decision stop at the assumed $it (mode $mode${if (pausing) ", paused" else ""}), main button shown"); return null }
         playbackHeld(null)
         var shown: GameEvent
@@ -1216,16 +1296,16 @@ class GameDevice(
                 // ZON-127 (owner, 2026-12-01): a look at a hand shows to the looker (unless a choice of theirs shows those cards)
                 // and the hand's owner only
                 val what = "${r.by.value.take(8)} looked at ${r.looked.owner.value.take(8)}'s hand ${r.cards.map { it.value }} by ${r.sourceName ?: r.source?.value?.take(8)} in ${e.id}"
-                val seenIn = if (r.by == me) ownRevealSeen(line, e, r) else null
+                val seenIn = if (e.decidedBy(me, r.by)) ownRevealSeen(line, e, r) else null
                 when {
-                    r.by != me && r.looked.owner != me -> remember("look at another player's hand, not this player's: $what")
+                    !e.decidedBy(me, r.by) && r.looked.owner != me -> remember("look at another player's hand, not this player's: $what")
                     seenIn != null -> remember("own look shows nothing new, no panel: $what, $seenIn")
                     else -> { openPanel(r); remember("hand look open: $what") }
                 }
             } else if (r.left != null) {
                 // HIS-114: the other player's move out of a public pile into a zone hidden from this player
                 val what = "${r.by.value.take(8)} moved ${r.cards.map { it.value }} from ${r.left.owner.value.take(8)}'s ${r.left.from} to ${r.left.to} by ${r.sourceName} in ${e.id}"
-                if (r.by == me) remember("own pile move, nothing shown: $what")
+                if (e.decidedBy(me, r.by)) remember("own pile move, nothing shown: $what")
                 else if (r.left.to == arcanum.api.Zone.Hand && r.left.owner == me) remember("pile move into this player's own hand, nothing shown: $what")
                 else { openPanel(r); remember("pile move open (left a public pile for a hidden zone): $what") }
             } else if (r.companion) {
@@ -1233,7 +1313,7 @@ class GameDevice(
                 if (r.companionNews(me)) { openPanel(r); remember("companion panel open: $what") }
                 else remember("companion, no panel for this player: $what")
             } else {
-                val seenIn = if (r.by != me) null else ownRevealSeen(line, e, r)
+                val seenIn = if (!e.decidedBy(me, r.by)) null else ownRevealSeen(line, e, r)
                 if (seenIn == null) {
                     openPanel(r)
                     remember("reveal open (panel $opened of the event): ${r.by.value.take(8)} ${if (r.exiled != null) "exiled from ${r.exiled.owner.value.take(8)}'s library" else "revealed"} " +
@@ -1247,7 +1327,7 @@ class GameDevice(
                 val r = perObjectPanel(e, line, ended)
                 val rows = ended.answers.rows.joinToString { row -> "${row.decision.player.value.take(8)} about ${row.about}" +
                     "${if (row.secret) " (secret)" else ""}: ${row.answer.toString().take(60)}${if (row.sacrificed) ", sacrificed" else ""}" }
-                if (ended.answers.rows.all { it.decision.player == me }) remember("per-object answers in ${e.id} all this player's own, no panel: $rows")
+                if (ended.answers.rows.all { e.decidedBy(me, it.decision.player) }) remember("per-object answers in ${e.id} all this player's own, no panel: $rows")
                 else { openPanel(r); remember("per-object answers open (panel $opened of the event) by ${r.sourceName ?: r.source?.value?.take(8)}: $rows") }
             }
             // STK-291 (owner, 2026-12-25): a vote finished: its votes, for every player but the last voter, who saw them all as they voted
@@ -1333,15 +1413,15 @@ class GameDevice(
         fun offered() {
             // ZON-144: a "you may" draws the cards its resolution has named (STK-030: "If it's a snow card, you may reveal it"). HIS-155: one
             // they looked at by themselves they have seen when their yes reveals it; one revealed to all still opens its panel (HIS-282)
-            (state.pending?.decision as? Decision.May)?.takeIf { it.player == me }?.let { may ->
+            (state.pending?.decision as? Decision.May)?.takeIf { decides(state, it.player) }?.let { may ->
                 val resolving = generateSequence(state.pending?.continuation) { it.then }
                     .filterIsInstance<arcanum.engine.decision.Continuation.Resolving>().toList()
-                val named = cards(if (reveal.looked == null) resolving.flatMap { r -> r.shown.filter { it.to == me }.flatMap { it.ids } }
+                val named = cards(if (reveal.looked == null) resolving.flatMap { r -> r.shown.filter { it.to == may.player }.flatMap { it.ids } }
                     else may.about + resolving.flatMap { it.names.values.values }.filterIsInstance<arcanum.engine.state.NamedValue.Objects>().flatMap { it.ids })
                 if (reveal.cards.any { it in named && it !in seen } && choices.none { it.startsWith(may.id.value) }) choices += "${may.id.value} (a you may about it)"
                 seen += named
             }
-            val d = (state.pending?.decision as? Decision.ChooseObjects)?.takeIf { it.player == me } ?: return
+            val d = (state.pending?.decision as? Decision.ChooseObjects)?.takeIf { decides(state, it.player) } ?: return
             val shown = cards(d.options + d.others)
             if (reveal.cards.any { it in shown && it !in seen } && choices.none { it.startsWith(d.id.value) })
                 choices += "${d.id.value} (${d.options.size} to choose, ${d.others.size} beside them)"
@@ -1529,7 +1609,7 @@ class GameDevice(
         for (c in choices) {
             val group = c.cards.toSet()
             val merged = reveals.withIndex().filter { (_, r) -> r.left == null && r.cards.isNotEmpty() && group.containsAll(r.cards) }
-            val mine = c.choice.chooser == me
+            val mine = event.decidedBy(me, c.choice.chooser)
             val what = "${if (mine) "own" else "${c.choice.chooser.value.take(8)}'s"} choice in ${event.id} from among ${c.cards.map { it.value }} " +
                 "(${c.choice.options.size} could be chosen), ${c.choice.how}${c.answeredBy?.let { ": ${it.why}" } ?: ""}"
             fun close() = merged.forEach { reveals[it.index] = it.value.copy(cards = emptyList()) }
@@ -1781,11 +1861,12 @@ class GameDevice(
      * HIS-095 (§29.2, smoke 2026-11-04): the other player's passes reaching a device that showed everything before them (its
      * live game at the head) show at once instead of playing back: events that are only priority passes (what they led to
      * included, such as a spell resolving), with no table change and nowhere playback would stop before them. Never while
-     * catching up, drafting or with the device's own events pending. True when it showed any.
+     * catching up, drafting or with the device's own events pending, nor in a turn of this player's that another one controls
+     * (TRN-174: an End turn there is only passes). True when it showed any.
      */
     fun showPasses(): Boolean {
         var shown = false
-        while (!needsReload && !catchUp && !session.drafting && session.pending.isEmpty() && session.behind && !viewHolds()) {
+        while (!needsReload && !catchUp && !session.drafting && session.pending.isEmpty() && session.behind && !viewHolds() && controlledNow() == null) {
             val next = session.buffered.first()
             if (!passesOnly(next) || stopAt(next) != null) break
             session.showNext()
@@ -1889,7 +1970,7 @@ class GameDevice(
      * (CR 733.2a), so what stops this player is foreseen a round ahead (playback itself judges every point).
      */
     fun rest(): Rest? {
-        if (!session.behind || needsReload || holding || session.drafting || session.pending.isNotEmpty() || opening) return null
+        if (!session.behind || needsReload || holding || session.drafting || session.pending.isNotEmpty() || opening || controlledNow() != null) return null
         val repeat = nextOfRepeat()?.macro
         val read = listOf(session.lineStart, settings, mode, pausing, chain, endTurn, endTurnShown, opponentMode, opponentAssume, request, holdAt,
             remaking.size, repeat?.run, repeat?.round)
@@ -1966,7 +2047,7 @@ class GameDevice(
         if (!holding) catchUp = false
         var shown = 0
         while (session.behind && !needsReload && !holding && !session.drafting && session.pending.isEmpty() && revealsOpen.isEmpty()) {
-            if (stopAt(session.buffered.first()) != null) break
+            if (stopAt(session.buffered.first()) != null || controlledNow() != null) break
             session.showNext()
             shown++
             // What the skipped events would show (their plays, their combat) isn't shown; their reveals are
@@ -2432,8 +2513,8 @@ class GameDevice(
             // for them only over what they put on top of the Stack; once it has resolved, their next pass here is their press
             return Input.PassPriority(holder).takeIf { !actedInStep(s, holder) }
         }
-        if (endTurn == s.turn.number && s.turn.active == me)
-            return Engine.options(s, me, m.keptView(), EnginePreferences.of(s)).firstOrNull { it is Input.DeclareAttackers && it.attacks.isEmpty() }
+        if (endTurn == s.turn.number && decides(s, s.turn.active))
+            return Engine.options(s, s.turn.active, m.keptView(), EnginePreferences.of(s)).firstOrNull { it is Input.DeclareAttackers && it.attacks.isEmpty() }
         return null
     }
 
@@ -2533,7 +2614,7 @@ class GameDevice(
     private fun actedInStep(s: GameState, player: PlayerId, building: EventBuilder? = null): Boolean {
         val top = s.stack.lastOrNull()
         if (top != null && StackControl.of(s, top) == player) return false
-        return actedInStep(session.events + session.pending, player, building?.engineSteps.orEmpty(), me.value.takeIf { building != null })
+        return actedInStep(session.events + session.pending, player, building?.engineSteps.orEmpty(), player.value.takeIf { building != null && decides(s, player) })
     }
 
     /** Whether this player's device passes for [player] (theirs to decide) on [s] by their mode (§2, [Stops.passes]: never
@@ -2556,6 +2637,8 @@ class GameDevice(
     /** [m]: the state at the point (the shown one, else the main line's head while playback is behind it, [settledAtHead]: there
      * the information rule's probe, which works at the tip, isn't made). */
     private fun point(s: GameState, m: GameModel = model): Point {
+        // TRN-174: in a turn of this player's that another one controls their device makes nothing, not even what nobody decides
+        s.control?.takeIf { it.player == me }?.let { return Point.Wait(Wait.Controlled(it.combatOnly)) }
         val d = s.pending?.decision
         if (d != null) {
             if (d !is Decision.Random) WhoActs.automaticAnswer(m, d)?.let { return Point.Automatic(it) }
@@ -2961,8 +3044,8 @@ class GameDevice(
         val before = informationRule { if (assumed || tentative()) InformationRule.Before.of(model) else null }
         // HIS-101: the player's own press leaving their main phase (their device's own passes there are an End turn's); a
         // move made again after a lost race (SYS-077) comes here as a press too, and keeps its mark
-        val press = model.engine.turn.step.takeIf { player && !assumed && input == Input.PassPriority(me) && model.engine.pending == null && Stops.stop(model.engine, me) }
-            ?.let { if (it == arcanum.api.TurnStep.PrecombatMain) MainPress.ToCombat else MainPress.ToEndStep }
+        val press = model.engine.turn.step.takeIf { player && !assumed && input is Input.PassPriority && decides(model.engine, input.player) &&
+            model.engine.pending == null && Stops.stop(model.engine, input.player) }?.let { if (it == arcanum.api.TurnStep.PrecombatMain) MainPress.ToCombat else MainPress.ToEndStep }
         val builder = open(newLine, reapplies)
         try {
             // Inputs worked out on the board shown answer the same decisions after a new line's reorder (problem report
@@ -3016,7 +3099,8 @@ class GameDevice(
         // Each event records the response mode it was made under; an assumption the other player's (owner 2026-11-06)
         builder.mode = if (own) mode else theirMode(model.engine)
         val first = builder.inputs.firstOrNull()
-        val ended = own && endTurnMade && (first == Input.PassPriority(me) || (first as? Input.DeclareAttackers)?.player == me)
+        fun made(player: PlayerId) = player == me || player == builder.decidedFor
+        val ended = own && endTurnMade && ((first as? Input.PassPriority)?.let { made(it.player) } == true || (first as? Input.DeclareAttackers)?.let { made(it.player) } == true)
         // HIS-101: only an End turn's first pass records it; one that begins with a declaration is a real input as it is
         builder.press = if (ended && first is Input.PassPriority) MainPress.EndTurn else press
         val folded = builder.inputs.getOrNull(madeSoFar)
@@ -3529,9 +3613,9 @@ class GameDevice(
         if (input is Input.StartGame) return false
         origins[e.id]?.let { return it }
         return when (input) {
-            is Input.PlayLand -> input.player == me
-            is Input.Cast -> input.player == me
-            is Input.Activate -> input.player == me
+            is Input.PlayLand -> e.decidedBy(me, input.player)
+            is Input.Cast -> e.decidedBy(me, input.player)
+            is Input.Activate -> e.decidedBy(me, input.player)
             // A declaration is only ever made by who decides it ([WhoActs]), for another player too (CMB-108: blocks chosen for them)
             is Input.DeclareAttackers, is Input.DeclareBlockers -> true
             is Input.SetupAnswer -> input.player == me
@@ -6153,7 +6237,8 @@ class GameDevice(
             scan(building, builder)?.let { return it }
             for ((n, event) in line.asReversed().withIndex()) {
                 if (n >= ACTED_LOOKBACK) return false
-                scan(event.engine?.steps ?: continue, event.author)?.let { return it }
+                // TRN-172: what the player controlling them did for them is theirs here
+                scan(event.engine?.steps ?: continue, if (event.decidedFor == player) player.value else event.author)?.let { return it }
             }
             return false
         }
@@ -6179,7 +6264,8 @@ class GameDevice(
             // An assumed input (assumed blocks) began the point for the player who pressed Assume: the other player did
             // nothing there. Else only the author's own counts (an answer made by a device for the other player is
             // engine-automatic: it decides nothing)
-            return step.assumedBy ?: player.takeIf { it.value == event.author }
+            // TRN-172: what a player did for one they control counts as their own
+            return step.assumedBy ?: PlayerId(event.author).takeIf { it == player || event.decidedFor == player }
         }
 
         /**
@@ -6411,7 +6497,7 @@ class GameDevice(
             }
             for (step in event.engine?.steps.orEmpty()) {
                 val input = step.input as? Input.Activate
-                if (input != null && input.player != viewer && (input.source to input.ability.key) !in activated && input.source !in stacked)
+                if (input != null && !event.decidedBy(viewer, input.player) && (input.source to input.ability.key) !in activated && input.source !in stacked)
                     moments += PlayShow(event.id, input.player, input.source, PlayKind.Special, (input.source as? ObjectId.Card)?.card, ability = input.ability)
                 for (change in step.changes) when (change) {
                     is arcanum.engine.change.Change.ZoneChange -> for (move in change.moves) if (move.to == arcanum.api.Zone.Stack)
@@ -6440,7 +6526,7 @@ class GameDevice(
                 else -> return null
             }
             val item = added.item
-            if (item.controller == viewer && kind != PlayKind.Triggered) return null
+            if (event.decidedBy(viewer, item.controller) && kind != PlayKind.Triggered) return null
             val card = (item.id as? ObjectId.Card)?.card ?: (item.source as? ObjectId.Card)?.card
             return PlayShow(event.id, item.controller, item.id, kind, card, if (kind == PlayKind.Cast) castFrom?.get(item.id) else null,
                 ability = sourceless(item))
@@ -6464,8 +6550,8 @@ class GameDevice(
          * [sameDecision].
          */
         fun sameEndTurn(seen: GameState, now: GameState, me: PlayerId): Boolean = sameDecision(seen, now) ||
-            (seen.turn.active == me && now.turn.active == me && seen.turn.number == now.turn.number &&
-                now.stack.all { it in seen.stack || StackControl.of(now, it) == me })
+            (Host.decider(seen, seen.turn.active) == me && Host.decider(now, now.turn.active) == me && seen.turn.number == now.turn.number &&
+                now.stack.all { it in seen.stack || StackControl.of(now, it).let { c -> c == me || c != null && Host.decider(now, c) == me } })
 
         /**
          * TRN-027, SYS-135 (merge gate 2026-11-21, e2e CatchUpPlaybackTest): whether [me]'s opening declaration (Keep, Mulligan,

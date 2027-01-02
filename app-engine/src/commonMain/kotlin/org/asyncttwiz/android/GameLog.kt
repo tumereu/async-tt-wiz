@@ -66,14 +66,15 @@ class GameLog(gameId: String, private val me: PlayerId) {
         if (d?.id == loggedDecision) return null
         loggedDecision = d?.id
         if (d == null || d is Decision.Random) return null
+        val mine = arcanum.engine.Host.decider(state, d.player) == me
         val asked = when (d) {
-            is Decision.ChooseObjects -> "\"${d.text}\" ${d.min}..${d.max} of ${d.options.map { if (d.player == me) "${name(state, it)} ($it)" else "$it" }}"
+            is Decision.ChooseObjects -> "\"${d.text}\" ${d.min}..${d.max} of ${d.options.map { if (mine) "${name(state, it)} ($it)" else "$it" }}"
             is Decision.Targets -> "slot ${d.slot} ${d.min}..${d.max} of ${d.options}"
             is Decision.May -> "\"${d.text}\""
             // STK-229: a pile choice's piles, a face-down one's cards by id only
             is Decision.ChooseOption -> "${d.options}" + d.piles?.let { piles -> " piles " +
-                "${piles.first.map { if (d.player == me) "${name(state, it)} ($it)" else "$it" }} / " +
-                if (piles.secondFaceDown) "face down ${piles.second}" else "${piles.second.map { if (d.player == me) "${name(state, it)} ($it)" else "$it" }}" }.orEmpty() +
+                "${piles.first.map { if (mine) "${name(state, it)} ($it)" else "$it" }} / " +
+                if (piles.secondFaceDown) "face down ${piles.second}" else "${piles.second.map { if (mine) "${name(state, it)} ($it)" else "$it" }}" }.orEmpty() +
                 // STK-284: the ways to pay that can't be paid now
                 if (d.unpayable.isEmpty()) "" else ", can't be paid now: ${d.unpayable}"
             else -> ""
@@ -112,6 +113,19 @@ class GameLog(gameId: String, private val me: PlayerId) {
         return said?.take(MAX_DECISION)
     }
     private var loggedChosenBlocks: String? = null
+
+    /** TRN-172, TRN-174: whose turn (or combat) another player controls on [state] and who sees the table from whose side ([seat]), once per change; null when it
+     * was logged or nobody has been controlled yet. */
+    fun control(state: GameState, seat: String): String? {
+        val now = state.control?.let { "${it.controller.value.take(8)}${if (it.controller == me) " (this player)" else ""} controls " +
+            "${it.player.value.take(8)}${if (it.player == me) " (this player)" else ""}'s ${if (it.combatOnly) "combat" else "turn"} ${state.turn.number}" } ?: "nobody's turn is controlled"
+        val said = "$now; the table from ${if (seat == me.value) "this player's own" else "${seat.take(8)}'s"} side"
+        if (said == loggedControl) return null
+        val first = loggedControl == null
+        loggedControl = said
+        return if (first && state.control == null && seat == me.value) null else "$game ${at(state)}: $said"
+    }
+    private var loggedControl: String? = null
 
     /**
      * HIS-288, HIS-289 (problem report 6QKG9L): the answers [event] (the board's last one) gave, once per event: whose decision, what it

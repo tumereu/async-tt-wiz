@@ -23,7 +23,9 @@ class TableToolkitController(val viewer: String, private val state: () -> TableB
     /** I-D56 step C: the routes of the game played on engine state (null: none, as in tests of the table alone). */
     val engine: EngineRoutes? = null,
     /** TRN-064: the player is at the table, whoever's move it is (Concede needs no more); [connected] by default. */
-    private val atTable: () -> Boolean = connected) : TableActionRoutes {
+    private val atTable: () -> Boolean = connected,
+    /** TRN-172: the player at the device: another than [viewer] while the table is drawn from the side of a player whose decisions they make. */
+    val account: String = viewer) : TableActionRoutes {
     private val identity = state()?.let { TableActionScope(it.gameId, it.playId) }
     /** The batch being drafted on the board of a game on engine state ([EngineStaging]). */
     private var engineDraft: EngineDraft? = null
@@ -89,7 +91,7 @@ class TableToolkitController(val viewer: String, private val state: () -> TableB
         ::explained, board = { current() }, game = { (engine as? EngineTableRoutes)?.engine }, submitEarly = ::submitEarly,
         named = ::named)
     /** TBL-212: a declaration's refusal [text] with the players it names called by name ([combatWords]). */
-    fun named(text: String): String = current()?.let { combatWords(text, it, viewer, (engine as? EngineTableRoutes)?.opponentName) } ?: text
+    fun named(text: String): String = current()?.let { combatWords(text, it, viewer, (engine as? EngineTableRoutes)?.acrossName) } ?: text
     /** Bumped when hand plays worked out in the background are ready, so the hand menu shows them (SYS-025). */
     private var handPlaysReady by mutableStateOf(0)
 
@@ -597,7 +599,7 @@ class TableToolkitController(val viewer: String, private val state: () -> TableB
         if (state.priority.holder != null || state.turn.number == 0) return false
         if (declaring(play) != null) return false
         return state.pending != null || arcanum.engine.Engine.result(state) != null ||
-            combat.readyOrLast(play)?.choices?.declaring.let { it != null && it != viewer }
+            combat.readyOrLast(play)?.choices?.let { it.declaring != null && !play.declares(it, viewer) } == true
     }
 
     /** ZON-095, TRN-125 (owner, 2026-11-29): the viewer's Keep / Bottom screen is open on [play] (the cards a mulligan puts
@@ -758,7 +760,7 @@ class TableToolkitController(val viewer: String, private val state: () -> TableB
                     var taken = true
                     flows.declaring(play) { who ->
                         taken = when {
-                            who == viewer -> declare(play)
+                            who == account -> declare(play)
                             // Smoke 2026-11-04 (TRN-057, TRN-063): an arrow that says "End turn" ends the turn; a plain pass
                             // would stop at the viewer's own main phase on the way (STK-036). In Control the second main phase's
                             // arrow says "End step" (owner bug 2026-11-07): a plain pass, stopping at the end step
@@ -1224,7 +1226,7 @@ class TableToolkitController(val viewer: String, private val state: () -> TableB
                 // of the active player's): nothing else reaches Automatum, and the card just goes back
                 val declaring = choices.declaring
                 val foreign = bound.sourceIds.filter { controllerOf(play, it) != choices.side }
-                if (declaring != viewer || foreign.isNotEmpty()) {
+                if (!play.declares(choices, viewer) || foreign.isNotEmpty()) {
                     AppLog.info("combat", "Drag into combat not taken: " + (if (declaring == null) "nothing is declared now"
                         else "${if (choices.attackers) "attackers" else "blockers"} of ${choices.side} are declared by $declaring") +
                         "; ${bound.sourceIds} by $viewer${if (foreign.isEmpty()) "" else ", not the declaring player's: $foreign"}")
@@ -1302,8 +1304,8 @@ class TableToolkitController(val viewer: String, private val state: () -> TableB
         val play = placed?.board(live) ?: live
         if (placed == null && !enabled()) return false
         val choices = combat.readyOrLast(play)?.choices ?: return true
-        val declaring = choices.declaring ?: return false
-        return controllerOf(play, card) == choices.side && (if (placed != null) !choices.attackers else declaring == viewer)
+        if (choices.declaring == null) return false
+        return controllerOf(play, card) == choices.side && (if (placed != null) !choices.attackers else play.declares(choices, viewer))
     }
 
     private fun controllerOf(play: TableBoard, card: String): String? =
@@ -1407,7 +1409,7 @@ class TableToolkitController(val viewer: String, private val state: () -> TableB
         if (combat.working(shown)) { error = CombatController.WORKING_OUT; return true }
         val choices = shown.choices
         if (choices.declaring == null || choices.attackers || blocker !in choices.blocks) return false
-        if (placed == null && !(enabled() && viewer == choices.declaring)) return false
+        if (placed == null && !(enabled() && play.declares(choices, viewer))) return false
         // Refused, the creature picked shakes, as it does dragged there
         combatTapped(blocker) { if (placed != null) assumeBlock(placed, play, blocker, pair, toggle = true) else block(play, blocker, pair) }
         return true

@@ -50,6 +50,10 @@ holdfile=$HOME/projects/atw-cache/locks/release-hold
 [ -z "$hold" ] || { echo "$$ $commit" >"$holdfile"; echo "full-verify: holding other builds while this release run lasts ($holdfile)"; }
 finish() { stop_kotlin_daemon; [ -z "$hold" ] || { [ "$(cut -d' ' -f1 "$holdfile" 2>/dev/null)" = "$$" ] && rm -f "$holdfile"; }; }
 trap finish EXIT
+lost() { # lost <log>: the run lost the Kotlin daemon the last time (gradle-slot.sh runs it once more by itself)
+    awk '/^gradle-slot: .*running once more/ {lost = 0} /Connection to the Kotlin daemon has been unexpectedly lost/ {lost = 1}
+        END {exit !lost}' "$1"
+}
 # run <log> <gradle arguments...>: one Gradle run (--continue: what passed is up to date, so a retry runs only the rest).
 # A failure that says nothing about the commit runs it once more, as the merge gate's stages do: a stale Kotlin
 # incremental cache in the kept worktree, or a build that ran out of memory or was killed (the machine busy with other
@@ -63,14 +67,14 @@ run() {
     # A Kotlin daemon killed mid-compile makes the plugin compile without it, which can succeed with no classes, so the
     # tests after it run none and the run passes (2026-12-24): once more with the caches and classes cleared, and losing
     # the daemon again fails the run.
-    if grep -q 'Connection to the Kotlin daemon has been unexpectedly lost' "$log"; then
+    if lost "$log"; then
         echo "full-verify: [$name] the Kotlin daemon was lost mid-compile after $(( (SECONDS - t0) / 60 ))m: clearing build/kotlin and build/classes and running it once more (first log: $log.daemon-lost)" | tee -a "$summary"
         mv "$log" "$log.daemon-lost"
         stop_kotlin_daemon
         find "$wt" \( -path '*/build/kotlin' -o -path '*/build/classes' \) -type d -prune -not -path '*/node_modules/*' -exec rm -rf {} +
         "$slot" "$kotlin" --continue "$@" > "$log" 2>&1
         rc=$?
-        if grep -q 'Connection to the Kotlin daemon has been unexpectedly lost' "$log"; then
+        if lost "$log"; then
             echo "full-verify: [$name] the Kotlin daemon was lost mid-compile again: failing, as its tests may not have run" | tee -a "$summary"
             [ $rc != 0 ] || rc=1
         fi

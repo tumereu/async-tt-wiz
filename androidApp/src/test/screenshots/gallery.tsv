@@ -756,9 +756,11 @@ number	item	screenshot	catalog	decisions	sequence
 1169	Dividing damage that may be dealt as though the attacker weren't blocked: only a part of it past the blockers, refused with the reason	combat-division/as-though-unblocked.png	CMB-109 CMB-033	Divide
 1170	An equip that may be paid with {0}: a chip for each cost, the one she can't pay greyed	chips/equip-free-cost.png	TBL-257 TBL-124
 1171	A land that can't enter the battlefield: its greyed Play tapped, saying why	chips/land-cant-enter.png	TBL-252 ZON-112 TBL-212
-1172	A turn of the other player's that the viewer controls, from that player's side: both hands face up, the violet band	controlled-turn/1-controls-alice.png	TRN-172 TRN-173		Controlling a turn
-1173	The same moment for the controlled player: the table as the turn began, waiting	controlled-turn/1-waits-bob.png	TRN-174 TRN-151		Controlling a turn
-1174	Declaring the controlled player's attackers, against the viewer	controlled-turn/2-attack-alice.png	TRN-172 CMB-028		Controlling a turn
-1175	A decision of the viewer's own in that turn, their blocks: the table turned to their side	controlled-turn/3-own-blocks-alice.png	TRN-173 CMB-034		Controlling a turn
-1176	Only the other player's combat controlled: declaring their attackers	controlled-turn/4-combat-alice.png	TRN-172 TRN-173		Controlling a turn
-1177	The same moment for the player whose combat it is	controlled-turn/4-combat-bob.png	TRN-174		Controlling a turn
+1180	Pod info on a narrow phone (360dp) before 2027-01-01 (recorded from master before the change): the setting tiles wrap two per row	draft/pod-info-narrow-before.png	DRF-341		Pod info on a narrow phone
+1181	Pod info on a narrow phone (360dp) after 2027-01-01: the tiles three per row as in the setup form, drawn a little smaller to fit (choice: smaller only where three full-size ones don't fit)	draft/pod-info-narrow.png	DRF-341		Pod info on a narrow phone
+1182	A turn of the other player's that the viewer controls, from that player's side: both hands face up, the violet band	controlled-turn/1-controls-alice.png	TRN-172 TRN-173		Controlling a turn
+1183	The same moment for the controlled player: the table as the turn began, waiting	controlled-turn/1-waits-bob.png	TRN-174 TRN-151		Controlling a turn
+1184	Declaring the controlled player's attackers, against the viewer	controlled-turn/2-attack-alice.png	TRN-172 CMB-028		Controlling a turn
+1185	A decision of the viewer's own in that turn, their blocks: the table turned to their side	controlled-turn/3-own-blocks-alice.png	TRN-173 CMB-034		Controlling a turn
+1186	Only the other player's combat controlled: declaring their attackers	controlled-turn/4-combat-alice.png	TRN-172 TRN-173		Controlling a turn
+1187	The same moment for the player whose combat it is	controlled-turn/4-combat-bob.png	TRN-174		Controlling a turn

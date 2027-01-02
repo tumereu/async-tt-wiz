@@ -2478,7 +2478,9 @@ internal class Sentences(
         ENCHANTED_IS.matchEntire(line)?.let { m ->
             val add = mutableListOf<CardType>()
             val subtypes = mutableListOf<arcanum.api.SubtypeRef>()
-            for (word in m.groupValues[1].split(' ')) {
+            // ala chunk 01: "Enchanted land is a Mountain, Forest, and Plains." (each of a list of basic land types, CR 305.7)
+            val landTypes = m.groupValues[1].split(Regex(",? and |, ")).takeIf { list -> list.all { it in Filters.BASIC_LAND_TYPES } }
+            for (word in landTypes ?: m.groupValues[1].split(' ')) {
                 val type = Filters.CARD_TYPES[word]
                 when {
                     type != null -> add += type
@@ -3095,6 +3097,7 @@ internal class Sentences(
         Rna.CARD_EXILED_WITH.matchEntire(phrase)?.takeIf { isSelf(it.groupValues[1]) || itIsSelf && it.groupValues[1] == "it" }?.let {
             return Value.Count(Objects.Where(Objects.Remembered(EXILED_WITH), ObjectFilter.InZone(Zone.Exile)))
         }
+        if (phrase == "creature it devoured") return Value.Count(Objects.Remembered(arcanum.api.KeywordExpansions.DEVOURED)) // ala chunk 01 (CR 702.82b)
         VcubePhrases.value(phrase)?.let { return it } // vcube
         // dmr chunk 05: "other spell cast this turn" (by any player; not this object's own spell, CR 400.7)
         if (phrase == "other spell cast this turn" || phrase == "spell cast this turn") return Value.EventsThisTurn(EventPattern.Cast(
@@ -22853,9 +22856,13 @@ internal class Sentences(
             return listOf(Step.Do(Effect.Move(Objects.Self, Destination(Zone.Battlefield, tapped = true, attacking = arcanum.api.AttackTarget.Chosen, counters = counters))))
         }
         // blb chunk 09: "Target opponent discards two cards."
+        // ala chunk 01: also "Target player discards a card for each creature it devoured."
         Blb.TARGET_PLAYER_DISCARDS.matchEntire(sentence)?.let { m ->
+            val n = Numbers.count(m.groupValues[2]) ?: return null
+            val each = m.groupValues[3].takeIf { it.isNotEmpty() }?.let { context.value("the number of $it", exiledCard) ?: return null }
             val player = playersIn("target " + m.groupValues[1], context) ?: return null
-            return listOf(Step.Do(Effect.Discard(player, Value.Fixed(Numbers.count(m.groupValues[2]) ?: return null), filter = ObjectFilter.Any)))
+            val count = if (each == null) Value.Fixed(n) else if (n == 1) each else Value.Times(each, n)
+            return listOf(Step.Do(Effect.Discard(player, count, filter = ObjectFilter.Any)))
         }
         // blb chunk 09: "Target opponent exiles a card from their hand." (that player chooses which)
         Blb.TARGET_PLAYER_EXILES_FROM_HAND.matchEntire(sentence)?.let { m ->
@@ -24493,6 +24500,17 @@ internal class Sentences(
             return steps.dropLast(1) + Step.Do(last.copy(postBind = bind)) + Step.Do(Effect.ApplyMechanics(listOf(Mechanic.Replacement(
                 EventPattern.ZoneChange(if (permanentDealt) dealt else Filters.all(dealt, ObjectFilter.Type(CardType.Creature)), from = Zone.Battlefield, to = Zone.Graveyard),
                 modify = listOf(Modification.ChangeDestination(Destination(Zone.Exile))))), null, arcanum.api.Duration.EndOfTurn))
+        }
+        // ala chunk 01: "When a creature dealt damage this way dies this turn, [effect]." after damage to a target: a delayed trigger for the rest of the turn
+        // on what this damage was really dealt to (CR 603.7a-b, 608.2c, 615.1a)
+        Rtr.WHEN_DEALT_DAMAGE_THIS_WAY_DIES.matchEntire(sentence)?.takeIf { last is Effect.DealDamage }?.let { m ->
+            val damage = last as Effect.DealDamage
+            if (damage.to.target == null && damage.to.objects == null) return null
+            val bind = damage.postBind ?: "damaged"
+            val event = EventPattern.ZoneChange(Filters.all(ObjectFilter.Is(Objects.Bound(bind)), ObjectFilter.Type(CardType.Creature)), from = Zone.Battlefield, to = Zone.Graveyard)
+            val then = instructions(m.groupValues[1].replaceFirstChar { it.uppercase() }, event = event) ?: return null
+            return steps.dropLast(1) + Step.Do(damage.copy(postBind = bind)) +
+                Step.Do(delayed(arcanum.api.Trigger.On(event), m.groupValues[1], then).copy(duration = arcanum.api.Duration.EndOfTurn))
         }
         // rtr chunk 05: "That creature is a black Zombie in addition to its other colors and types." after a delayed return to the
         // battlefield: what it is as it enters (CR 611.2e), for good
@@ -26180,6 +26198,7 @@ internal class Sentences(
         val SELF_HAS_N_OR_MORE_COUNTERS = Regex("""(.+) has (\w+) or more (\S+) counters on it""")
         val DISCARD_WITH_THE_SAME_NAME = Regex("""Discard (\w+ .+?) with the same name""")
         val EXILE_SPELL_YOU_CONTROL = Regex("""Exile an? ((?:.+ )?spell) you control""")
+        val WHEN_DEALT_DAMAGE_THIS_WAY_DIES = Regex("""When (?:a|that) creature dealt damage this way dies this turn, (.+)""") // ala chunk 01
         val UNTAP_IT = "Untap it."
         val SACRIFICE_A_AND_A = Regex("""Sacrifice (an? \w+) and (an? \w+)""")
         // rtr chunk 01
@@ -26337,7 +26356,7 @@ internal class Sentences(
         val DO_THEN_WHEN_YOU_DO = Regex("""(.+?)\. When (?:you do|(?:it|that creature) (connives) this way), (.+)""")
         val MAY_CAST_TARGET_WITH_COUNTERS_MANA_VALUE = Regex("""You may cast target (.+?) with mana value equal to the number of (\S+) counters on (.+?) from your graveyard without paying its mana cost\.""")
         val RETURN_SELF_TAPPED_AND_ATTACKING = Regex("""Return (.+) from your graveyard to the battlefield tapped and attacking(?: with (a|an|one|two) (\S+) counters? on it)?\.""")
-        val TARGET_PLAYER_DISCARDS = Regex("""Target (opponent|player) discards (a|one|two|three) cards?\.""")
+        val TARGET_PLAYER_DISCARDS = Regex("""Target (opponent|player) discards (a|one|two|three) cards?(?: for each ([^.]+))?\.""")
         val TARGET_PLAYER_EXILES_FROM_HAND = Regex("""(Target opponent|Target player|[Tt]hat player) exiles a card from their (hand|graveyard)\.""") // isd chunk 07: graveyard; thb chunk 07b: that player
         val PUT_TARGET_FROM_GRAVEYARD_ON_BOTTOM = Regex("""Put target (.+) from your graveyard on the bottom of your library\.""")
         // blb chunk 08
@@ -40165,7 +40184,9 @@ internal class Sentences(
         // controller loses 2 life", CR 509.3d, 608.2h)
         Sos.THAT_CREATURES_CONTROLLER_LOSES.matchEntire(sentence)?.let { m ->
             val creature = context.targets.lastOrNull { it.what is TargetKind.Objects }?.let { Objects.Target(it.name) } ?: context.that ?: return null
-            val amount = m.groupValues[1].toIntOrNull()?.let { Value.Fixed(it) } ?: ogwDamageAmount(context) ?: return null
+            // ala chunk 01: "loses life equal to its toughness": that creature's, as it last existed if it has left (CR 608.2h)
+            val amount = m.groupValues[2].takeIf { it.isNotEmpty() }?.let { Value.Of(Dmr.property(it), creature, arcanum.api.Combine.Single) }
+                ?: m.groupValues[1].toIntOrNull()?.let { Value.Fixed(it) } ?: ogwDamageAmount(context) ?: return null
             return listOf(Step.Do(Effect.LoseLife(Players.ControllerOf(creature), amount)))
         }
         // sos chunk 01: "creatures you control get +1/+0 until end of turn for each color of mana spent to cast that spell"

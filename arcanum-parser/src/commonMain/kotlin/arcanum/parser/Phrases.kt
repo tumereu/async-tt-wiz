@@ -2842,6 +2842,9 @@ internal object Values {
         Mid.NUMBER_OF_CARDS_EXILED_WITH.matchEntire(text)?.let { m ->
             return Value.Count(Objects.Where(Objects.Remembered(EXILED_WITH), Filters.all(Filters.noun(m.groupValues[1] + " card") ?: return null, ObjectFilter.InZone(Zone.Exile))))
         }
+        // ala chunk 01: "for each creature it devoured": those its devour ability sacrificed as it entered, whatever became of them since (CR 702.82b)
+        if (text == "the number of creatures it devoured" || text == "the number of creature it devoured")
+            return Value.Count(Objects.Remembered(arcanum.api.KeywordExpansions.DEVOURED))
         // neo chunk 03: "mana value less than or equal to that damage" (the amount of the damage event that triggered, CR 603.2c)
         if (text == "that damage") return Value.EventAmount
         // neo chunk 07: "the number of times this ability has resolved this turn" (counting this resolution)

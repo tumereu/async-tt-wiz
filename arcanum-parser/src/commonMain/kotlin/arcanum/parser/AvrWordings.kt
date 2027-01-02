@@ -35,6 +35,10 @@ internal object Avr {
     // chunk 04b: Rite of Ruin
     val CHOOSE_ORDER_EACH_SACRIFICES = Regex("""Choose an order for (\w+), (\w+), and (\w+)\. Each player sacrifices one permanent of their choice of the first type, """ +
         """sacrifices (\w+) of their choice of the second type, then sacrifices (\w+) of their choice of the third type\.""")
+    // chunk 04c: Second Guess
+    val NTH_SPELL_CAST_THIS_TURN = Regex("""(.*spell) that's the (\w+) spell cast this turn""")
+    // chunk 04c: Eaten by Spiders
+    val DESTROY_TARGET_AND_ATTACHED = Regex("""Destroy target (.+?) and all (.+?) attached to (?:that creature|it)\.""")
     // chunk 03b: Bruna, Light of Alabaster
     val MAY_ATTACH_TO_IT_AND_MAY_PUT_ATTACHED = Regex("""You may attach to it any number of (.+?) on the battlefield and """ +
         """you may put onto the battlefield attached to it any number of (.+?) that could enchant it from your (graveyard and/or hand|hand and/or graveyard|graveyard|hand)\.""")

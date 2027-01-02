@@ -46,9 +46,9 @@ check() { if eval "$2"; then echo "ok    $name: $1"; else echo "FAIL  $name: $1"
 SLEEP=; export SLEEP
 
 case_room() { # builds start while their memory fits, whatever slots the caller names
-    export SLEEP=2 ARCANUM_GRADLE_SLOTS=1
+    export SLEEP=4 ARCANUM_GRADLE_SLOTS=1
     build a $small; build b $small; build d $small; build e $small
-    sleep 1.2
+    until_true '[ "$(grep -c start "$c/events")" = 3 ]'; sleep 0.5
     check "three small ones run at once, the fourth waits" '[ "$(grep -c start "$c/events")" = 3 ]'
     wait
     check "then it runs too" '[ "$(grep -c end "$c/events")" = 4 ]'
@@ -56,39 +56,38 @@ case_room() { # builds start while their memory fits, whatever slots the caller 
     check "nothing is left behind" '[ -z "$(ls "$c/locks/queue")$(ls "$c/locks" | grep -e need -e gradle-out)" ]'
 }
 case_default() { # with no setting: a small one fits beside two large ones, a third large one doesn't
-    rm "$c/locks/build-memory-gb"; export SLEEP=2
+    rm "$c/locks/build-memory-gb"; export SLEEP=4
     build a $large; build b $large; build small $small; until_true 'started a && started b && started small'
     build big $large; sleep 0.8
     check "the small one runs, the third large one waits" 'started small && ! started big'
     wait
 }
 case_order() { # a large build that has no room yet isn't passed by later small ones
-    export SLEEP=2
+    export SLEEP=5
     build a $large; build b $small; until_true 'started a && started b'
-    build big $large; sleep 0.5; build late $small
+    build big $large; until_true '[ "$(ls "$c/locks/queue" | wc -l)" = 1 ]'; build late $small
     wait
     check "the larger, older one started first" '[ "$(grep start "$c/events" | tail -2 | xargs)" = "start big start late" ]'
 }
 case_gate() { # the merge gate goes ahead of those waiting
-    export SLEEP=1.5
+    export SLEEP=5
     mkdir "$c/merge-gate-x"; cp -r "$c/repo/." "$c/merge-gate-x"
     build a $large; build b $large; until_true 'started a && started b'
-    build waiting $large; sleep 0.5; DIR=$c/merge-gate-x build gate $large
+    build waiting $large; until_true '[ "$(ls "$c/locks/queue" | wc -l)" = 1 ]'; DIR=$c/merge-gate-x build gate $large
     wait
     check "it started before the one that waited longer" '[ "$(grep start "$c/events" | sed -n 3p)" = "start gate" ]'
 }
 case_suite() { # a second whole androidApp suite waits for the first, and lets others pass
-    export SLEEP=2
+    export SLEEP=4
     build a :androidApp:testDebugUnitTest; until_true 'started a'
     build b :androidApp:testDebugUnitTest; sleep 0.5; build small $small
-    sleep 0.8
-    check "the other build passed it" 'started small && ! started b'
+    check "the other build passed it" 'until_true "started small" && ! started b'
     wait
     check "it ran after the first" 'exits b 0 && grep -q "another whole androidApp suite" "$c/b.out"'
 }
 case_real() { # memory really in use counts, but never stops the only build
     echo "anon $((20 * 2 ** 30))" >"$c/cgroup/memory.stat"
-    export SLEEP=1.5
+    export SLEEP=4
     build a $small; until_true 'started a'; build b $small; sleep 0.8
     check "one runs, the other waits for it" 'started a && ! started b'
     wait
@@ -121,10 +120,11 @@ case_silent_test() { # a silent build with a test JVM running is left alone
     export ATW_BUILD_STALL=1 SLEEP=4
     # a stand-in for the slot's Gradle daemon, with a child that stands for the test JVM
     mkdir -p "$c/bin"; ln -s "$(command -v bash)" "$c/bin/java"
-    "$c/bin/java" -c 'sleep 6; :' "-XX:ErrorFile=$c/locks/kotlin-1/hs_err_%p.log" GradleDaemon &
+    "$c/bin/java" -c 'sleep 25; :' "-XX:ErrorFile=$c/locks/kotlin-1/hs_err_%p.log" GradleDaemon &
+    local daemon=$!
     build a $small
     check "it ran to its end, once" 'exits a 0 && runs a 1'
-    wait
+    pkill -P $daemon; kill $daemon
 }
 case_stopped() { # stopping gradle-slot.sh stops its build and frees the slot
     printf 'hang\n' >"$c/plan-a"
@@ -135,10 +135,10 @@ case_stopped() { # stopping gradle-slot.sh stops its build and frees the slot
 }
 case_old() { # tickets and slots of copies of the script from before: their tickets aren't waited for, a slot held empty counts nothing
     : >"$c/locks/queue/1-$$"
-    flock "$c/locks/heavy-1.lock" sleep 3 & echo "0 $!" >"$c/locks/heavy-1.need"
-    sleep 0.3; export SLEEP=1
-    build a $large; build b $large; sleep 0.8
-    check "both large ones run" 'started a && started b'
+    flock "$c/locks/heavy-1.lock" sleep 8 & echo "0 $!" >"$c/locks/heavy-1.need"
+    sleep 0.3; export SLEEP=3
+    build a $large; build b $large
+    check "both large ones run" 'until_true "started a && started b"'
     wait
 }
 

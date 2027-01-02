@@ -336,11 +336,11 @@ and every decision, option and input stays theirs (`Decision.player`, `Input.pla
   "skip when I have no choice" rule) still counts only a player's own sight.
 - `Host.shouldPassFor` follows the decider's "Skip when I have no choice" setting.
 
-What the host does (the ATW side, a follow-up): route each decision of the controlled player and their priority, casts,
-activations, attacks and blocks to the decider (`options(state, player)` are offered to the decider, inputs performed as
+What a host does (ATW does, its catalog's TRN-172 to TRN-176): route each decision of the controlled player and their priority,
+casts, activations, attacks and blocks to the decider (`options(state, player)` are offered to the decider, inputs performed as
 `player`); show the decider the controlled player's hidden cards (`visible`); never let the controller concede
 for them (724.6: `Input.Concede` only from the player themself) or make choices no rule or object calls for (724.5b); and show
-both players who is controlling whom while `TurnState.controlled` is in force.
+both players who is controlling whom while `GameState.control` (the control in force now, a combat's only in that combat) is there.
 
 ## Skip when I have no choice (I-D18)
 

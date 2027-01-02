@@ -334,7 +334,7 @@ internal object EventMatcher {
             ?.let { listOf(TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(it.id))))) }.orEmpty()
         is EventPattern.TurnedFaceUp -> (change as? Change.Status)?.takeIf {
             // jou fixes: a permanent (CR 708.8): not a card in a hand drawn face down (CR 121.8)
-            it.flag == StatusFlag.FaceDown && it.before && !it.after && e.board.state.obj(it.id)?.zone != arcanum.api.Zone.Hand && e.matches(pattern.objects, it.id)
+            it.flag == StatusFlag.FaceDown && it.before && !it.after && e.board.state.obj(it.id)?.zone != arcanum.api.Zone.Hand && e.matches(wasFaceDown(pattern.objects), it.id)
         }?.let { listOf(TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(it.id))),
             // CR 702.37f, 702.168e: the X of the morph or disguise cost it was turned up for
             x = it.meanings.filterIsInstance<Meaning.CostX>().firstOrNull()?.x)) }.orEmpty()
@@ -497,6 +497,16 @@ internal object EventMatcher {
     }
 
     /** A spell's cast event (CR 601.2i): the Stack item of a cast spell put on the Stack, tagged [Meaning.Cast]. */
+    // cr 68
+    /** [filter] for a permanent turned face up: "face-down" says what it was as it was turned (CR 708.8). */
+    private fun wasFaceDown(filter: ObjectFilter): ObjectFilter = when (filter) {
+        ObjectFilter.HasStatus(arcanum.api.Status.FaceDown) -> ObjectFilter.Any
+        is ObjectFilter.And -> ObjectFilter.And(filter.all.map(::wasFaceDown))
+        is ObjectFilter.Or -> ObjectFilter.Or(filter.any.map(::wasFaceDown))
+        is ObjectFilter.Not -> ObjectFilter.Not(wasFaceDown(filter.filter))
+        else -> filter
+    }
+
     fun isCast(change: Change): Boolean = change is Change.StackItemAdded && Meaning.Cast in change.meanings
 
     fun castObject(change: Change): ObjectId? = (change as? Change.StackItemAdded)?.item?.id

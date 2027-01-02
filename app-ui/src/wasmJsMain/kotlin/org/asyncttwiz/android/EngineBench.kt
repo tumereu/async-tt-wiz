@@ -202,7 +202,7 @@ private class BoundaryBench(private val bench: BenchGame) {
         val seen = built.visible.toList()
         val delta = ListDelta.of(visibleOut, seen).also { visibleOut = seen }
         return json.encodeToJsonElement(TableBoardWire.serializer(), TableBoardWire(++number, TableBoardWire.FRESH, "bench", "play", "node",
-            statesOut.wire(built.board), definitionsOut.ref(built.definitions), state, viewer, delta, built.computed.wire()))
+            statesOut.wire(built.board), definitionsOut.ref(built.definitions), state, viewer, visible = delta, computed = built.computed.wire()))
     }
 
     /** The bench game's board now and the boards after each of [steps]' events (a board's motion, at most eight), sent and

@@ -85,7 +85,10 @@ object PlayerStatus {
     /** ZON-143 (problem report 22C24A, CR 401.5): on a board made for one viewer, a Library's top card that viewer may look at
      * now (an ability says "you may look at the top card of your library any time", or it's played revealed): its pile shows
      * it face up to them. Null: they may not, or no such board. */
-    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val seenTop: String? = null)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val seenTop: String? = null,
+    /** CMB-108: on a board drawn from this player's side for another player who may not see all of it (they choose this player's blocks), this Hand isn't shown
+     * as its player's own is: only its cards [PlayCard.knownToAll] are face up. */
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val unseen: Boolean = false)
 
 /** A player's ordinary zone container; never the Temp pile, which shares the LIBRARY zone. */
 fun BoardState.zoneContainer(accountId: String?, zone: PlayZone): PlayContainer? =
@@ -111,6 +114,7 @@ object CardVisibility {
                 (container.zone == PlayZone.HAND && container.accountId == card.owner ||
                     container.zone == PlayZone.LIBRARY && it.revealsLibrarySource) &&
                 it.id in board.containers.singleOrNull { c -> c.zone == PlayZone.STACK }?.cards.orEmpty() }) return true
+        if (container.zone == PlayZone.HAND && container.unseen) return false
         return isVisibleFaceUp(card, container.zone, container.accountId, viewer)
     }
 }

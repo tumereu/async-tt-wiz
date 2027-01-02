@@ -248,6 +248,9 @@ class EventBuilder(private val model: GameModel, private val id: String, parentI
     private val randomSteps = mutableSetOf<Int>()
     /** What the engine decided by itself ([Outcome.notes]), each with how many steps there were with it ([takeBack]). */
     private val noted = mutableListOf<Pair<Int, String>>()
+    /** The other player whose decision the author makes with the first input ([GameEvent.decidedFor]), once it is performed. */
+    var decidedFor: PlayerId? = null
+        private set
     private var done = false
     /** What the model kept of the state this builder began on, while its engine state is still that one ([pristine]):
      * [abandon] puts it back, with the outcome of the first input performed. Null once that state is another ([forgetKept]). */
@@ -290,6 +293,8 @@ class EventBuilder(private val model: GameModel, private val id: String, parentI
         val before = mark()
         askEveryChoice()
         val random = model.engine.pending?.decision as? Decision.Random
+        val first = steps.none { it.input != null }
+        val other = if (!first || random != null || assumedBy != null) null else otherDecidedFor(input)
         // The layers once per state: the model's view of the state given, the outcome's of the state after it
         val kept = if (trace == EngineTrace.None) model.keptOutcome(input) else null
         val outcome = kept ?: try { Engine.perform(model.engine, input, model.keptView(), EnginePreferences.of(model.engine), trace) }
@@ -304,6 +309,7 @@ class EventBuilder(private val model: GameModel, private val id: String, parentI
         outcome.changes.forEach { model.engine.apply(it) }
         model.keep(outcome.view)
         steps += EngineStep(input, outcome.changes, assumedBy)
+        if (first) decidedFor = other
         outcome.notes.forEach { noted += steps.size to it }
         if (random != null && input is Input.Answer && input.decision == random.id) {
             line = line.next(random.player)
@@ -311,6 +317,10 @@ class EventBuilder(private val model: GameModel, private val id: String, parentI
         }
         return outcome
     }
+
+    /** The player whose [input] the author makes in their place now ([Host.decider]), or null: it is the author's own, or not theirs to decide. */
+    private fun otherDecidedFor(input: Input): PlayerId? = WhoActs.playerOf(model.engine, input)
+        ?.takeIf { it.value != author && Host.decider(model.engine, it).value == author }
 
     /** [everyChoice] in the state before the event's first input. Never while a decision is open: what a question asks doesn't change under it. */
     private fun askEveryChoice() {
@@ -410,6 +420,7 @@ class EventBuilder(private val model: GameModel, private val id: String, parentI
             randomSteps.remove(steps.size)
         }
         noted.removeAll { (made, _) -> made > steps.size }
+        if (steps.none { it.input != null }) decidedFor = null
         model.engine.rewindTimestampCounter(mark.counter)
         line = mark.line
     }
@@ -423,13 +434,13 @@ class EventBuilder(private val model: GameModel, private val id: String, parentI
     /** The event as made so far, not ended (its line's move not added, nothing dropped from the log):
      * applying its changes straight to the state it was begun on gives the model's state now. */
     fun provisional(): GameEvent =
-        GameEvent(id, parentId, author, if (steps.isEmpty()) null else EnginePart(timestampBefore, steps.toList()), table.toList(), mode, press, carriedFrom, macro)
+        GameEvent(id, parentId, author, if (steps.isEmpty()) null else EnginePart(timestampBefore, steps.toList()), table.toList(), mode, press, carriedFrom, macro, decidedFor)
 
     fun build(): GameEvent {
         check(!done) { "The event was built or abandoned" }
         if (line != lineBefore) table(TableChange.LineMoved(lineBefore, line))
         done = true
-        val event = GameEvent(id, parentId, author, if (steps.isEmpty()) null else EnginePart(timestampBefore, steps.toList()), table.toList(), mode, press, carriedFrom, macro)
+        val event = GameEvent(id, parentId, author, if (steps.isEmpty()) null else EnginePart(timestampBefore, steps.toList()), table.toList(), mode, press, carriedFrom, macro, decidedFor)
         model.afterEvent()
         return event
     }

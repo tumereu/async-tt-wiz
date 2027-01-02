@@ -16,8 +16,8 @@ class ChosenBlocksTest : E2e() {
             player.stepArrow()?.takeIf { it in listOf("Pass", "Next", "Resolve") }?.let(player::tap)
     }
 
-    // CMB-108, TRN-151: Bob has an Ash Pup; Alice casts Ember Drill and attacks with a hasty Dasher: her phone declares blockers with his Pup, which she can't
-    // leave out, his says she is choosing his blocks; her Block (1) makes the Pup block, and both 1/1s die
+    // CMB-108, TRN-151: Bob has an Ash Pup; Alice casts Ember Drill and attacks with a hasty Dasher: her phone turns to his side and declares blockers with his Pup, which
+    // she can't leave out, his says she is choosing his blocks; her Block (1) makes the Pup block, and both 1/1s die
     @Test fun theAttackerChoosesTheBlocks() {
         startGame(TestDeck("Drills", listOf(TestCards.dasher to 20, TestCards.drill to 20)),
             TestDeck("Pups", listOf(TestCards.mountain to 20, TestCards.pup to 20)),
@@ -45,6 +45,7 @@ class ChosenBlocksTest : E2e() {
             goOn(bob)
             alice.state.turn.step == TurnStep.DeclareBlockers && alice.status == GameDevice.Status.YourMove && alice.stepArrow() == "No blocks"
         }
+        waitUntil("the band: ${alice.screen()}") { alice.showsText("You choose ${bob.name}'s blocks") }
         waitUntil("Bob waits for them: ${bob.screen()}") { bob.showsText("${alice.name} is choosing your blocks", substring = true) }
         assertFalse(bob.stepArrow() == "No blocks", "Bob has no blocks to declare: ${bob.screen()}")
         alice.combatWorkedOut(this)

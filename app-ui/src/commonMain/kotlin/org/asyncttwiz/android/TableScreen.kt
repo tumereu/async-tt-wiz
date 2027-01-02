@@ -53,6 +53,10 @@ data class TableRuntimeHooks(val chat: (() -> Unit)? = null, val history: (() ->
     /** TRN-066: why the table waits for the other player, in the band under their hand (never taking a touch); null when
      * it doesn't. */
     val waitingLine: String? = null,
+    /** TRN-173: whose turn, combat or blocks the player decides, in a violet band in the same place, above those words; null: nobody else's. */
+    val controlLine: String? = null,
+    /** TRN-172: the player at the device, when the table is drawn from another player's side; null: the player it is drawn for. */
+    val account: String? = null,
     /** HIS-094: the large text in the board's centre that a tap acts on ("Bob has made moves · Tap to watch"), as does a
      * tap anywhere on the table but the hand; null: none. */
     val centreAction: TableCentreAction? = null,

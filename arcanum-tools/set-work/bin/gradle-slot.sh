@@ -4,10 +4,8 @@
 # ~/projects/atw-cache/locks). Waits up to 3 hours.
 # Room is counted in memory, not in a number of builds: a build asks for its peak, $need GB (see below), and starts when
 # that plus what the running ones asked for fits $L/build-memory-gb (default 28), and that plus what the build cgroup
-# really uses fits the cgroup's cap ($cap). The first is more than the cap because peaks are short and seldom meet: two
-# large builds side by side, each peaking at 10-12 GB, used 13 GB on average and 20 at most; a small one beside them cost
-# the merge gate its compiler within the hour (2027-01-02), so that no longer fits. It starts in one of 5 slots
-# ($L/heavy-<n>.lock, held while it runs; $L/heavy-<n>.need says what it asked for).
+# really uses fits the cgroup's cap ($cap). The first is more than the cap because peaks are short and seldom meet. It
+# starts in one of 5 slots ($L/heavy-<n>.lock, held while it runs; $L/heavy-<n>.need says what it asked for).
 # Waiters take turns by their tickets in $L/queue, oldest first; the merge gate (one at a time, under the merge lock) is
 # always first. Every caller gets the same limits: when each brought its own (ARCANUM_GRADLE_SLOTS, now ignored), a
 # waiter that could only try taken slots held up everyone behind it for hours with other slots free (2027-01-01).
@@ -41,7 +39,8 @@ begin=$SECONDS; end=$((SECONDS + 10800))
 # parser and engine test suites, the largest small one, takes 4.1 GB for the Kotlin daemon (at most 2.7 GB of its heap in
 # use after a collection) and under 1 for Gradle's; their three test JVMs, which run once the Kotlin daemon has shut
 # itself down (gradle.properties), take less (measured 2027-01-02). With 2800 MB that compile spent its time collecting
-# garbage: when the suites have grown so far that 3500 does too, raise it, and need with it.
+# garbage: when the suites have grown so far that 3500 does too, raise it, and need with it. The largest large one, the e2e
+# tests with the web client built from nothing, took 6.4 GB with a 4500 MB Kotlin heap, which was full seven times.
 # Gradle's own heap, $own: no build here had more than 430 MB in use in it, but R8 (release builds) needs gradle.properties' 3g.
 need=5 heap=3500m own=1536m suite=0 filtered=0 option=
 for a in "$@"; do
@@ -49,15 +48,15 @@ for a in "$@"; do
   option=$a
   case $a in
     --tests|--tests=*) filtered=1 ;;
-    :androidApp:testDebugUnitTest|androidApp:testDebugUnitTest) suite=1 need=12 heap=7g ;;
-    *Release*|*PersonalTest*) need=12 heap=7g own=3g ;;
+    :androidApp:testDebugUnitTest|androidApp:testDebugUnitTest) suite=1 need=7 heap=5g ;;
+    *Release*|*PersonalTest*) need=8 heap=5g own=3g ;;
     -*) ;;
-    *[wW]asm*|*webApp:*|*e2e:*|*androidApp:*|*app-ui:*|*app-engine:*|*server:*|*client-storage:*) need=12 heap=7g ;;
-    test|jvmTest|check|build|assemble*) need=12 heap=7g ;;
+    *[wW]asm*|*webApp:*|*e2e:*|*androidApp:*|*app-ui:*|*app-engine:*|*server:*|*client-storage:*) need=7 heap=5g ;;
+    test|jvmTest|check|build|assemble*) need=7 heap=5g ;;
   esac
 done
 ((filtered)) && suite=0
-((suite)) && need=14 # its four test JVMs: 13.3 GB in the merge gate (2027-01-02)
+((suite)) && need=9 # its four test JVMs take 7.1 GB, Gradle 0.9 (2027-01-02)
 case " $* " in *" help "|*" checkFeatureCatalog ") [[ " $* " == *" :"* ]] || need=3 ;; esac # these compile nothing
 ((need <= total)) || need=$total
 ((need <= cap)) || need=$cap

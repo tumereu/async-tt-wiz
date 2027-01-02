@@ -6,7 +6,7 @@
 # Checks, cheapest first, stopping at the first failure (each a Gradle run through gradle-slot.sh, logged on its own):
 #   jvm      the JVM suites of the modules the merge changes and of every module depending on them (the module graph is
 #            read from verifyModuleBoundaries in build.gradle.kts; a change outside the modules and docs means all), the
-#            engine's long random-game classes left out (scripts/full-verify.sh runs them)
+#            engine's long random-game classes left out (the rotating run on master, scripts/master-verify.sh, runs them)
 #   extra    each --extra argument, as given (set work's own checks)
 #   android  :androidApp:compileDebugAndroidTestKotlin, :androidApp:testDebugUnitTest (screenshots verify there)
 #   web      :webApp:webDist, the deployable web client
@@ -51,17 +51,8 @@ set -u
 gate_lib=$(cd "$(dirname "$0")" && pwd)/lib # this copy's helpers, whatever the merge's tree holds
 usage() { sed -n '2,/^set -u/p' "$0" | sed '$d; s/^# \{0,1\}//' >&2; exit 2; }
 
-# The e2e smoke set: the core loop, a combat with its close animation (CMB-001), undo, the catch-up and the rewind on
-# return, and the web client (WebGameFlowTest: a game's turns in the browser against a phone).
-E2E_SMOKE=(
-    org.asyncttwiz.e2e.CoreLoopTest
-    org.asyncttwiz.e2e.CombatAnimationTest
-    org.asyncttwiz.e2e.QuickUndoTest
-    org.asyncttwiz.e2e.CatchUpPlaybackTest
-    org.asyncttwiz.e2e.RewindOnReturnTest
-    org.asyncttwiz.e2e.WebSmokeTest
-    org.asyncttwiz.e2e.WebGameFlowTest
-)
+# shellcheck source=scripts/lib/e2e-smoke.sh
+. "$gate_lib/e2e-smoke.sh" || exit 2 # E2E_SMOKE
 # Each module's JVM suite; modules without one are covered by the android, web and e2e checks.
 declare -A SUITE=(
     [:core]=:core:jvmTest [:protocol]=:protocol:jvmTest [:client-storage]=:client-storage:test
@@ -522,7 +513,7 @@ checks() { # what the merges call for: each request's checks as chosen for its o
             continue
         elif [ -n "${light_of[$dir]}" ]; then
             [ ${#mine[@]} -gt 0 ] || { say "--light needs at least one --extra check"; exit 2; }
-            say "${whose}light (a set's chunk): only the given checks; the set's close runs the full gate"
+            say "${whose}light: only the given checks; the rotating run on master (scripts/master-verify.sh) covers the rest"
         else
             say "${whose}changed modules and their dependents: ${graph:-none}"
             full=1 modules="$modules $graph"

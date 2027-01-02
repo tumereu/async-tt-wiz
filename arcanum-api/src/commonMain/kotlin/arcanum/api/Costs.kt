@@ -59,7 +59,7 @@ sealed interface CostPart {
         val timesChosenAs: String? = null,
         // mh1 chunk 06a
         /** "Spend only black mana on X" ("black and/or red"): each mana paid for its {X} must be of one of these colours (CR 107.3, 601.2h);
-         * null: any mana. */
+         * null: any mana. A spell says it with [Mechanic.XPaidWith]. */
         val xColors: List<Color>? = null,
     ) : CostPart
     /** "Pay its mana cost" / a cost "equal to its mana cost" (the object's own mana cost). */

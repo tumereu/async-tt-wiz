@@ -61,41 +61,42 @@ check() { if eval "$2"; then echo "  ok    $1"; else echo "  FAIL  $1"; failures
 merge set/old docs/file.txt
 verify --every 2 --once
 first=$(git rev-parse master)
-check "the first run starts at once, three stages, green" '[ "$(count)" = 1 ] && says "result: green" && [ "$(wc -l <"$RUNS")" = 3 ]'
+check "the first run starts at once, four stages, green" '[ "$(count)" = 1 ] && says "result: green" && [ "$(wc -l <"$RUNS")" = 4 ]'
 check "no Kotlin/Wasm tests in it" '! grep -qi wasm "$RUNS"'
 check "--covers: the tested commit" 'verify --covers master'
 
-merge set/a api/file.txt; merge fix/app app/file.txt
+merge set/a api/file.txt; merge fix/docs docs/file.txt
 verify --every 2 --once
-check "one set merge and an app merge: no run" '[ "$(count)" = 1 ]'
+check "one merge and one of documentation only: no run" '[ "$(count)" = 1 ]'
 check "--covers: not the new ones" '! verify --covers master'
 
-merge set/b engine/file.txt; merge set/c engine/file.txt
+merge fix/app app/file.txt; mkdir -p e2e/src/test/kotlin/x; merge set/b engine/file.txt; merge set/c e2e/src/test/kotlin/x/FlowTest.kt
 sleep 1; echo ':arcanum-engine:jvmTest test' >"$PLAN"
 verify --every 2 --once
-check "two more set merges: one run, at the newest commit" '[ "$(count)" = 2 ] && says "commit: $(git rev-parse master)"'
+check "more merges: one run, at the newest commit" '[ "$(count)" = 2 ] && says "commit: $(git rev-parse master)"'
 check "the range is since the green run" 'says "range: $(git rev-parse --short "$first")..$(git rev-parse --short master)" && says "set/a" && says "fix/app"'
 check "FAILED, the other stages still ran" 'says "result: FAILED" && says "arcanum: FAILED" && says "android: green" && says "e2e: green"'
+check "the e2e test class changed since, beside the smoke set" 'grep -q "e2e:test .*CoreLoopTest.* --tests x.FlowTest" "$RUNS"'
 check "the test, with the first merge that touched its module" \
     'grep -A1 -F "engine x.FooTest > bar()[jvm]: expected 1" "$(newest)" | grep -q "touching engine: .*set/b"'
 check "the failed task, through the module's dependencies" \
     'grep -A1 "task :tools:setSupport" "$(newest)" | grep -q "tools depends on: .*set/a" && ! says "task :engine:jvmTest"'
 check "--covers: a failed run covers nothing" '! verify --covers master'
 
-merge set/d api/file.txt; merge set/e docs/file.txt
+merge set/d api/file.txt; merge set/e api/file.txt
 sleep 1; echo ':androidApp: compile' >"$PLAN"
 verify --every 2 --once
 check "a compile error, its file's module, its task not again; the range still since the green run" \
     'grep -A1 -F "compile error in app/src/Main.kt" "$(newest)" | grep -q "touching app: .*fix/app" && ! says "task :app"'
 
-merge set/f api/file.txt; merge set/g docs/file.txt
+merge set/f api/file.txt; merge set/g api/file.txt
 sleep 1; echo ':e2e:test killed' >"$PLAN"; : >"$RUNS"
 verify --every 2 --once
 check "a killed build runs once more: green" 'says "result: green" && [ "$(grep -c e2e:test "$RUNS")" = 2 ] && verify --covers master'
 
 echo ':arcanum-engine:jvmTest hang' >"$PLAN"; : >"$RUNS"
 "$here/scripts/master-verify.sh" --every 2 >>"$root/out" 2>&1 &
-merge set/h api/file.txt; merge set/i docs/file.txt
+merge set/h api/file.txt; merge set/i api/file.txt
 check "the watching runner starts by itself when they land" 'until_true "[ -s \"$RUNS\" ]"'
 verify --once
 check "a second runner is refused" '[ $? = 3 ]'

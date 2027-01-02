@@ -2375,6 +2375,10 @@ internal object Conditions {
         CONTROL_NONE.matchEntire(text)?.let { m ->
             return Condition.Not(Condition.Exists(Filters.noun(m.groupValues[2] + " " + m.groupValues[1] + " control") ?: return null, atLeast = 1))
         }
+        // m12 chunk 04a: "no creatures are on the battlefield" (whoever would control them)
+        M12.NONE_ON_THE_BATTLEFIELD.matchEntire(text)?.let { m ->
+            return Condition.Not(Condition.Exists(Filters.noun(m.groupValues[1]) ?: return null, atLeast = 1))
+        }
         // chunk 25: "it wasn't the first land you played this turn": this turn's land plays include it (CR 305.2a)
         if (text == "it wasn't the first land you played this turn")
             return Condition.HappenedThisTurn(EventPattern.PlayLand(players = PlayerFilter.You, lands = ObjectFilter.Any), atLeast = 2, measure = Measure.Events)

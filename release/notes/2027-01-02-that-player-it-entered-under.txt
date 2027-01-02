@@ -1,0 +1,1 @@
+3: Rules fix: when a creature entering makes "that player" lose life, it is the player it entered under, even if another player takes control of it first.

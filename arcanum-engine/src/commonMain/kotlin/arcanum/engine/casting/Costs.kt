@@ -282,10 +282,8 @@ internal object Costs {
     fun withX(cost: ManaCost, x: Map<Char, Int>, colors: List<arcanum.api.Color>? = null): ManaCost = ManaCost(cost.symbols.flatMap { s ->
         if (s !is ManaSymbol.Variable) return@flatMap listOf(s)
         val v = (x[s.name] ?: 0).coerceAtLeast(0)
-        if (colors != null && asBefore) List(v) { if (colors.size == 1) ManaSymbol.Colored(colors[0]) else ManaSymbol.Hybrid(colors[0], colors[1]) } else if (colors != null) List(v) { ManaSymbol.GenericOf(colors) } else if (v == 0) emptyList() else listOf(ManaSymbol.Generic(v))
+        if (colors != null) List(v) { ManaSymbol.GenericOf(colors) } else if (v == 0) emptyList() else listOf(ManaSymbol.Generic(v))
     })
-
-    var asBefore = false // TEMP
 
     /** Generic mana merged into one symbol, first, then generic mana only some colours may be spent on; the rest in order. */
     fun normalize(symbols: List<ManaSymbol>): ManaCost {

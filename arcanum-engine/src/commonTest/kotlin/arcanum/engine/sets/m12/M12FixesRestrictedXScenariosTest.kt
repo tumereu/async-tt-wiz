@@ -97,10 +97,8 @@ class M12FixesRestrictedXScenariosTest {
             alice.battlefield(regent, "Swamp", "Swamp", "Mountain")
             alice.hand(convoked)
             alice.casts(convoked, target = "bob", x = 2)
-            val pay = decision<Decision.ManaPayment>()
-            assertEquals(1, pay.options.count { it is ManaUse.Life })
-            answer(Answer.ManaPayment(pay.suggestion))
             playOut()
+            // 2 life for {B}, and 2 gained
             expect { bob.life shouldBe 18; alice.life shouldBe 20 }
         }
         scenario {
@@ -108,6 +106,7 @@ class M12FixesRestrictedXScenariosTest {
             alice.hand(convoked)
             alice.casts(convoked, target = "bob", x = 2)
             cantPay()
+            assertEquals(1, decision<Decision.ManaPayment>().options.count { it is ManaUse.Life })
         }
         // an ability that says it in its text
         scenario {

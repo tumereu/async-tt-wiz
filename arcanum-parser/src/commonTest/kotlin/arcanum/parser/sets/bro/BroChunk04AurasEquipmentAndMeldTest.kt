@@ -295,7 +295,7 @@ class BroChunk04AurasEquipmentAndMeldTest {
 
     private fun partner(type: arcanum.api.ObjectFilter, name: String, vararg also: ObjectFilter) =
         and(*also, type, ObjectFilter.Named(name), you, ObjectFilter.OwnedBy(PlayerFilter.You))
-    private val ownsSelf = Condition.ObjectMatches(Objects.Self, and(you, ObjectFilter.OwnedBy(PlayerFilter.You)))
+    private val ownsSelf = Condition.ObjectMatches(Objects.Self, and(inZone(Zone.Battlefield), you, ObjectFilter.OwnedBy(PlayerFilter.You)))
 
     /** "exile them, then meld them into [into]": the partner is chosen as the ability resolves (CR 713.1a) */
     private fun meldSteps(partner: ObjectFilter, into: String, tapped: Boolean = false, attacking: AttackTarget? = null) = listOf(
@@ -322,7 +322,7 @@ class BroChunk04AurasEquipmentAndMeldTest {
                     Step.BindValue(Value.Count(Objects.Each(and(attacking, creature))), "X"),
                     doing(Effect.LoseLife(Players.Each(PlayerFilter.Opponent), attackers)),
                     doing(Effect.GainLife(Players.You, attackers)),
-                    ifThen(Condition.And(listOf(Condition.ObjectMatches(Objects.Self, and(attacking, you, ObjectFilter.OwnedBy(PlayerFilter.You))),
+                    ifThen(Condition.And(listOf(Condition.ObjectMatches(Objects.Self, and(inZone(Zone.Battlefield), attacking, you, ObjectFilter.OwnedBy(PlayerFilter.You))),
                         Condition.Exists(engine, atLeast = 1))),
                         *meldSteps(engine, "Varkon, Lost to Ruin", tapped = true, attacking = AttackTarget.Chosen).toTypedArray())),
             ),

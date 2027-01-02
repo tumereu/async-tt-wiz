@@ -62,6 +62,9 @@ tasks.withType<org.jetbrains.kotlin.gradle.targets.js.testing.KotlinJsTest>().co
     }
 }
 
+// The JVM tests run in three JVMs at once, as the engine's do: they take less memory than compiling them did.
+tasks.named<Test>("jvmTest") { maxParallelForks = 3 }
+
 // The module's tests once more, noting which abilities they cover (:arcanum-tools:coveredShapes reads the file); jvmTest records nothing.
 // A failing test just covers nothing, so it doesn't stop the run.
 tasks.register<Test>("recordCoveredAbilities") {

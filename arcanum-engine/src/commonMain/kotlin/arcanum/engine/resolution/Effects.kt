@@ -1928,8 +1928,8 @@ internal object Effects {
      * into graveyards in one event (CR 608.2f, 603.2c). */
     fun counter(scope: Scope, ids: List<ObjectId>) {
         val act = scope.act
-        val view = act.view()
-        val countered = ids.distinct().filter { it in act.state.stackItems && !view.cantBeCountered(it) }
+        // m12: nor by a spell or ability such as this one ("can't be countered by blue or black spells"), judged as it resolves
+        val countered = ids.distinct().filter { it in act.state.stackItems && !arcanum.engine.action.Targeting.cantBeCounteredBy(act, it, scope.cause) }
         // cr 64, CR 608.2e, f: with the others countered in the same step of a "together" loop
         scope.batch?.let { batch ->
             if (countered.isNotEmpty()) batch += Batched(scope, countered.filter { act.state.obj(it) != null }.map { PlannedMove(it, Zone.Graveyard, meanings = listOf(Meaning.Countered)) },

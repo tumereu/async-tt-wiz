@@ -1203,7 +1203,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         Costs.total(contributions, eval, x, its, { key -> (choices.names[ONE_OF + key] as? NamedValue.Number)?.value },
             increases, reductions, manaCostOf = { objects ->
                 chosen.objects(objects).takeIf { it.isNotEmpty() }?.map { id -> plain.view[id]?.characteristics?.manaCost }
-            }, coloredOnly = coloredOnlyReductions + additionalCosts.flatMap { (inst, m) ->
+            }, xColors = xColors, coloredOnly = coloredOnlyReductions + additionalCosts.flatMap { (inst, m) ->
                 // dmu: an optional additional cost that, paid, reduces the spell's coloured mana (the Defilers, CR 601.2f)
                 val r = m.reducesBy ?: return@flatMap emptyList()
                 List((if (m.optional) optionalTimes(inst) else 1) ?: 0) { r }
@@ -1271,6 +1271,10 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
      * life") is its player's to choose however the spell is cast (CR 107.3a). */
     fun xOnlyZero(): Boolean = isSpell && !Legality.xChosen(permission?.first, alternative?.second) &&
         (plain.view[itemId]?.characteristics?.manaCost ?: snap0Face()?.manaCost)?.symbols?.any { it is arcanum.api.ManaSymbol.Variable } == true
+
+    /** m12: the colours of the only mana that may be spent on this spell's X ("Spend only black mana on X.", CR 107.3a, 601.2h); null: any. */
+    private val xColors: List<arcanum.api.Color>? get() = if (!isSpell) null else snap0Abilities().flatMap { (it.ability as? Ability.Static)?.mechanics.orEmpty() }
+        .filterIsInstance<Mechanic.XPaidWith>().firstOrNull()?.colors
 
     /** The least X may be ("X can't be 0", CR 107.3). */
     private fun xMinimum(): Int = if (!isSpell) (ability as? Ability.Activated)?.rules?.minimumX ?: 0 // tla: an activated ability's own

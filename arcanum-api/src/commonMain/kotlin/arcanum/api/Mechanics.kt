@@ -472,6 +472,11 @@ sealed interface Mechanic {
         val min: Int,
         @Serializable(with = KeywordKindSerializer::class) val castWith: KeywordKind? = null,
     ) : Mechanic
+    // m12
+    /** "Spend only black mana on X." ("black and/or red") of a spell: each mana paid for the {X} of its cost, whichever cost it is cast for, must be of one
+     * of these [colors] (CR 107.3a, 601.2h). X stays generic mana (CR 107.4b), so a reduction by generic mana reduces it (CR 118.7a). An activated
+     * ability's cost says it itself ([CostPart.Mana.xColors]). */
+    @Serializable @SerialName("x-paid-with") data class XPaidWith(val colors: List<Color>) : Mechanic
     // ecl
     /** "X can't be greater than [max]" (CR 107.3a): the X chosen for this spell, worked out as the choice is made ("the greatest
      * toughness among creatures you control"). */
@@ -541,6 +546,10 @@ sealed interface Mechanic {
         override val stacking: Stacking get() = Stacking.Independent
     }
     @Serializable @SerialName("cant-be-countered") data object CantBeCountered : Mechanic
+    // m12
+    /** The affected spells can't be countered by spells or abilities matching [by] ("Spells you control can't be countered by blue or black spells this turn",
+     * CR 101.2), matched against what would counter them as it resolves (CR 701.6a): "spells" isn't an ability of one (CR 113.9). */
+    @Serializable @SerialName("cant-be-countered-by") data class CantBeCounteredBy(val by: ObjectFilter) : Mechanic
     // sos
     /** The affected spells can't be copied ("This spell can't be copied."): an effect that would copy one creates no copy (CR 707.10). */
     @Serializable @SerialName("cant-be-copied") data object CantBeCopied : Mechanic
@@ -694,6 +703,11 @@ sealed interface Mechanic {
     /** The affected players skip each of their [step]s ("Skip your untap step.", CR 500.11, 614.10); from [Effect.ApplyMechanics] with uses,
      * only that many of them, the next ones ("That player skips their next untap step.", CR 614.10a). */
     @Serializable @SerialName("skip-step") data class SkipStep(val step: TurnStep) : Mechanic
+    // m12
+    /** The affected players skip each of their combat phases, all its steps (CR 500.11, 506.1, 614.10), an additional one too; from
+     * [Effect.ApplyMechanics] with uses, only that many of them, the next ones ("Target opponent skips their next combat phase.", CR 614.10a). A
+     * combat phase that has begun is no longer skipped. */
+    @Serializable @SerialName("skip-combat-phase") data object SkipCombatPhase : Mechanic
     // ktk
     /** The affected players skip each extra turn they would begin ("If a player would begin an extra turn, that player skips that turn
      * instead.", CR 500.7, 500.11, 614.10): it never begins, and nothing scheduled for it happens; their other turns are as usual. */

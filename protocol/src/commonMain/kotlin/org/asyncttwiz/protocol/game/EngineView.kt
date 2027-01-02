@@ -17,15 +17,17 @@ import arcanum.engine.state.status
  *
  * Every engine reader of a board ([org.asyncttwiz.protocol.BoardState.engine]) takes its state from here: the full
  * state, of which a player is shown only what [visible] allows (hidden information is display). [everyChoice]: whether the
- * game asks [viewer] every choice of theirs as they act next ([GameDevice.everyChoice]); null: as [state] has it.
+ * game asks [actor] every choice of theirs as they act next ([GameDevice.everyChoice]); null: as [state] has it. [actor]: whose device shows it, another
+ * player than [viewer] while they see the table from the side of the player whose decisions they make ([GameDevice.seat]).
  */
-class EngineView(state: GameState, val table: TableState, val viewer: PlayerId, visible: Set<ObjectId>? = null, everyChoice: Boolean? = null) {
+class EngineView(state: GameState, val table: TableState, val viewer: PlayerId, visible: Set<ObjectId>? = null, everyChoice: Boolean? = null,
+    val actor: PlayerId = viewer) {
     /** The full information state (a snapshot: never changed). */
     val state: GameState = state.deepCopy()
 
-    /** The state [viewer]'s own next action begins from: [state], asked every choice or not as their event will have it ([EventBuilder.everyChoice]). What the
+    /** The state [actor]'s own next action begins from: [state], asked every choice or not as their event will have it ([EventBuilder.everyChoice]). What the
      * table works out ahead of the action (a cast, a declaration) runs on it, so it meets the same questions. */
-    val acting: GameState = everyChoice?.let { Host.askEveryChoice(this.state, viewer, it) }
+    val acting: GameState = everyChoice?.let { Host.askEveryChoice(this.state, actor, it) }
         ?.let { change -> this.state.deepCopy().also { copy -> copy.apply(change) } } ?: this.state
 
     /** A copy of the full information state. */

@@ -1,10 +1,8 @@
 #!/usr/bin/env bash
-# Merges set/<code> into master through the merge gate (scripts/merge-gate.sh, the only way master moves), in its light mode
-# (owner, 2027-01-02): on the merge, in the gate's verify worktree, only the set's own tests run (its sets/<code> folders and
-# the test classes its branch changed, own-tests.py) and automatum's compile (it switches exhaustively on engine types, and
-# a master that doesn't compile stops everyone). Everything else, the whole parser and engine suites, setSupport and the
-# app's checks, runs in the rotating run on master every few merges (scripts/master-verify.sh). One gate runs at a time
-# (the merge lock ~/projects/atw-cache/locks/master-merge.lock), and gates waiting for it are served together.
+# Merges set/<code> into master through the merge gate (scripts/merge-gate.sh, the only way master moves): on the merge, in
+# the gate's verify worktree, everything compiles and the tests the merge adds or changes run. The whole suites, setSupport
+# and the app's checks run on master every few merges (scripts/master-verify.sh). One gate runs at a time (the merge lock
+# ~/projects/atw-cache/locks/master-merge.lock), and gates waiting for it are served together.
 #   merge-to-master.sh <code> --chunk   an accepted green chunk, or a list of rules fixes
 #   merge-to-master.sh <code>           the set's close: also setSupport for this set (or card list)
 # After merging, set/<code> is fast-forwarded to the merge (its tree is master's) and the base snapshot is retaken from
@@ -20,9 +18,7 @@ code=$(echo "$1" | tr 'A-Z' 'a-z'); CODE=$(echo "$1" | tr 'a-z' 'A-Z'); branch=s
 T=$(cd "$(dirname "$0")" && pwd)
 [ "$(git rev-parse --abbrev-ref HEAD)" = "$branch" ] || { echo "Run it in the worktree of $branch" >&2; exit 2; }
 [ -z "$(git status --porcelain --untracked-files=no)" ] || { echo "Commit first: the worktree has changes" >&2; exit 2; }
-own=$(python3 -I "$T/own-tests.py" "$code") || exit 2
-extras=(--light --extra "-Parcanum.skipLongTests=true :automatum:compileKotlinJvm ${own//$'\n'/ } --continue")
-[ $mode = chunk ] || extras+=(--extra ":arcanum-tools:setSupport -Psets=$CODE")
+extras=(); [ $mode = chunk ] || extras=(--extra ":arcanum-tools:setSupport -Psets=$CODE")
 root=$(git rev-parse --show-toplevel)
 "$root/scripts/merge-gate.sh" "$branch" "${extras[@]}"
 rc=$?

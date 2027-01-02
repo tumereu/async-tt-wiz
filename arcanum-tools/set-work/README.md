@@ -35,10 +35,11 @@ saturates the build slots and memory.
   `bin/merge-to-master.sh <code> --chunk`. The set isn't in `supported-sets.txt` until its close, so a mid-set merge
   changes no supported set; supported cards changed outside the set must still be named with a reason.
 - **The rotating run.** The project's coordinator keeps one `scripts/master-verify.sh` running on the machine: after every
-  4 set merges it runs the whole suites, setSupport and the app's checks on the newest master, while merges go on, and writes
+  4 merges it runs the whole suites, setSupport and the app's checks on the newest master, while merges go on, and writes
   a result to `~/projects/atw-cache/master-verify/`. The coordinator sends each failure to the lane that caused it; it goes to
-  that lane's next worker ("First fix:"). Lanes never run the whole suites themselves, and no Kotlin/Wasm tests: those run
-  only in a release's final check.
+  that lane's next worker ("First fix:"). A red master is acceptable: merges never wait for green, and its failures are fixed
+  while new work keeps merging. Lanes never run the whole suites themselves, and no Kotlin/Wasm tests: those run only in a
+  release's final check.
 - **Before a general engine or parser fix,** check whether another set just fixed the same gap:
   `git log master --oneline -15 -- <file>`.
 - **Rulings register** `~/projects/atw-cache/set-plans/rulings.tsv` (`CR<TAB>wording<TAB>reading<TAB>set<TAB>test<TAB>date`),
@@ -118,7 +119,8 @@ the brackets (`<wt>` and `<plan>` as absolute paths) and send them exactly.
      worker's `sync-master.sh` meets it, resolves it and reruns `set-tests.sh <code>`; retry the merge after its chunk. (A conflict only in the generated test-card fixture, the parser's VERSION line or both isn't one: the gate
      and `sync-master.sh` take master's fixture and record it again, a build that can wait an hour for a slot, so
      `sync-master.sh` may need to run in the background; stopped midway, `git merge --abort` and run it again.)
-     Exit 5 (the set's own tests failed on the merge with master, or automatum doesn't compile: the script goes through the
+     Exit 5 (a test the chunk added or changed failed on the merge with master, or something, the app included, doesn't
+     compile: the script goes through the
      merge gate, `scripts/merge-gate.sh`): give the failures to the next worker ("First fix:" in its prompt).
      Exit 3: retry in a few minutes. With no worker left to run, send a fix worker with just that.
    - Stop the worker (TaskStop), even if it says it is waiting for background work: a finished worker woken later by a
@@ -169,7 +171,7 @@ the brackets (`<wt>` and `<plan>` as absolute paths) and send them exactly.
   roughly a day of wall time; chunks run one at a time because they share one worktree and the build slots.
 - **Running times, roughly:** `coveredShapes` 6-8 minutes, `setPlan` under a minute, `base-snapshot.sh` 1-2 minutes,
   `set-tests.sh` 1-3 minutes, with `--diff` a minute or two more. `merge-to-master.sh` takes a few minutes, its wait for the
-  merge lock aside (the gate's light mode: the set's own tests and automatum's compile).
+  merge lock aside (the merge gate: everything compiles, and the tests the merge adds or changes pass).
 - Gradle (through `gradle-slot.sh`) waits silently for a free build slot: no output for a while isn't a hang.
 - **Context.** Workers stop at about 250k context and report what's left. If one goes far past it, tell it to commit at
   the next green point and report the rest; the rest becomes a new chunk.

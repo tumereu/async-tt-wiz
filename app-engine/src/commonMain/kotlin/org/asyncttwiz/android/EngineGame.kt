@@ -604,8 +604,10 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
             macroTokens = goneTokens(macros, play), coins = coinFeed, watched = watched)
         lastShown = shown
         timing?.let { it.boardEnd = clock(); it.version = shown.version; play.values?.promisePlays() }
+        val takenBack = made
         worker.main {
             this.notes.addAll(notes)
+            take(takenBack)
             this.shown = shown; observer?.shown(shown.version)
             EngineShownProbe.listener?.invoke(me, shown)
             EngineShownProbe.all?.invoke(me, shown, notes)
@@ -865,7 +867,9 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
             macroTokens = goneTokens(last.macros, play), coins = last.coins, answerFollows = answerFollows, watched = watched)
         timing.boardEnd = clock(); timing.version = shown.version
         play.values?.promisePlays()
+        val takenBack = made
         worker.main {
+            take(takenBack)
             this.shown = shown; observer?.shown(shown.version)
             EngineShownProbe.all?.invoke(me, shown, emptyList())
             measure(shown, timing); onShown()
@@ -2506,9 +2510,7 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
      */
     private fun takenBack(reason: String, tip: String, local: String, after: org.asyncttwiz.protocol.game.GameSession = device.session,
         rewinding: Boolean = false) {
-        lastTakeBack = "$reason; tip $tip → ${after.tip}"
-        takeBacks++
-        if (rewinding) rewinds++
+        made = TakeBacks(made.all + 1, if (rewinding) made.rewinds + 1 else made.rewinds, "$reason; tip $tip → ${after.tip}")
         AppLog.info("engine", "Shown board taken back: $reason; tip $tip → ${after.tip}, local head $local → ${after.localHead}" +
             if (rewinding) " (the game went back: an undo, rewind or branch)" else " (the board corrected, the game didn't go back)")
         // CMB-043 (owner notes 2026-11-14 evening): the player's own staging made behind the head belongs to the point it was
@@ -2519,8 +2521,16 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         }
     }
 
-    /** STK-025, HIS-099 (owner problem report RC3J4K): how many times a board already shown was taken back ([takenBack]):
-     * an open cast begun before the latest is dropped (the table went back behind it). Any thread reads. */
+    /** The take-backs the device has made (engine thread): [all], the [rewinds] of them and the [last]'s words. */
+    private class TakeBacks(val all: Long, val rewinds: Long, val last: String)
+    private var made = TakeBacks(0, 0, "")
+
+    /** Main thread, with [shown] set: the take-backs made up to that board. Problem report G9GAL7 (owner, 2027-01-01): counted as the device made
+     * them, before the board they led to was shown, a cast begun in between on the old board looked begun after the rewind and stayed open. */
+    private fun take(made: TakeBacks) { takeBacks = made.all; rewinds = made.rewinds; lastTakeBack = made.last }
+
+    /** STK-025, HIS-099 (owner problem report RC3J4K): how many times a board already shown was taken back ([takenBack]) up to the
+     * board shown now: an open cast begun before the latest is dropped (the table went back behind it). Any thread reads. */
     @Volatile var takeBacks = 0L
         private set
     /**
@@ -2558,7 +2568,7 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
             "${tapped?.let(::decisionText)}), the device had published v$published (tip ${s.tip.take(8)}, local head " +
             "${s.localHead.take(8)}, head ${s.head.take(8)} at revision $revision, behind ${s.behind}, drafting ${s.drafting}, pending " +
             "${s.pending.map { "${it.id.take(8)} on ${it.parentId.take(8)}" }}, ${decisionText(device.model.engine)}); last take-back: " +
-            "${lastTakeBack.ifEmpty { "none" }}; refused: $why")
+            "${made.last.ifEmpty { "none" }}; refused: $why")
     }
 
     /** Where [s] is and who decides there, for [staleBoard]'s line. */

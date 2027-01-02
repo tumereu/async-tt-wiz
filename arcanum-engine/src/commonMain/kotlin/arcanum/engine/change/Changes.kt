@@ -300,6 +300,7 @@ internal class Recorder(val state: GameState, view: arcanum.engine.view.View? = 
         if (deferred != null && change is Change.Counters) deferred += change
         else if (tapping != null && change is Change.Status && change.flag == arcanum.engine.state.StatusFlag.Tapped && Meaning.ManaAdded !in change.meanings) tapping!! += change
         else if (attaching != null && change is Change.Attached) attaching!! += change
+        else if (turning != null && turnsOver(change)) turning!! += change
         else if (parts > 0 && change is Change.Status && change.flag == arcanum.engine.state.StatusFlag.PhasedOut && !change.after) phasingIn += change
         else if (change.isEvent) entering?.add(Undetected(change, before, viewBefore)) ?: arcanum.engine.trigger.Triggers.detect(this, change, before, viewBefore, targeting)
         // CR 506.4: what an event takes out of combat leaves it at once (combat changes set combat as they mean it)
@@ -397,6 +398,29 @@ internal class Recorder(val state: GameState, view: arcanum.engine.view.View? = 
         if (parts.isEmpty()) return
         val whole = parts.singleOrNull() ?: Change.Simultaneous(parts)
         arcanum.engine.trigger.Triggers.detect(this, whole, before.takeIf { arcanum.engine.trigger.Triggers.looksBack(whole) }, viewBefore)
+    }
+
+    // cr 66
+    /** What transformed or was turned face up in the instruction being run, while [turnedTogether] runs it. */
+    private var turning: MutableList<Change>? = null
+
+    private fun turnsOver(change: Change): Boolean = (change is Change.Face && Meaning.Transformed in change.meanings) ||
+        (change is Change.Status && change.flag == arcanum.engine.state.StatusFlag.FaceDown && Meaning.TurnedFaceUp in change.meanings)
+
+    /**
+     * Runs [block], one instruction (or day becoming night) that transforms permanents or turns them face up, all at the same time, with what each does as it
+     * turns (CR 701.27i, 614.1e): each is kept and logged one by one, but what triggers on them is looked for once, in the whole they make
+     * ([Change.Simultaneous]), by the abilities and with the characteristics there are right after all of it (CR 603.10, 701.27f). Nested calls join the outer
+     * one. A block that stops for a decision finds nothing: it is run again once answered (D29).
+     */
+    fun turnedTogether(block: () -> Unit) {
+        if (turning != null) return block()
+        val parts = mutableListOf<Change>()
+        turning = parts
+        try { atOnce(block) } finally { turning = null }
+        // only the parts still made (a rollback inside the block took the others back)
+        val kept = parts.filter { p -> changes.any { it === p } }
+        if (kept.isNotEmpty()) arcanum.engine.trigger.Triggers.detect(this, kept.singleOrNull() ?: Change.Simultaneous(kept), null)
     }
 
     // cr 45

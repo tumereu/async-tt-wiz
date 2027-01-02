@@ -50,7 +50,7 @@ internal object Gtc {
     val GAIN_CONTROL_OF_ALL = Regex("""Gain control of all (.+)\.""")
     // afr chunk 10: also "Up to one target creature blocks it this combat if able." (the attacker of the event)
     // iko chunk 01: also "Up to one other target creature blocks it this turn if able."
-    val BLOCKS_IF_ABLE = Regex("""((?:[Uu]p to one (?:other )?)?[Tt]arget .+?|That creature) (blocks|attacks or blocks|attacks)( that \w+| it| this creature)? this (turn|combat) if able\.""")
+    val BLOCKS_IF_ABLE = Regex("""((?:[Uu]p to one (?:other )?)?[Tt]arget .+?|That creature) (blocks|attacks or blocks|attacks)( that \w+| it| this creature| you)? this (turn|combat) if able\.""")
     // ktk chunk 05r: also "Put two +1/+1 counters on …"
     val PUT_COUNTER_AND_UNTAP = Regex("""Put (\w+) (\S+) counters? on (target .+?) and untap it\.""")
     val PUT_COUNTER_ON_ATTACHED = Regex("""Put an? (\S+) counter on (?:enchanted|equipped) creature\.""")

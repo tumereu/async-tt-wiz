@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Brings master into set/<code> before a chunk, so general fixes other sets merged reach this set at once: merges master
 # if it moved since the branch last took it, then retakes the base snapshot from master (base-snapshot.sh --from master)
-# unless the current one is already of that commit, so set-tests.sh --full shows only this branch's changes.
+# unless the current one is already of that commit, so set-tests.sh --diff shows only this branch's changes.
 # Run from the set's worktree root. Exit 0 done or nothing to do; 2 not in the set's worktree or uncommitted changes;
 # 4 conflict with master (merge aborted: `git merge master`, resolve it, a parser VERSION conflict taking the higher
 # number plus one, commit, then run this again); 1 the snapshot failed. A conflict only on the parser's VERSION line

@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Every suite AGENTS.md lists, then the full e2e run, on a commit (default master) in a verify worktree, with the logs in
-# <log folder>. The coordinator runs it whenever the machine is idle, not only before a release; a release needs it green.
+# <log folder>. It is a release's final check (a release needs it green on its branch). The Kotlin/Wasm test runs and
+# parseParity are part of it only there (owner, 2027-01-02); master's rotating runs are scripts/master-verify.sh's.
 #   scripts/full-verify.sh <log folder> [<commit, default master>] [--long]
-#     --long  adds the engine's three long random-game classes on Kotlin/Wasm (-Parcanum.wasmLongGames=true, about 8
-#             minutes more); a release branch (release/<version>) always runs them (owner, 2026-12-01)
+#     --long  adds the Kotlin/Wasm test runs, with the engine's three long random-game classes
+#             (-Parcanum.wasmLongGames=true), and parseParity; a release branch (release/<version>) always runs them
+#             (owner, 2026-12-01)
 # Logs: suites.log and e2e.log (each ends with its exit code), and summary.txt. The worktree is detached at the commit
 # and kept between runs ($ATW_VERIFY_WORKTREE, default ~/projects/atw-wt/full-verify-<repository folder>). Builds go
 # through the machine-wide heavy-build slots ($ATW_GRADLE_SLOT, default arcanum-tools/set-work/bin/gradle-slot.sh).
@@ -13,17 +15,21 @@
 # Exit 0 all green; 1 something failed (see summary.txt); 2 usage or setup.
 set -u
 usage() { sed -n '2,/^set -u/p' "$0" | sed '$d; s/^# \{0,1\}//' >&2; exit 2; }
-logs=; ref=master; long=()
+logs=; ref=master; wasm=()
+# what runs on Kotlin/Wasm; the web client's build (:webApp:webDist) is in every run
+wasm_tests=(:core:wasmJsNodeTest :protocol:wasmJsNodeTest :automatum:wasmJsNodeTest :arcanum-api:wasmJsNodeTest
+    :arcanum-parser:wasmJsNodeTest :arcanum-engine:wasmJsNodeTest :app-engine:wasmJsNodeTest :app-ui:wasmJsBrowserTest
+    :arcanum-tools:parseParity -Parcanum.wasmLongGames=true)
 for a in "$@"; do
     case $a in
-        --long) long=(-Parcanum.wasmLongGames=true) ;;
+        --long) wasm=("${wasm_tests[@]}") ;;
         -h|--help|-*) usage ;;
         *) if [ -z "$logs" ]; then logs=$a; elif [ "$ref" = master ]; then ref=$a; else usage; fi ;;
     esac
 done
 [ -n "$logs" ] || usage
 hold=
-case $ref in release/*|origin/release/*) long=(-Parcanum.wasmLongGames=true); hold=1 ;; esac
+case $ref in release/*|origin/release/*) wasm=("${wasm_tests[@]}"); hold=1 ;; esac
 mkdir -p "$logs" && logs=$(cd "$logs" && pwd) || exit 2
 commit=$(git rev-parse -q --verify "$ref^{commit}") || { echo "full-verify: no commit '$ref'" >&2; exit 2; }
 common=$(git rev-parse --path-format=absolute --git-common-dir) || exit 2
@@ -105,10 +111,8 @@ echo "full-verify of $(git log -1 --format='%h %s' "$commit") in $wt, started $(
 t0=$SECONDS
 run "$logs/suites.log" :protocol:jvmTest :core:jvmTest :client-storage:test :server:test :androidApp:testDebugUnitTest \
     :androidApp:assembleDebug :webApp:webDist :arcanum-api:jvmTest :arcanum-parser:jvmTest :arcanum-engine:jvmTest \
-    :arcanum-tools:test :automatum:jvmTest :catalog:jvmTest :arcanum-tools:setSupport :arcanum-tools:parseParity :androidApp:compileDebugAndroidTestKotlin \
-    :core:wasmJsNodeTest :protocol:wasmJsNodeTest :automatum:wasmJsNodeTest :arcanum-api:wasmJsNodeTest \
-    :arcanum-parser:wasmJsNodeTest :arcanum-engine:wasmJsNodeTest :app-engine:test :app-engine:wasmJsNodeTest :app-ui:test \
-    :app-ui:wasmJsBrowserTest verifyModuleBoundaries "${long[@]}"
+    :arcanum-tools:test :automatum:jvmTest :catalog:jvmTest :arcanum-tools:setSupport :androidApp:compileDebugAndroidTestKotlin \
+    :app-engine:test :app-ui:test verifyModuleBoundaries "${wasm[@]}"
 suites=$?
 echo "SUITES rc=$suites" >> "$logs/suites.log"
 echo "suites: $([ $suites = 0 ] && echo green || echo "FAILED (exit $suites)") in $(( (SECONDS - t0) / 60 )) min" | tee -a "$summary"

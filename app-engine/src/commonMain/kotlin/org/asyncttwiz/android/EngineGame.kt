@@ -532,11 +532,7 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         if (stepNext) AppLog.info("game", "Own action's board before the device's own steps: the main button holds no press, the " +
             "player's own step follows by itself (${device.mode::class.simpleName}, stack ${device.model.engine.stack.size})")
         stepAwaited = stepNext
-        val attention = when (status) {
-            GameDevice.Status.YourMove, GameDevice.Status.Drafting, is GameDevice.Status.Stopped -> me
-            is GameDevice.Status.Waiting -> device.opponent.value
-            else -> null
-        }
+        val attention = attentionOf(status, boardViewer)
         val session = device.session
         val tip = session.tip
         // TRN-058 (I-D57): the move pill and the bar colours show whom the game really waits for, as the game list does
@@ -567,6 +563,7 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
             line.lastOrNull()?.let { gameLog.answers(it, state) }?.let { AppLog.info("decision", it) }
             gameLog.decision(state)?.let { AppLog.info("decision", it) }
             gameLog.chosenBlocks(state)?.let { AppLog.info("combat", it) }
+            gameLog.control(state, play.engine?.viewer?.value ?: me)?.let { AppLog.info("game", it) }
             // HIS-110: what a reveal panel shows reaches the report, once per panel
             device.reveal?.takeIf { it != loggedReveal }?.let { loggedReveal = it; AppLog.info("game", gameLog.reveal(state, it)) }
         }
@@ -654,13 +651,11 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
 
     /** [rest]'s board, projected from the state there; null (logged) when it can't be. */
     private fun projected(rest: GameDevice.Rest, move: String?): TableBoard? {
-        val attention = when (rest.status) {
-            GameDevice.Status.YourMove, GameDevice.Status.Drafting, is GameDevice.Status.Stopped -> me
-            is GameDevice.Status.Waiting -> device.opponent.value
-            else -> null
-        }
         return runCatching {
-            table(EngineProjection.project(base, rest.model, me, rest.at, attention, staging, tokenArt, pictures, move, makers = makers), rest.model, rest.at)
+            val viewer = if (replay) me else device.seatAt(rest.model.engine, rest.status).value
+            val attention = attentionOf(rest.status, viewer)
+            table(EngineProjection.project(base, rest.model, viewer, rest.at, attention, staging, tokenArt, pictures, move, makers = makers,
+                seen = seenBy(rest.model, viewer)), rest.model, rest.at, viewer)
         }.onFailure { AppLog.warn("game", "Point ahead at ${rest.at.take(8)} not projected: ${it.message}") }.getOrNull()
     }
 
@@ -697,7 +692,7 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
 
     /** What the board built last ([board]) was made from (engine thread). */
     private class Built(val model: GameModel, val changes: Long, val table: org.asyncttwiz.protocol.game.TableState,
-        val staging: EngineProjection.Staging?, val tokenArt: org.asyncttwiz.automatum.TokenArt, val base: PlayState, val everyChoice: Boolean, val play: TableBoard)
+        val staging: EngineProjection.Staging?, val tokenArt: org.asyncttwiz.automatum.TokenArt, val base: PlayState, val everyChoice: Boolean, val viewer: String, val play: TableBoard)
     private var built: Built? = null
 
     /** Tests and measurements: the boards projected from the device's model to publish. */
@@ -715,20 +710,21 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
     private fun board(nodeId: String, attention: String?, move: String?): TableBoard {
         val model = device.model
         val last = built
-        if (last != null && last.model === model && last.changes == model.changes && last.table === model.table &&
+        val viewer = boardViewer
+        if (last != null && last.viewer == viewer && last.model === model && last.changes == model.changes && last.table === model.table &&
             last.staging === staging && last.tokenArt === tokenArt && last.base === base && last.everyChoice == device.everyChoice) {
             val old = last.play
             if (old.nodeId == nodeId && old.board.attentionHolder == attention && old.board.move == move) return old
             val board = if (old.board.attentionHolder == attention && old.board.move == move) old.board
                 else old.board.copy(attentionHolder = attention, move = move)
             return old.with(board, nodeId)
-                .also { built = Built(model, last.changes, last.table, last.staging, last.tokenArt, last.base, last.everyChoice, it) }
+                .also { built = Built(model, last.changes, last.table, last.staging, last.tokenArt, last.base, last.everyChoice, viewer, it) }
         }
         boardsBuilt++
         val sight = sightAt(model, nodeId)
-        val play = table(EngineProjection.project(base, model, boardViewer, nodeId, attention, staging, tokenArt, pictures, move, sight, makers), model, nodeId,
-            boardViewer, sight, device.everyChoice)
-        built = Built(model, model.changes, model.table, staging, tokenArt, base, device.everyChoice, play)
+        val play = table(EngineProjection.project(base, model, viewer, nodeId, attention, staging, tokenArt, pictures, move, sight, makers, seenBy(model, viewer)), model, nodeId,
+            viewer, sight, device.everyChoice)
+        built = Built(model, model.changes, model.table, staging, tokenArt, base, device.everyChoice, viewer, play)
         keepTokens(play)
         return play
     }
@@ -774,9 +770,9 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
      */
     private fun table(projected: EngineProjection.Board, model: GameModel, nodeId: String, viewer: String = me,
         sight: org.asyncttwiz.automatum.ReplaySight? = null, everyChoice: Boolean? = null): TableBoard {
-        val visible = sight?.visible ?: runCatching { model.visible(PlayerId(viewer)) }.getOrDefault(emptySet())
+        val visible = sight?.visible ?: runCatching { model.visible(PlayerId(me)) }.getOrDefault(emptySet())
         logLibraryTops(model, viewer, nodeId, visible, sight != null)
-        val engine = org.asyncttwiz.protocol.game.EngineView(model.engine, model.table, PlayerId(viewer), visible, everyChoice)
+        val engine = org.asyncttwiz.protocol.game.EngineView(model.engine, model.table, PlayerId(viewer), visible, everyChoice, PlayerId(me))
         val values = EngineBoardValues.make(projected, gameId, engine.state, viewer, runCatching { model.view() }.getOrNull(), visible, worker,
             engine.table, lines, engine.acting)
         return TableBoard(gameId, base.id, nodeId, projected.board, projected.definitions, engine, values)
@@ -811,11 +807,7 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
     private fun preview(timing: OwnActionTiming): TableBoard? {
         val last = lastShown ?: return null
         timing.boardStart = clock()
-        val attention = when (last.status) {
-            GameDevice.Status.YourMove, GameDevice.Status.Drafting, is GameDevice.Status.Stopped -> me
-            is GameDevice.Status.Waiting -> device.opponent.value
-            else -> null
-        }
+        val attention = attentionOf(last.status, boardViewer)
         // On the board shown before (its node): the table animates it from there, and the panels stay as they were until
         // the action's whole outcome is published (owner playtest 2026-11-04: nothing else flickers)
         val play = board(last.board.nodeId, attention, last.board.board.move)
@@ -1176,6 +1168,8 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         origin: (index: Int, applied: Int) -> org.asyncttwiz.automatum.boundary.StateOrigin? = { _, _ -> null }): List<TableBoard> {
         val state = start.engine
         var seen = EngineMotion.objects(state)
+        // TRN-172: every step from the side the board they lead to is drawn from
+        val viewer = if (replay) me else boardViewer
         // Each step's origin (the event it is in and how many of its changes are applied), for the page
         class Step(val play: EngineProjection.Board, val model: GameModel, val dealt: Boolean, val origin: org.asyncttwiz.automatum.boundary.StateOrigin?,
             var died: Set<String>)
@@ -1185,7 +1179,7 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         val died = LinkedHashSet<String>()
         fun add(i: Int, dealt: Boolean) {
             val model = GameModel(state.deepCopy(), tables[i])
-            boards += Step(EngineProjection.project(base, model, me, tip, attention, staging, tokenArt, pictures, move, makers = makers), model, dealt, origin(i, applied),
+            boards += Step(EngineProjection.project(base, model, viewer, tip, attention, staging, tokenArt, pictures, move, makers = makers, seen = seenBy(model, viewer)), model, dealt, origin(i, applied),
                 died.toSet())
             died.clear()
             if (boards.size > EngineMotion.MAX_STEPS) boards.removeAt(0).let { gone -> boards[0].died = gone.died + boards[0].died }
@@ -1260,7 +1254,9 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         } ?: return null
         if (model.stale) return null
         val sight = sightAt(model, id)
-        return table(EngineProjection.project(base, model, boardViewer, id, null, null, tokenArt, pictures, sight = sight, makers = makers), model, id, boardViewer, sight)
+        // The timeline's boards of a game in play are from the player's own side, with what they could see at the point
+        val viewer = if (replay) seat else me
+        return table(EngineProjection.project(base, model, viewer, id, null, null, tokenArt, pictures, sight = sight, makers = makers), model, id, viewer, sight)
     }
 
     // ---- Older history (HIS-111, HIS-099, owner 2026-11-07: the timeline and Undo reach the game's first event)
@@ -2655,6 +2651,8 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
     /** Engine thread: [stageOwn]'s work on [play]. */
     private fun staged(play: TableBoard, actions: List<org.asyncttwiz.protocol.PlayAction>, requestId: String?): Boolean {
         var staged: BoardState? = null
+        // TRN-172, CMB-108: as the player whose side the board is drawn from
+        val viewer = play.engine?.viewer?.value ?: me
         for ((index, action) in actions.withIndex()) {
             when {
                 action is org.asyncttwiz.protocol.PlayAction.Combat ||
@@ -2664,7 +2662,7 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
                     // combat area its Open made (problem report XGN86Q: staging the first attacker was refused). Worked out on
                     // the board shown
                     val id = requestId?.let { org.asyncttwiz.protocol.CommandIds.uuidV5(it, "member/$index") } ?: DeviceRandom.uuid()
-                    staged = try { EngineStaging.apply(on, play.definitions, me, action, id) } catch (_: IllegalArgumentException) {
+                    staged = try { EngineStaging.apply(on, play.definitions, viewer, action, id) } catch (_: IllegalArgumentException) {
                         AppLog.info("engine", "Own staging refused: ${action::class.simpleName} on board v${(hostSeen ?: shown)?.version}")
                         return false
                     }
@@ -2675,7 +2673,7 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         staged?.let { board ->
             // I-D54 §8: the staging and the attack choices are shared as table changes at the head; at a decision stop
             // behind it (playing back assumed blocks) they stay on the device and go out only as the declaration (§12)
-            val drafts = org.asyncttwiz.automatum.EngineDrafts.changes(device.model, board, me)
+            val drafts = org.asyncttwiz.automatum.EngineDrafts.changes(device.model, board, viewer)
             val acted = if (drafts.isEmpty()) null else table(drafts)
             if (device.session.behind || acted == GameDevice.Acted.Kept) stage(board)
             else if (acted is GameDevice.Acted.Refused) return false
@@ -2931,8 +2929,20 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         worker.run { if (!this::device.isInitialized) return@run; built = null; publish() }
     }
 
-    /** Whose seat a board is drawn from: a replay's [seat], else [me]. */
-    private val boardViewer: String get() = if (replay) seat else me
+    /** Whose seat the board being played is drawn from: a replay's [seat], else the device's ([GameDevice.seat]: the player whose turn or blocks this player
+     * decides, TRN-172, CMB-108; [me] otherwise). */
+    private val boardViewer: String get() = if (replay) seat else device.seat.value
+
+    /** TRN-013: who acts on a board drawn from [viewer]'s side as [status] says: the player whose side it is while this player acts. */
+    private fun attentionOf(status: GameDevice.Status, viewer: String): String? = when (status) {
+        GameDevice.Status.YourMove, GameDevice.Status.Drafting, is GameDevice.Status.Stopped -> viewer
+        is GameDevice.Status.Waiting -> device.opponent.value.takeIf { it != viewer } ?: me
+        else -> null
+    }
+
+    /** What is face up on a board of [model] drawn from [viewer]'s side: what this player may see; null on their own side and in a replay (worked out there). */
+    private fun seenBy(model: GameModel, viewer: String): Set<arcanum.engine.state.ObjectId>? =
+        if (replay || viewer == me) null else model.visible(PlayerId(me))
 
     /** A replay's sight of [model], the state at the line's event [nodeId] (engine thread); null for a game in play. */
     private fun sightAt(model: GameModel, nodeId: String): org.asyncttwiz.automatum.ReplaySight? {

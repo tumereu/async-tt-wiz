@@ -484,7 +484,7 @@ class SharedFlowController(
         AppLog.info("combat", "Costs panel: declaration pressed on board ${play.values?.number}, " + (due?.let {
             "paying ${it.cost} with ${mana.joinToString { u -> ManaWays.label(u) }.ifEmpty { "nothing" }}${if (paid) "" else " (not paid)"}"
         } ?: "no mana to pay"))
-        if (due != null && !paid) { fail(owed(due.cost.toString(), mana.isEmpty())); return false }
+        if (due != null && !paid) { fail(owed(due.cost.shown().toString(), mana.isEmpty())); return false }
         return sendCall(play, SharedOp.Step(autotap(), due?.let { mana }))
     }
 

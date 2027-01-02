@@ -307,7 +307,22 @@ class SetPlanTest {
     @Test fun aListedCardThatDoesNotReadStaysUnreadAndSaysSo() {
         val card = listed("Frobnicate the zorble.")
         assertTrue(card.unread)
-        assertTrue(card.reason.startsWith("$LISTED_BUT_NOT_PLAYED: first unread"), card.reason)
+        assertTrue(card.reason.startsWith("$SUPPORTED_BUT_NOT_PLAYED: first unread"), card.reason)
+    }
+
+    @Test fun aCardOfASupportedSetIsSupportedAndNamesTheSet() {
+        val printings = SupportedPrintings().apply {
+            add("CCC", "Third Set", listOf(printedRecord("Ploom Warden"), printedRecord("Ploom Half", "isFunny")))
+            add("DDD", "Fourth Set", listOf(printedRecord("Ploom Warden"), printedRecord("Ploom Net", "isOnlineOnly")))
+            add("EEE", "Online Set", listOf(printedRecord("Ploom Wire", "isOnlineOnly")))
+        }
+        assertEquals("printed in CCC Third Set, a supported set", printings.of("Ploom Warden"))
+        for (name in listOf("Ploom Half", "Ploom Net", "Ploom Warden // Ploom Elder")) assertNull(printings.of(name), name)
+        assertNotNull(printings.of("Ploom Wire"), "a set with only online cards is supported with them")
+        fun card(text: String) = planCard("Ploom Warden", "normal", listOf(creature(text)), emptyList(), CoveredShapes(emptyMap()), Elsewhere(printings = printings))
+        assertEquals(Verdict.Supported, card("{T}: Add {G}.").verdict.verdict)
+        assertEquals("printed in CCC Third Set, a supported set", card("{T}: Add {G}.").reason)
+        assertTrue(card("Frobnicate the zorble.").reason.startsWith("$SUPPORTED_BUT_NOT_PLAYED: first unread"))
     }
 
     /** A folder of set plans: each path with its text. */
@@ -356,7 +371,7 @@ class SetPlanTest {
         val output = plan(listed("{T}: Add {G}."), *planned(3, "{T}: Add {G}.", "Mana").toTypedArray())
         assertEquals(listOf("Mana 1", "Mana 2", "Mana 3"), output.chunks.flatMap { it.cards }.map { it.name })
         assertFalse(output.audit().batches.flatten().any { it.card == "Ploom Warden" })
-        assertTrue(output.digest().any { "3 TEST, 0 REPEAT, 1 SUPPORTED by an earlier card list, 0 COMES" in it }, output.digest()[2])
+        assertTrue(output.digest().any { "3 TEST, 0 REPEAT, 1 SUPPORTED by an earlier card list or set, 0 COMES" in it }, output.digest()[2])
         assertTrue("Ploom Warden\tSUPPORTED\tThe Ploom Cube" in output.planTsv())
         val file = assertNotNull(output.leftOutFile())
         assertTrue("## SUPPORTED: The Ploom Cube" in file && "### Ploom Warden\n" in file && "{T}: Add {G}." in file, file)

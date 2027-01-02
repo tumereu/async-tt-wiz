@@ -211,7 +211,7 @@ internal object Mana {
     fun canActivate(snap: Snapshot, player: PlayerId, id: ObjectId, instance: AbilityInstance, instead: arcanum.api.Cost? = null,
         life: () -> Int = { snap.state.player(player).life }): Boolean {
         val ability = instance.ability as? Ability.Activated ?: return false
-        if (!functionsFor(snap, player, id, ability)) return false
+        if (!functionsFor(snap, player, id, instance)) return false
         val ov = snap.view[id] ?: return false
         if (ov.has { it is Mechanic.CantBeActivated && (it.manaAbilities || !ability.isManaAbility()) }) return false
         // fra: a player who can't activate such abilities (split second, CR 702.61a)
@@ -237,10 +237,8 @@ internal object Mana {
         // cr 05: an emblem's abilities function in the command zone, its activated ones too (CR 114.4, 113.6p)
         if (o.zone != Zone.Command && o.zone !in Functioning.zones(ability, instantOrSorcery)) return "it doesn't work from ${o.zone} (CR 113.6)"
         val controller = snap.board.controller(id) ?: o.owner
-        // m21 fixes: a granted ability's condition reads its granter's choices (CR 607.1a, 607.2d)
-        val eval = snap.evaluator(controller, self = id, names = arcanum.engine.query.GrantedMemory.names(snap.state, id, instance.origin))
-        if (!eval.matches(ability.rules.activatedBy, player)) return "$player may not activate it (CR 602.2)"
-        if (ability.rules.condition?.let { eval.holds(it) } == false) return "its condition isn't met (CR 602.5b)"
+        if (!snap.evaluator(controller, self = id).matches(ability.rules.activatedBy, player)) return "$player may not activate it (CR 602.2)"
+        if (!conditionHolds(snap, player, id, instance)) return "its condition isn't met (CR 602.5b)"
         if (ov.has { it is Mechanic.CantBeActivated && (it.manaAbilities || !ability.isManaAbility()) }) return "an effect says it can't be activated (CR 602.5)"
         if (snap.view.players[player]?.mechanics.orEmpty().any { applied ->
                 val m = applied.mechanic as? Mechanic.CantActivate ?: return@any false
@@ -270,16 +268,22 @@ internal object Mana {
      * [arcanum.engine.casting.Legality.cantUse] shares. reaudit cr 09: never while [id] is phased out, treated as though it doesn't
      * exist (CR 702.26b): its mana abilities pay for nothing either.
      */
-    fun functionsFor(snap: Snapshot, player: PlayerId, id: ObjectId, ability: Ability.Activated): Boolean {
+    fun functionsFor(snap: Snapshot, player: PlayerId, id: ObjectId, instance: AbilityInstance): Boolean {
+        val ability = instance.ability as? Ability.Activated ?: return false
         val o = snap.state.obj(id)?.takeIf { !it.phasedOut } ?: return false
         val ov = snap.view[id] ?: return false
         val instantOrSorcery = ov.characteristics?.let { it.isType(CardType.Instant) || it.isType(CardType.Sorcery) } == true
         if (o.zone != Zone.Command && o.zone !in Functioning.zones(ability, instantOrSorcery)) return false // cr 05: CR 114.4, 113.6p
         val controller = snap.board.controller(id) ?: o.owner
-        val eval = snap.evaluator(controller, self = id)
-        if (!eval.matches(ability.rules.activatedBy, player)) return false
-        return ability.rules.condition?.let { eval.holds(it) } != false
+        return snap.evaluator(controller, self = id).matches(ability.rules.activatedBy, player) && conditionHolds(snap, player, id, instance)
     }
+
+    // cr 75
+    /** Whether the condition of [instance] of [id] ("Activate only if …") holds for [player] activating it: "you" is that player (CR 109.5), not the
+     * object's controller, and a granted ability reads its granter's choices (m21 fixes: CR 607.1a, 607.2d). */
+    private fun conditionHolds(snap: Snapshot, player: PlayerId, id: ObjectId, instance: AbilityInstance): Boolean =
+        (instance.ability as? Ability.Activated)?.rules?.condition?.let {
+            snap.evaluator(player, self = id, names = arcanum.engine.query.GrantedMemory.names(snap.state, id, instance.origin)).holds(it) } != false
 
     /** fra: whether [ability] of [source], being activated, matches [filter] (an ability filter: kind, source, label). */
     private fun abilityMatches(e: arcanum.engine.query.Evaluator, filter: arcanum.api.ObjectFilter, ability: Ability.Activated, source: ObjectId): Boolean =
@@ -328,7 +332,7 @@ internal object Mana {
      * nothing but add mana. */
     fun isSimple(ability: Ability.Activated): Boolean =
         ability.instructions.announced.isEmpty() &&
-            ability.instructions.steps.all { it is Step.Do && it.effect is Effect.AddMana } &&
+            ability.instructions.steps.all { addsToActivator(it) } &&
             ability.cost.parts.all {
                 it == CostPart.TapSelf || it == CostPart.UntapSelf ||
                     (it is CostPart.Sacrifice && it.what == CostObjects.Self) ||
@@ -356,8 +360,12 @@ internal object Mana {
     }
 
     // cr 59
-    /** The first of a mana ability's [steps] that does something else than add mana, choose or name a number: those before it are read as it is activated. */
-    fun actsAt(steps: List<Step>): Int = steps.indexOfFirst { !(it is Step.Choose || it is Step.BindValue || it is Step.Do && it.effect is Effect.AddMana) }.let { if (it < 0) steps.size else it }
+    // cr 75
+    /** Whether [step] adds mana to the player who activated the ability: mana others get too ("each player adds {R}") is added as its instructions are followed (CR 106.4). */
+    fun addsToActivator(step: Step): Boolean = ((step as? Step.Do)?.effect as? Effect.AddMana)?.players == arcanum.api.Players.You
+
+    /** The first of a mana ability's [steps] that does something else than add mana to its player, choose or name a number: those before it are read as it is activated. */
+    fun actsAt(steps: List<Step>): Int = steps.indexOfFirst { !(it is Step.Choose || it is Step.BindValue || addsToActivator(it)) }.let { if (it < 0) steps.size else it }
 
     /** Whether how much mana [production] is depends on the game. */
     private fun readsTheGame(production: ManaProduction): Boolean = when (val kind = production.kind) {
@@ -412,7 +420,8 @@ internal object Mana {
         val eval = snap.evaluator(player, self = id, names = names)
         // a snow source that has left (sacrificed for the mana): as it last existed (CR 107.4h, 608.2h)
         val snow = (snap.view[id]?.characteristics ?: snap.board.snapshot(id)?.characteristics)?.supertypes?.contains(Supertype.Snow) == true
-        return steps.mapNotNull { (it as? Step.Do)?.effect as? Effect.AddMana }.fold(listOf(emptyList())) { ways, add ->
+        // cr 75: what goes to other players only isn't [player]'s (CR 106.4)
+        return steps.mapNotNull { (it as? Step.Do)?.effect as? Effect.AddMana }.filter { it.players == arcanum.api.Players.You || player in eval.players(it.players) }.fold(listOf(emptyList())) { ways, add ->
             waysOf(snap, eval, add.mana, snow).let { more -> ways.flatMap { way -> more.map { way + it } } }
         }
     }
@@ -569,31 +578,75 @@ internal object Mana {
     /** The types of mana (null: colorless) [objects] could produce (CR 106.7); cr 53: with any ability of theirs, not only a mana ability ([AddedMana]). */
     fun couldProduce(snap: Snapshot, eval: Evaluator, objects: List<ObjectId>): List<Color?> {
         val types = LinkedHashSet<Color?>()
-        val read = HashSet<ObjectId>()
+        val made = LinkedHashMap<ObjectId, List<Making>>()
         val queue = ArrayDeque(objects)
         while (queue.isNotEmpty()) {
             val id = queue.removeAt(0)
-            if (!read.add(id)) continue
-            val controller = eval.controllerOf(id) ?: eval.ctx.you
-            (manaAbilities(snap, id) + snap.view[id]?.characteristics?.abilities.orEmpty().filter { AddedMana.isOther(it.ability) }).filter { eval.hasNow(id, it.ability) }.forEach { inst ->
-                // cr 59, CR 607.2d: one another object gave it reads that object's choices ("mana of the chosen color")
-                val names = arcanum.engine.query.GrantedMemory.names(snap.state, id, inst.origin)
-                // cr 61: an instruction of it read in the game as those before it leave it
-                AddedMana.inOrder(inst.ability, snap, controller, id, names).forEach { part ->
-                    val its = part.snap.evaluator(controller, self = id, names = part.names)
-                    AddedMana.of(part.ability, its).forEach { together ->
-                        together.mapNotNull { it.kind as? ManaKind.AsCouldProduce }.filter { its.value(it.amount) > 0 }.forEach { queue += its.each(it.filter) }
-                        val made = together.filter { it.kind !is ManaKind.AsCouldProduce }.ifEmpty { return@forEach }
-                        // Every colour that may be chosen for it counts, whatever amount it makes, and what replaces the mana of a permanent tapped for it (CR 106.12b)
-                        val mana = (part.ability as? Ability.Activated)?.takeIf { !AddedMana.isOther(inst.ability) }
-                        if (mana != null) yieldsEach(part.snap, controller, id, mana.copy(instructions = arcanum.api.Instructions(steps = made.map { Step.Do(Effect.AddMana(it, arcanum.api.Players.You)) })), part.names)
-                            .forEach { (_, yields) -> yields.forEach { types += it.colors } }
-                        else made.forEach { m -> waysOf(part.snap, its, m, snow = false).forEach { way -> way.forEach { types += it.colors } } }
-                    }
+            if (id in made) continue
+            val makings = makings(snap, eval, id)
+            made[id] = makings
+            makings.forEach { m -> m.ways.forEach { way -> way.forEach { types += it.colors } }; m.reads.forEach { queue += it.objects } }
+        }
+        // Nothing replaced: every type found counts
+        return if (made.values.all { all -> all.all { it.replacements == null } }) types.toList() else replaced(made, objects, types)
+    }
+
+    // cr 75
+    /** One way an ability makes mana: the [ways] what it says itself may turn out, what it [reads] of other objects ("any type a land could produce"), and what replaces all of it
+     * as its permanent is tapped for mana (CR 106.12b). */
+    private class Making(val ways: List<List<Yield>>, val reads: List<Read>, val replacements: TapReplacements?)
+
+    /** [amount] mana of a type any of [objects] could produce. */
+    private class Read(val amount: Int, val objects: List<ObjectId>)
+
+    /** What each ability of [id] would make (CR 106.7), as its controller's, or [eval]'s player's where it has none. */
+    private fun makings(snap: Snapshot, eval: Evaluator, id: ObjectId): List<Making> {
+        val controller = eval.controllerOf(id) ?: eval.ctx.you
+        return (manaAbilities(snap, id) + snap.view[id]?.characteristics?.abilities.orEmpty().filter { AddedMana.isOther(it.ability) }).filter { eval.hasNow(id, it.ability) }.flatMap { inst ->
+            // cr 59, CR 607.2d: one another object gave it reads that object's choices ("mana of the chosen color")
+            val names = arcanum.engine.query.GrantedMemory.names(snap.state, id, inst.origin)
+            // cr 61: an instruction of it read in the game as those before it leave it
+            AddedMana.inOrder(inst.ability, snap, controller, id, names).flatMap { part ->
+                val its = part.snap.evaluator(controller, self = id, names = part.names)
+                AddedMana.of(part.ability, its).map { together ->
+                    val reads = together.mapNotNull { it.kind as? ManaKind.AsCouldProduce }.map { Read(its.value(it.amount), its.each(it.filter)) }.filter { it.amount > 0 }
+                    val own = together.filter { it.kind !is ManaKind.AsCouldProduce }
+                    // Every colour that may be chosen for it counts, whatever amount it makes, and what replaces the mana of a permanent tapped for it (CR 106.12b)
+                    val mana = (part.ability as? Ability.Activated)?.takeIf { !AddedMana.isOther(inst.ability) }
+                    if (mana == null) Making(own.flatMap { m -> waysOf(part.snap, its, m, snow = false) }, reads, null)
+                    else Making(producedWays(part.snap, controller, id, mana.copy(instructions = arcanum.api.Instructions(steps = own.map { Step.Do(Effect.AddMana(it, arcanum.api.Players.You)) })), part.names),
+                        reads, tapReplacements(part.snap, controller, id, mana))
                 }
             }
         }
-        return types.toList()
+    }
+
+    /**
+     * Of the [types] the objects of [made] would make unreplaced, and those put in their place, the ones [objects] could produce (CR 106.7: with the replacements that would apply
+     * to each of them in any order): an object read through another has its own replacements first, then those of the one reading it. Objects reading each other in a loop add
+     * nothing by it.
+     */
+    private fun replaced(made: Map<ObjectId, List<Making>>, objects: List<ObjectId>, types: LinkedHashSet<Color?>): List<Color?> {
+        // First which could make any mana at all: how much there is to replace depends on it
+        val any = HashSet<ObjectId>()
+        while (made.any { (id, all) -> id !in any && all.any { m -> m.ways.any { it.isNotEmpty() } || m.reads.any { r -> r.objects.any { it in any } } } && any.add(id) }) Unit
+        val could = made.keys.associateWith { LinkedHashSet<Color?>() }
+        do {
+            var more = false
+            made.forEach { (id, all) -> all.forEach { m ->
+                val read = m.reads.filter { r -> r.objects.any { it in any } }
+                m.ways.ifEmpty { listOf(emptyList()) }.forEach way@{ way ->
+                    val amount = way.sumOf { it.amount } + read.sumOf { it.amount }
+                    if (amount == 0) return@way
+                    val became = m.replacements?.each(amount)
+                    became.orEmpty().forEach { b -> b.instead?.symbols?.forEach { s -> if (could.getValue(id).add((s as? ManaSymbol.Colored)?.color)) more = true } }
+                    if (became == null || became.any { it.instead == null })
+                        (way.flatMap { it.colors } + read.flatMap { r -> r.objects.flatMap { could[it].orEmpty() } }).forEach { if (could.getValue(id).add(it)) more = true }
+                }
+            } }
+        } while (more)
+        val found = objects.flatMap { could[it].orEmpty() }.toSet()
+        return (types + found).filter { it in found }
     }
 
     // cr 59
@@ -659,7 +712,7 @@ internal object Mana {
     /** Where [player] may have mana abilities to use: the battlefield, their hand, and the objects anywhere else one works from ("exile this card from your graveyard: add {R}", an
      * emblem's, CR 113.6, 114.4). */
     private fun manaPlaces(snap: Snapshot, player: PlayerId): List<ObjectId> = (snap.state.battlefield + snap.state.player(player).hand).let { usual ->
-        usual + (Legality.abilitySources(snap.state, player) - usual.toSet()).filter { id -> manaAbilities(snap, id).any { functionsFor(snap, player, id, it.ability as Ability.Activated) } }
+        usual + (Legality.abilitySources(snap.state, player) - usual.toSet()).filter { id -> manaAbilities(snap, id).any { functionsFor(snap, player, id, it) } }
     }
 
     /** The mana abilities [player] can use now to pay, one [Source] per use of what its cost asks, cheapest first (§7.8), wherever they work
@@ -926,7 +979,8 @@ internal object Mana {
         val does = mutableListOf<(Evaluator) -> LifeStep>()
         fun read(step: Step) {
             when (val effect = (step as? Step.Do)?.effect) {
-                is Effect.AddMana -> Unit
+                // cr 75: mana for a player still to be chosen, or whose type each player who gets it chooses, isn't told
+                is Effect.AddMana -> if (effect.players != arcanum.api.Players.You && (effect.players !is arcanum.api.Players.Each || effect.mana.kind !is ManaKind.Fixed)) unknown = true
                 // CR 120: to the player who activates it, whichever way the definition says "you"
                 is Effect.DealDamage -> {
                     if (effect.parts.any { (to, _) -> to.players != arcanum.api.Players.You || to.objects != null || to.target != null }) unknown = true
@@ -1401,6 +1455,10 @@ internal object Mana {
             ManaSymbol.Colorless -> listOf(Need(i, listOf(listOf(colorless)), false, false))
             ManaSymbol.Snow -> listOf(Need(i, listOf(listOf { p: Payer -> p.snow }), false, false))
             is ManaSymbol.Variable -> emptyList()
+            // m12, CR 107.4b: the restriction is on the mana spent: a creature, an artifact or a card pays for it as for any generic mana (CR 702.51a, 702.66a, 702.126a);
+            // not for a waterbend cost, whose own generic mana alone is paid by tapping (CR 701.67b)
+            is ManaSymbol.GenericOf -> listOf(Need(i, listOf(listOf { p: Payer ->
+                if (p.unit == null) (p.use as? ManaUse.Special)?.way != ManaPaymentWay.Waterbend else any(p) && s.colors.any { it in p.colors } }), false, false))
             is ManaSymbol.Hybrid -> listOf(Need(i, listOf(listOf(color(s.first)), listOf(color(s.second))), false, false))
             is ManaSymbol.GenericHybrid -> listOf(Need(i, listOf(listOf(color(s.color)), List(s.amount) { any }), false, false))
             is ManaSymbol.ColorlessHybrid -> listOf(Need(i, listOf(listOf(colorless), listOf(color(s.color))), false, false))

@@ -15,9 +15,10 @@ sealed interface EventPattern {
      * put into a graveyard from the battlefield (CR 700.4). Roles [EventRole.Before] (last known information) and
      * [EventRole.After] (the new object); grn: [EventRole.Object], the object the pattern tests, which is the new permanent for a move onto the
      * battlefield and the object as it last existed for any other move ("that creature" of "Whenever another creature you control enters or
-     * dies", one ability with both events, CR 603.6a, 603.10a). Trigger conditions look back in time for leaving the battlefield, sacrifice,
-     * leaving a graveyard, and an object all players can see put into a hand or library (CR 603.10a). Playing a land
-     * is also [PlayLand]. */
+     * dies", one ability with both events, CR 603.6a, 603.10a). avr: [EventRole.To], for a pattern of something entering attached to an object
+     * ([ObjectFilter.Attached]), what it entered attached to ("that creature" of "When this Aura enters attached to a creature"). Trigger conditions look back in time
+     * for leaving the battlefield, sacrifice, leaving a graveyard, and an object all players can see put into a hand or library (CR 603.10a).
+     * Playing a land is also [PlayLand]. */
     @Serializable @SerialName("zone-change") data class ZoneChange(
         val objects: ObjectFilter, val from: Zone? = null, val to: Zone? = null,
         /** Only the move of a spell as it finishes resolving ("as it resolves", CR 608.2n), not a countered spell. */

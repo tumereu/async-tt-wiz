@@ -75,7 +75,7 @@ internal object Dmr {
     // dmr chunk 07
     // war chunk 04: Dovin, Hand of Control: "Until your next turn, prevent all damage that would be dealt to and dealt by target permanent an opponent
     // controls." (reread as "… until your next turn.")
-    val PREVENT_COMBAT_TO_AND_BY_THIS_TURN = Regex("""Prevent all (combat )?damage that would be dealt to and dealt by (that creature|it|target .+?) (this turn|until your next turn)\.""")
+    val PREVENT_COMBAT_TO_AND_BY_THIS_TURN = Regex("""Prevent all (combat )?damage that would be dealt to and dealt by (that creature|it|this \w+|target .+?) (this turn|until your next turn)\.""")
     val TAKES_EXTRA_TURNS = Regex("""(?:(Target player|Target opponent) takes|Take) (an|\w+) extra turns? after this one\.""") // m21 chunk 02: Take
     val OTHER_THAN_SELF = Regex("""(\w+) an? (.+?) other than (this \w+)""")
     // zen chunk 01: "Search target player's library for up to three cards, exile them, then that player shuffles.", "that player's library" (Sadistic

@@ -268,7 +268,7 @@ class AfrChunk09ExileExchangeAndDifferencesTest {
         loyalty(-3, create(creatureToken("Spider", listOf(Color.Black), 2, 1, listOf(Keyword.Reach, Keyword.Menace)), n(2))),
         loyalty(-8, emblem(Ability.Triggered(
             Trigger.On(listOf(EventPattern.Damage(creatureYouControl, RecipientFilter(players = PlayerFilter.Opponent), combat = true,
-                per = arcanum.api.DamageOccurrence.Recipient)), oneOrMore = true),
+                per = arcanum.api.DamageOccurrence.Recipient)), oneOrMore = true, batchPerPlayer = true),
             Instructions(steps = listOf(Step.Do(Effect.LoseLife(Players.EventPlayer, Value.Difference(n(8), lostThisTurn))))),
             interveningIf = Condition.Compare(lostThisTurn, Comparison.Less, n(8))))),
     )

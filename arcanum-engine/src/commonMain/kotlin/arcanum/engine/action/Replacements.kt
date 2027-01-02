@@ -338,19 +338,22 @@ internal object Replacements {
             if (all != null && matching.all { (r, _) -> r.prevention != null || onlyAmount(r) }) return all
             // avr chunk 03: of those that prevent part of the damage, which applies first matters when what one prevents depends on the amount
             // ("prevent half that damage" and "prevent 1 of that damage": 7 damage is 2 or 3)
+            // avr fixes: those that are used up among them too ("prevent half that damage" and "prevent the next 3 damage": 7 damage is 0 or 2); where the
+            // damage left is the same, they still go last, so no more of them is used up than needed
             if (preventions.size == matching.size) {
-                if (kept.isNotEmpty()) return if (sameInAnyOrder(act, kept)) kept.first() else choose(act, kept, affected, about, token)
-            } else if (sameInAnyOrder(act, matching)) return matching.first()
+                if (kept.isNotEmpty()) return if (sameInAnyOrder(act, matching)) kept.first() else choose(act, matching, affected, about, token)
+            } else if (matching.none { usedUp(act, it.first) } && sameInAnyOrder(act, matching)) return matching.first()
         }
         return choose(act, matching, affected, about, token)
     }
 
     /** avr chunk 03, CR 616.1e: whether the damage left is the same in whatever order [matching] apply to this damage event, each of them only
-     * preventing some of it or changing its amount. False when one may do more, is used up by applying or has a condition of its own. */
+     * preventing it or changing its amount; what is left of those that are used up doesn't count. False when one may do more or has a condition of its own. */
     private fun sameInAnyOrder(act: Act, matching: List<Pair<Replacement, TriggerEvent>>): Boolean {
-        fun fixed(r: Replacement) = (r.prevention as? Prevention.Amount)?.each is arcanum.api.Value.Fixed
+        // as much is prevented whatever the amount: a fixed number, what is left of a shield (CR 615.7), or all of it
+        fun fixed(r: Replacement) = r.prevention?.let { it.all || it is Prevention.Shield || (it as? Prevention.Amount)?.each is arcanum.api.Value.Fixed } == true
         if (matching.size < 2 || matching.all { (r, _) -> fixed(r) }) return true
-        if (matching.size > MOST_ORDERED || matching.any { (r, _) -> usedUp(act, r) || if (r.prevention != null) (r.prevention as? Prevention.Amount)?.each == null
+        if (matching.size > MOST_ORDERED || matching.any { (r, _) -> if (r.prevention != null) r.prevention.hasAdditional
             else !onlyAmount(r) || r.mechanic.condition != null }) return false
         // what may be left once the effects of each subset have applied; none left ends it (CR 120.8)
         val left = List(1 shl matching.size) { mutableSetOf<Int>() }
@@ -359,9 +362,12 @@ internal object Replacements {
             if (amount <= 0) left.last() += 0
             else matching.forEachIndexed { i, (r, instance) ->
                 if (applied and (1 shl i) != 0) return@forEachIndexed
-                val each = (r.prevention as? Prevention.Amount)?.each
-                left[applied or (1 shl i)] += if (each != null) maxOf(0, amount - Actions.preventedOf(act, r, amount, instance, each))
-                    else Actions.modifyAmount(act, amount, r)?.takeIf { it > 0 } ?: return false
+                left[applied or (1 shl i)] += when (val p = r.prevention) {
+                    null -> Actions.modifyAmount(act, amount, r)?.takeIf { it > 0 } ?: return false
+                    is Prevention.Shield -> maxOf(0, amount - (effectOf(act, r)?.amountLeft ?: 0))
+                    is Prevention.Amount -> p.each?.let { maxOf(0, amount - Actions.preventedOf(act, r, amount, instance, it)) } ?: 0
+                    is Prevention.Protection, is Prevention.ShieldCounter -> 0
+                }
             }
         }
         return left.last().size == 1

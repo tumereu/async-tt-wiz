@@ -165,6 +165,14 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
      * library are the same search (CR 701.23h). Kept between the steps of a resolution ([arcanum.engine.decision.Continuation.Resolving.searches]). */
     var searches: List<arcanum.engine.decision.LibrarySearch> = emptyList()
 
+    // avr fixes
+    /** The hidden cards the steps before these showed in this resolution ([arcanum.engine.decision.Continuation.Resolving.shown]). */
+    var shownBefore: List<Change.Shown> = emptyList()
+    private val began = recorder.changes.size
+
+    /** The hidden cards this resolution showed so far, each while it is the same object (CR 701.20a, 701.20e). */
+    fun shownSoFar(): List<Change.Shown> = Knowledge.shownSoFar(recorder, began, shownBefore)
+
     /** Cards being put on top of their library at the same time as what is happening now: a shuffle leaves them there (CR 701.24g). */
     var keptOnTop: List<ObjectId> = emptyList()
         private set

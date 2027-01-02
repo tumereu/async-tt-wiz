@@ -1,0 +1,1 @@
+3: When a prevention shield ("prevent the next 3 damage") and another effect that prevents part of the same damage leave a different amount depending on their order, you now choose which applies first.

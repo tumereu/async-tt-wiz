@@ -80,7 +80,7 @@ internal object Effects {
         val act = scope.act
         val cause = scope.cause
         // m14 fixes 2, CR 118.12: done to all of a group, it is done also when nothing is in the group
-        if (Impossible.doneToAll(effect) && !Impossible.cantBeDone(scope, effect)) act.actionsBegun++
+        if (Impossible.doneToAll(effect) && !Impossible.cantBeDone(scope, scope.actor, effect)) act.actionsBegun++
         when (effect) {
             is Effect.DealDamage -> dealDamage(scope, effect)
             is Effect.Fight -> {
@@ -108,7 +108,9 @@ internal object Effects {
                 }
             }
             is Effect.Destroy -> {
-                val ids = onBattlefield(scope, effect.objects)
+                // avr fixes, CR 608.2d, 702.12b: "destroy one of those permanents at random" is one instruction: a permanent that can't be destroyed isn't
+                // picked. One picked by an instruction before ("Choose a creature at random …. Destroy that creature.") may be
+                val ids = onBattlefield(scope, effect.objects) { act.state.obj(it)?.zone == Zone.Battlefield && act.view()[it]?.has { m -> m == Mechanic.Indestructible } != true }
                 scope.bind(effect.preBind, NamedValue.Objects(ids))
                 val batch = scope.batch
                 if (batch != null) {
@@ -838,8 +840,9 @@ internal object Effects {
     }
 
     /** The current phased-in objects among [objects] on the battlefield (CR 400.7: stale ids can't be acted on). */
-    private fun onBattlefield(scope: Scope, objects: Objects): List<ObjectId> =
-        scope.affected(objects).filter { scope.act.state.obj(it)?.zone == Zone.Battlefield }.distinct()
+    /** Those of [objects] on the battlefield; a random pick among them only from those that are [able]. */
+    private fun onBattlefield(scope: Scope, objects: Objects, able: (ObjectId) -> Boolean = { true }): List<ObjectId> =
+        scope.affected(objects, able).filter { scope.act.state.obj(it)?.zone == Zone.Battlefield }.distinct()
 
     /** Those of [hosts] that [attachment], on the battlefield, can legally be attached to as they are (CR 701.3a, b). */
     private fun hostsFor(scope: Scope, attachment: ObjectId, hosts: List<TargetRef>): List<TargetRef> = hosts.distinct().filter {

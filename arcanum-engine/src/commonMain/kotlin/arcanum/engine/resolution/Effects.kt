@@ -2086,6 +2086,7 @@ internal object Effects {
         var names = extra.entries.fold(scope.names) { n, (k, v) -> n.with(k, v) }
         // fin: "that player" of the trigger's event, for an effect that lasts after the trigger has resolved
         scope.event?.players?.takeIf { it.isNotEmpty() }?.let { names = names.with(arcanum.engine.query.Evaluator.EVENT_PLAYERS, NamedValue.Players(it)) }
+        scope.event?.controllers?.takeIf { it.isNotEmpty() }?.let { names = names.with(arcanum.engine.state.EffectObject.EVENT_CONTROLLERS, NamedValue.Players(it)) }
         // inr chunk 05: and its objects, for an effect that names them after the trigger has resolved ("it doesn't untap during its
         // controller's next untap step", CR 608.2h)
         scope.event?.objects?.forEach { r -> names = names.with(arcanum.engine.query.Evaluator.eventObjects(r.role), NamedValue.Objects(r.ids)) }

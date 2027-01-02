@@ -645,7 +645,7 @@ internal object Triggers {
         val roles = instances.flatMap { it.objects }.groupBy { it.role }.map { (role, list) -> RoleObjects(role, list.flatMap { it.ids }.distinct()) }
         // fin: a batch of events without amounts counts its events ("whenever one or more Birds you control attack, look at that many cards")
         return TriggerEvent(roles, instances.flatMap { it.players }.distinct(), instances.mapNotNull { it.amount }.takeIf { it.isNotEmpty() }?.sum()
-            ?: instances.size, counterKinds = instances.flatMap { it.counterKinds }.distinct())
+            ?: instances.size, counterKinds = instances.flatMap { it.counterKinds }.distinct(), controllers = instances.flatMap { it.controllers }.distinct())
     }
 
     /** fra: [change] without the parts [Mechanic.EventDoesntTrigger] mutes ("Artifacts and creatures entering the battlefield

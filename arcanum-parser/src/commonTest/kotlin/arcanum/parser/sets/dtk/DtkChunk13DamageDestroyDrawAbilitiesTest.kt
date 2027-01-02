@@ -115,7 +115,7 @@ class DtkChunk13DamageDestroyDrawAbilitiesTest {
     ) parsesTo abilities(
         Keyword.Flying,
         triggered(on(EventPattern.BecomesTarget(and(dragon, you), by = opponents)),
-            damage(3, Recipients(players = Players.ControllerOf(Objects.EventObject(EventRole.Source))))),
+            damage(3, Recipients(players = Players.EventController))),
     )
 
     // CR 510.1a, 702.3b, 611.2c

@@ -59,6 +59,7 @@ internal object Interchangeable {
         return (a.objects + b.objects).map { it.role }.distinct().all { role ->
             role(role) !in read || sameObjects(tokens, ids(a, role), ids(b, role))
         } && ("event-player" !in read || a.players == b.players) &&
+            ("event-controller" !in read || a.controllers == b.controllers) &&
             ("event-amount" !in read || a.amount == b.amount) &&
             ("event-x" !in read || a.x == b.x) &&
             ("highest-event-roll" !in read || a.rolls == b.rolls) &&

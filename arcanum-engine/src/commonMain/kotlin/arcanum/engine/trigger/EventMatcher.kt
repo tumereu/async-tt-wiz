@@ -9,6 +9,7 @@ import arcanum.api.ObjectFilter
 import arcanum.api.PlayerFilter
 import arcanum.api.RecipientFilter
 import arcanum.api.Zone
+import arcanum.api.controllerNamed
 import arcanum.engine.change.Change
 import arcanum.engine.change.GameEvent
 import arcanum.engine.change.Meaning
@@ -70,7 +71,15 @@ internal object EventMatcher {
     fun instances(e: Evaluator, pattern: EventPattern, change: Change, proposed: Boolean = false, door: Int? = null, history: Boolean = false): List<TriggerEvent> =
         // snc: counters put on several objects at once (one event, CR 122.6): every part's occurrences (CR 603.2c)
         if (change is Change.Simultaneous) change.parts.flatMap { instances(e, pattern, it, proposed, door, history) }
-        else partInstances(e, pattern, change, proposed, door, history)
+        else partInstances(e, pattern, change, proposed, door, history).let { if (history) it else withControllers(e, pattern, it) }
+
+    // m12 sweep
+    /** [events] of [pattern], each with who controls the object the pattern names by its controller now, as it happens ([TriggerEvent.controllers], CR 603.2). */
+    private fun withControllers(e: Evaluator, pattern: EventPattern, events: List<TriggerEvent>): List<TriggerEvent> {
+        val role = (if (events.isEmpty()) null else pattern.controllerNamed) ?: return events
+        val controller = arcanum.api.Players.ControllerOf(arcanum.api.Objects.EventObject(role))
+        return events.map { it.copy(controllers = e.with(e.ctx.copy(event = it)).players(controller)) }
+    }
 
     /** cr 28: [e] reading the source of [d], damage of the [history], as it was when it dealt it, its controller then too (CR 702.173a, 702.76a,
      * 608.2h): not as it has become since. */
@@ -248,7 +257,10 @@ internal object EventMatcher {
         // which would trigger again); by a spell or ability matching causedBy (CR 701.6a)
         is EventPattern.Countered -> (change as? Change.StackItemRemoved)?.takeIf { Meaning.Countered in it.meanings && e.matches(pattern.objects, it.item.id) &&
             causedBy(e, change, pattern.causedBy) }
-            ?.let { listOf(TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(it.item.id))), listOf(e.controllerOf(it.item.id) ?: it.item.controller))) }.orEmpty()
+            // m12 sweep: what countered it is the event's source where its controller is named ("a spell or ability an opponent controls counters ...")
+            ?.let { c -> listOf(TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(c.item.id))) +
+                listOfNotNull(c.by?.item?.takeIf { pattern.controllerNamed == EventRole.Source }?.let { RoleObjects(EventRole.Source, listOf(it)) }),
+                listOf(e.controllerOf(c.item.id) ?: c.item.controller))) }.orEmpty()
         // vow chunk 01: a named object ("a card exiled with this creature") is the card before it moved (CR 400.7)
         is EventPattern.PlayLand -> moves(change).filter { Meaning.PlayedLand in it.meanings &&
             (e.matches(pattern.lands, it.after.id) || pattern.lands is ObjectFilter.Is && e.matches(pattern.lands, it.before.id)) &&

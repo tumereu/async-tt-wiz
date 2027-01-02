@@ -498,6 +498,12 @@ sealed interface Players {
      * player who drew, discarded, gained or lost life, the active player of a step that begins, the player attacked
      * (or controlling what was attacked). In a batch trigger, every such player. */
     @Serializable @SerialName("event-player") data object EventPlayer : Players
+    // m12 sweep
+    /** The player the trigger names as the controller of one of the event's objects ("that player" of "whenever this creature becomes the target of a
+     * spell or ability an opponent controls", ward), where [EventPlayer] is another player or none: whoever controlled that object
+     * ([EventPattern.controllerNamed]) as the event happened, also once another player controls it (CR 603.2, 702.21a). "Its controller" is
+     * [ControllerOf] it, who may be another player by then (CR 608.2h). */
+    @Serializable @SerialName("event-controller") data object EventController : Players
     @Serializable @SerialName("controller-of") data class ControllerOf(val objects: Objects) : Players
     @Serializable @SerialName("owner-of") data class OwnerOf(val objects: Objects) : Players
     @Serializable @SerialName("active") data object Active : Players

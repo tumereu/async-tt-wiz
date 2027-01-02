@@ -152,7 +152,7 @@ class M20Chunk03cEffectsTest {
     )
 
     // CR 103.6 (begins the game on the battlefield); 603.2c (once for each spell or ability, however many of you and your permanents it targets),
-    // 115.10, 608.2h (that player: the controller of that spell or ability)
+    // 115.10, 608.2h (that player: who controlled that spell or ability as it targeted, CR 603.2)
     @Test
     fun leylineOfCombustion() = card(
         name = "Leyline of Cinders",
@@ -165,6 +165,6 @@ class M20Chunk03cEffectsTest {
     ) parsesTo abilities(
         Ability.Static(listOf(Mechanic.MayBeginOnBattlefield), affects = Affected.Objects(Objects.Self), functionsIn = listOf(Zone.Hand)),
         triggered(Trigger.On(listOf(EventPattern.BecomesTarget(and(permanentFilter, you), opponents, players = PlayerFilter.You)), oneOrMore = true),
-            damage(2, Recipients(players = Players.ControllerOf(Objects.EventObject(EventRole.Source))))),
+            damage(2, Recipients(players = Players.EventController))),
     )
 }

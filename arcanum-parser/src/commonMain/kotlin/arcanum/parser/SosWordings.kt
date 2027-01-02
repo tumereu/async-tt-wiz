@@ -91,7 +91,7 @@ internal object Sos {
     val PUT_TARGET_FROM_A_GRAVEYARD_LOSE_LIFE = Regex("""Put target (.+?) from a graveyard onto the battlefield under your control\. You lose life equal to that card's mana value\.""")
     val EXILE_THEN_RETURN_WITH_COUNTER = Regex("""Exile target (.+?), then return that card to the battlefield under its owner's control with an? (\S+) counter on it\.""")
     val RETURN_EACH_WITH_MANA_VALUE_X = Regex("""Return each (.+?) with mana value X from your graveyard to the battlefield\.""")
-    val DESTROY_ALL_WITH_MANA_VALUE_X_OR_LESS = Regex("""Destroy all (.+?) with mana value X or less\.""")
+    val DESTROY_ALL_WITH_MANA_VALUE_X_OR_LESS = Regex("""Destroy (?:all|each(?=.* and )) (.+?) with mana value X or less\.""")
 
     // sos chunk 09: counters
     val MOVE_X_COUNTERS_ONTO_ANOTHER = Regex("""At the beginning of combat on your turn, you may pay \{X\}\. When you do, move X (\S+) counters from (.+?) onto another target (.+)\.""")

@@ -15,7 +15,7 @@ internal object Isd {
     // isd chunk 06: Evil Twin
     val WITH_SAME_NAME_AS_SELF = Regex("""(.+) with the same name as this (?:creature|permanent)""")
     // isd chunk 06: Grimoire of the Dead
-    val COST_AND_SACRIFICE_IT = Regex("""(.+) and sacrifice it""")
+    val COST_AND_SACRIFICE_OR_EXILE_IT = Regex("""(.+) and (sacrifice|exile) it""")
     // isd fixes: Back from the Brink
     val COST_AND_PAY_ITS_MANA_COST = Regex("""(.+) and pay its mana cost""")
     // isd fixes: Gutter Grime ("slime counters on Gutter Grime")

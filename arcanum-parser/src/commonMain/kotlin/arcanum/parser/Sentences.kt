@@ -16727,10 +16727,12 @@ internal class Sentences(
                 Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Battlefield, controller = Players.You))))
         }
         // fdn chunk 11a: "Return all nonland permanents target player controls to their owner's hand." (CR 115.1)
-        Fdn.RETURN_ALL_TARGET_PLAYER_CONTROLS_TO_HAND.matchEntire(sentence)?.let { m ->
-            val player = context.targetPlayer()
-            return listOf(Step.Do(Effect.Move(Objects.Each(Filters.all(Filters.noun(m.groupValues[1]) ?: return null,
-                ObjectFilter.ControlledBy(PlayerFilter.Is(player)))), Destination(Zone.Hand))))
+        // cubes4 chunk 08: "Return all artifacts target player owns to their hand.": theirs, whoever controls them (CR 108.3)
+        Fdn.RETURN_ALL_OF_TARGET_PLAYER_TO_HAND.matchEntire(sentence)?.let { m ->
+            val noun = Filters.noun(m.groupValues[1]) ?: return null
+            val player = PlayerFilter.Is(context.targetPlayer())
+            return listOf(Step.Do(Effect.Move(Objects.Each(Filters.all(noun,
+                if (m.groupValues[2].startsWith("owns")) ObjectFilter.OwnedBy(player) else ObjectFilter.ControlledBy(player))), Destination(Zone.Hand))))
         }
         // fdn chunk 11a: "put a +1/+1 counter on Ramos for each of that spell's colors" in a cast trigger (CR 105.1: the spell's colors)
         Fdn.PUT_COUNTER_FOR_EACH_COLOR_OF_THAT_SPELL.matchEntire(sentence)?.let { m ->
@@ -20372,7 +20374,8 @@ internal class Sentences(
         // mid chunk 09: also after "Remove any number of charge counters from this artifact:" (that many, the number removed, CR 601.2h)
         Gtc.DEALS_THAT_MUCH_DAMAGE.matchEntire(sentence)?.let { m ->
             // znr chunk 07: also the number of times paid ("you may pay any amount of {R}. When you do, it deals that much damage …", in a trigger too)
-            val removed = context.thatMuch?.takeIf { (it == Value.Announced("X") || it == Value.Bound("removed")) && context.event == null || it == Value.Bound("times") } // znr chunk 05: Bound
+            val removed = context.thatMuch?.takeIf { (it == Value.Announced("X") || it == Value.Bound("removed")) && context.event == null || it == Value.Bound("times") ||
+                it == Value.Count(Objects.Bound("sacrificed")) } // znr chunk 05: Bound; cubes4 chunk 08: "Sacrifice any number of creatures." before it (CR 608.2c)
             // war chunk 06: Chandra, Fire Artisan: also the number of counters a "counters are removed" trigger's event removed
             if (removed == null && (context.thatMuch != null || context.event !is EventPattern.Damage && context.event !is EventPattern.CountersRemoved)) return@let
             val source = gtcSource(m.groupValues[1], context) ?: return null
@@ -27115,7 +27118,7 @@ internal class Sentences(
         val GROUP_GETS_UNTIL_EOT = Regex("""(.+?) get ([+-](?:\d+|X))/([+-](?:\d+|X))(?: for each (.+?))?(?: and gain (.+?))? (until end of turn|until your next turn)\.""")
         val SHUFFLE_INTO_OWNERS_LIBRARY = Regex("""Shuffle (.+) into its owner's library\.""")
         val DRAW_OR_DISCARD_X = Regex("""(Draw|Discard) X cards\.""")
-        val RETURN_ANY_NUMBER_OF_TARGETS_TO_HAND = Regex("""Return any number of target (.+) to (their owners' hands|your hand)\.""") // hou chunk 03: your hand
+        val RETURN_ANY_NUMBER_OF_TARGETS_TO_HAND = Regex("""Return any number of target (.+) to (their owners' hands|their owner's hand|your hand)\.""") // hou chunk 03: your hand
         val CREATE_FOR_EACH_CARD_TYPE_DISCARDED = Regex("""Create (.+ token(?: with .+?)?) for each card type among cards discarded this way\.""")
         val DRAW_FOR_EACH_RETURNED_TO_HAND = Regex("""Draw a card for each (.+) returned to your hand this way\.""")
         // chunk 25
@@ -34986,12 +34989,14 @@ internal class Sentences(
     /** isd: whole multi-sentence effects. */
     /** isd: cost parts. */
     private fun isdCostPart(text: String): List<CostPart>? {
-        // isd chunk 06: "Remove three study counters from Grimoire of the Dead and sacrifice it": both, on this permanent (CR 118.3)
-        Isd.COST_AND_SACRIFICE_IT.matchEntire(text)?.let { m ->
+        // isd chunk 06: "Remove three study counters from Grimoire of the Dead and sacrifice it", cubes4 chunk 08: "Remove X time counters from this artifact
+        // and exile it": both, on this permanent (CR 118.3)
+        Isd.COST_AND_SACRIFICE_OR_EXILE_IT.matchEntire(text)?.let { m ->
             val first = costPart(m.groupValues[1]) ?: return null
             val onSelf = first.all { (it is CostPart.RemoveCounters && it.from == CostObjects.Self) || (it is CostPart.PutCounters && it.on == CostObjects.Self) ||
                 it == CostPart.TapSelf || it == CostPart.UntapSelf }
-            return if (onSelf) first + CostPart.Sacrifice(CostObjects.Self) else null
+            val last = if (m.groupValues[2] == "exile") CostPart.Exile(CostObjects.Self, from = Zone.Battlefield) else CostPart.Sacrifice(CostObjects.Self)
+            return if (onSelf) first + last else null
         }
         // isd fixes: "Exile a creature card from your graveyard and pay its mana cost": the mana cost of the one object the first part
         // chooses, known once it is chosen (CR 601.2b, 601.2f); the effect's "that card" reads the same object
@@ -39306,8 +39311,11 @@ internal class Sentences(
                 if (it is Step.Do && it.effect is Effect.Sacrifice) Step.Do((it.effect as Effect.Sacrifice).copy(postBind = "sacrificed",
                     preBind = if (namesIt) "sacrificed creature" else null)) else it
             }
+            // cubes4 chunk 08: "..., return target artifact card from your graveyard to the battlefield.": a target of the whole ability, chosen before the
+            // sacrifice (CR 601.2c, 602.2b, 603.3d)
             val then = instructions(m.groupValues[2].replaceFirstChar { c -> c.uppercase() },
-                that = if (namesIt) Objects.Bound("sacrificed creature") else null)?.takeIf { it.targets.isEmpty() }?.steps ?: return null
+                that = if (namesIt) Objects.Bound("sacrificed creature") else null)?.takeIf { it.targets.isEmpty() }?.steps
+                ?: (if (namesIt) null else attempt(context) { ifYouDo(m.groupValues[2], context) }) ?: return null
             return bound + Step.If(arcanum.api.Condition.Compare(Value.Count(Objects.Bound("sacrificed")), arcanum.api.Comparison.AtLeast, Value.Fixed(1)), then = then)
         }
         // inr chunk 01: "Look at the top two cards of your library. Put one of them into your graveyard."
@@ -40666,9 +40674,9 @@ internal class Sentences(
             return listOf(Step.Do(Effect.Move(Objects.Each(sosYourGraveyard(Filters.all(ObjectFilter.Or(kinds),
                 ObjectFilter.ManaValue(arcanum.api.Comparison.Equal, Value.Announced(name = "X"))))), Destination(Zone.Battlefield))))
         }
-        // sos chunk 08: "Destroy all artifacts and creatures with mana value X or less."
+        // sos chunk 08: "Destroy all artifacts and creatures with mana value X or less.", cubes4 chunk 08: "Destroy each artifact, creature, and enchantment ..."
         Sos.DESTROY_ALL_WITH_MANA_VALUE_X_OR_LESS.matchEntire(sentence)?.let { m ->
-            val kinds = m.groupValues[1].split(" and ").map { Filters.noun(it.removeSuffix("s")) ?: return null }
+            val kinds = m.groupValues[1].split(LazyRegexes.AND_LIST).map { Filters.noun(it.removeSuffix("s")) ?: return null }
             return listOf(Step.Do(Effect.Destroy(Objects.Each(Filters.all(ObjectFilter.Or(kinds),
                 ObjectFilter.ManaValue(arcanum.api.Comparison.AtMost, Value.Announced(name = "X")))))))
         }

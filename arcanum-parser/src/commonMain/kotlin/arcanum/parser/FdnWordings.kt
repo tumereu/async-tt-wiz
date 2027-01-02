@@ -98,7 +98,7 @@ internal object Fdn {
     // chunk 11a
     // m19 chunk 02: Liliana, the Necromancer: also "Put up to two creature cards from graveyards onto the battlefield under your control."
     val PUT_ALL_FROM_ALL_GRAVEYARDS_UNDER_YOUR_CONTROL = Regex("""Put (all|up to \w+) (.+?) from (?:all )?graveyards onto the battlefield under your control\.""")
-    val RETURN_ALL_TARGET_PLAYER_CONTROLS_TO_HAND = Regex("""Return all (.+?) target player controls to their owner's hand\.""")
+    val RETURN_ALL_OF_TARGET_PLAYER_TO_HAND = Regex("""Return all (.+?) target player (controls to their owner's|owns to their) hand\.""")
     val PUT_COUNTER_FOR_EACH_COLOR_OF_THAT_SPELL = Regex("""[Pp]ut an? (\S+) counter on (.+?) for each of that spell's colors\.""")
     val REVEAL_X_PUT_ANY_NUMBER_MV_X_REST_GRAVEYARD = Regex("""Reveal the top X cards of your library\. You may put any number of (.+?) with mana value X or less from among them onto the battlefield\. Then put all cards revealed this way that weren't put onto the battlefield into your graveyard\.""")
     val LOOK_REVEAL_MV_AT_MOST_COUNT_PUT_REST_BOTTOM = Regex("""Look at the top (\w+) cards of your library\. You may reveal an? (.+?) with mana value less than or equal to the number of (.+? you control) from among them and put it onto the battlefield\. Put the rest on the bottom(?: of your library)? in a random order\.""")

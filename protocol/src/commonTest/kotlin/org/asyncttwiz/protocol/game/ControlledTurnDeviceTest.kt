@@ -41,8 +41,8 @@ class ControlledTurnDeviceTest {
     }
     private fun DeviceSim.endsTurn(p: PlayerId) { device(p).endTurn(now); settle() }
 
-    /** Alice, who plays first, has cast [spell] on Bob (with a Hound of her own when [blocker]) and ended her turn. */
-    private fun controlled(spell: String, blocker: Boolean = false): DeviceSim {
+    /** Alice, who plays first, has cast [spell] on Bob (with a Hound of her own when [blocker]) and ended her turn, Bob's device away when [bobAway]. */
+    private fun controlled(spell: String, blocker: Boolean = false, bobAway: Boolean = false): DeviceSim {
         val sim = DeviceSim(EngineGames(3, (List(20) { hound } + List(20) { spell }) to List(40) { hound }))
         sim.start(sim.alice, alwaysAssume = false)
         sim.settle()
@@ -54,7 +54,7 @@ class ControlledTurnDeviceTest {
             sim.sends(sim.alice, arcanum.engine.Engine.options(s, sim.alice, EnginePreferences.of(s)).first { it is Input.Answer })
         }
         if (sim.server.state().engine.stack.isNotEmpty()) sim.sends(sim.alice, Input.PassPriority(sim.alice))
-        sim.endsTurn(sim.alice)
+        if (bobAway) { sim.device(sim.alice).endTurn(sim.now); sim.settle(only = listOf(sim.alice)) } else sim.endsTurn(sim.alice)
         return sim
     }
 
@@ -180,6 +180,49 @@ class ControlledTurnDeviceTest {
         sim.settle()
         assertTrue(!back.session.behind)
         assertEquals(1, sim.creatures(back.model, sim.bob).size)
+    }
+
+    // TRN-067, TRN-172: with Bob away, Alice's end step rests on what her device assumes he passes: she sees nothing of his hand before he has
+    // really passed (he could still answer there), and then the turn is hers to play
+    @Test
+    fun hisHandIsHiddenWhileTheLineIsTentative() {
+        val sim = controlled(sway, bobAway = true)
+        val alice = sim.device(sim.alice)
+        val his = alice.model.engine.player(sim.bob)
+        assertTrue(alice.model.visible(sim.alice).none { it in his.hand || it in his.library }, "${alice.status} at ${alice.model.engine.turn}")
+        assertTrue(alice.status is GameDevice.Status.Waiting, "${alice.status} at ${alice.model.engine.turn}")
+        sim.load(sim.bob).play()
+        sim.settle()
+        assertEquals(Triple(2, sim.bob, TurnStep.PrecombatMain), sim.at())
+        assertEquals(GameDevice.Status.YourMove to sim.bob, alice.status to alice.seat)
+        assertTrue(alice.model.visible(sim.alice).containsAll(alice.model.engine.player(sim.bob).hand), "his hand is hers to see now")
+        assertEquals(emptyList(), sim.leaks)
+    }
+
+    // TRN-172, TRN-174, TRN-176, HIS-087: the turn is over and Bob has seen it: Alice's Undo needs his yes, which takes both back into it: hers to
+    // play again, his device waiting again. Both records say so
+    @Test
+    fun undoAfterItGoesBackIntoTheControlledTurn() {
+        val sim = controlled(sway)
+        val (alice, bob) = sim.device(sim.alice) to sim.device(sim.bob)
+        sim.sends(sim.alice, Input.Cast(sim.bob, sim.hand(sim.bob, hound)))
+        sim.endsTurn(sim.alice)
+        assertEquals(Triple(3, sim.alice, TurnStep.PrecombatMain), sim.at())
+        val target = assertIs<GameDevice.Undo.Request>(alice.undoTap()).target
+        alice.requestUndo(target)
+        sim.settle()
+        bob.answerRequest(accept = true)
+        sim.settle()
+        assertEquals(Triple(2, sim.bob, TurnStep.PrecombatMain), sim.at())
+        assertEquals(1, sim.creatures(sim.server.state(), sim.bob).size)
+        assertEquals(GameDevice.Status.YourMove to sim.bob, alice.status to alice.seat)
+        assertEquals(GameDevice.Status.Waiting(GameDevice.Wait.Controlled(combat = false)), bob.status)
+        assertTrue(alice.recentRecord(30).any { "table turns to ${sim.bob.value.take(8)}'s side" in it }, alice.recentRecord(30).joinToString("\n"))
+        assertTrue(bob.recentRecord(60).count { "controls this player's turn 2" in it } == 2, bob.recentRecord(60).joinToString("\n"))
+        sim.endsTurn(sim.alice)
+        assertEquals(Triple(3, sim.alice, TurnStep.PrecombatMain), sim.at())
+        assertEquals(1, sim.creatures(bob.model, sim.bob).size)
+        assertEquals(emptyList(), sim.leaks)
     }
 
     // TRN-172, TRN-174 (CR 724.2): only Bob's combat is Alice's: his main phases are his own, and his device goes on by itself after it

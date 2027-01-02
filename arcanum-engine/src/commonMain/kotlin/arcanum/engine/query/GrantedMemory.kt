@@ -39,6 +39,10 @@ internal object GrantedMemory {
      * keeps which one the ability at [index] of its mechanic [mechanic] is from: linked only to the others that effect gave from it (CR 607.5). */
     fun lentAs(mechanic: Int, index: Int): String = "\$lent-by:$mechanic.$index"
 
+    /** dka: the name by which such an effect object keeps the keyword whose ability the one at [index] of its mechanic [mechanic] is, if it is one's (equip, CR
+     * 702.6a): the ability alone is gained, and it stays that keyword's ability ([arcanum.engine.view.keywordOf]). */
+    fun lentKeyword(mechanic: Int, index: Int): String = "\$lent-keyword:$mechanic.$index"
+
     /** The name holding what gave the ability, for what it keeps on the object that has it. */
     private const val OWN = "\$memory-given"
 
@@ -52,6 +56,10 @@ internal object GrantedMemory {
     /** CR 607.2i, 607.5: whether [names]' ability is one its object has by a copy effect: a cost paid as the object was cast was never one that ability's
      * own linked ability asked. */
     fun ofACopy(names: Bindings): Boolean = COPIED in names.values
+
+    /** dka, CR 607.5: whether [names]' ability is one its object has from another object (by a copy effect, "has all activated abilities of", or gained as an effect
+     * resolved): the costs its object was cast with were asked by the object's own abilities, never by one linked to it. */
+    fun fromAnother(names: Bindings): Boolean = ofACopy(names) || PAIR in names.values
 
     /** The object whose memory an ability reads, and the pair it belongs to there (null: the object's own). */
     private class Place(val holder: ObjectId, val pair: String?)

@@ -286,8 +286,10 @@ object StackAbilityText {
     /** STK-285: the name of the keyword [item]'s ability is a part of ("Miracle", "Exploit"), or null for any other ability or a spell. */
     fun keywordName(item: StackItem): String? = keyword(item)?.text
 
-    /** The keyword whose expansion [item]'s ability is ([AbilityOrigin.Expansion]), as its source was last seen. */
+    /** The keyword whose ability [item] is: the one the engine keeps with it (also of a keyword another object lent, which its source doesn't have), else the one
+     * it is the expansion of ([AbilityOrigin.Expansion]), as its source was last seen. */
     private fun keyword(item: StackItem): Keyword? {
+        item.keyword?.let { return it }
         val origin = item.origin as? AbilityOrigin.Expansion ?: return null
         val seen = item.snapshots.firstOrNull { it.id == item.source }?.characteristics ?: return null
         return seen.abilities.firstOrNull { it.origin == origin.keyword }?.ability as? Keyword

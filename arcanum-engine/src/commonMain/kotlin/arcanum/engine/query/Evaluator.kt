@@ -1062,9 +1062,9 @@ internal class Evaluator(val board: Board, val ctx: Context) {
 
     /** cr 18: whether [paid] counts for the ability being read: a keyword's own ability counts only the payments made for that instance of the
      * keyword (CR 702.56b, 702.157b); any other ability ("if its offspring cost was paid") counts all of them. cr 50, CR 607.2i, 607.5, 702.33e: one that
-     * [id], its own object, has as a copy counts no additional cost and no instance's payment: they were made for the abilities the object was cast with. */
+     * [id], its own object, has as a copy (dka: or from another object, "has all activated and triggered abilities of") counts no additional cost and no instance's payment: they were made for the abilities the object was cast with. */
     private fun ofThisInstance(paid: arcanum.engine.state.PaidCost, id: ObjectId): Boolean {
-        if (id == ctx.self && GrantedMemory.ofACopy(ctx.names) && (paid.instance != null || facts(id)?.paid.orEmpty().any { it === paid })) return false
+        if (id == ctx.self && GrantedMemory.fromAnother(ctx.names) && (paid.instance != null || facts(id)?.paid.orEmpty().any { it === paid })) return false
         val instance = paid.instance ?: return true
         // cr 67, CR 607.2i, 701.59c: a cost another object's ability gave the spell is read only by an ability the same one gave it
         if (paid.keyword == null) return (ctx.origin ?: ctx.stackItem?.origin)?.givenBy == instance

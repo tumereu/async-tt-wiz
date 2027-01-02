@@ -329,7 +329,7 @@ internal object Steps {
         val ability = scope.cause.words
         // A printed "you may cast" of an ability without text of its own (an overloaded spell's "each" version) names the card too, never
         // the stand-in "You may: cast"
-        if (!arcanum.engine.decision.Texts.printedMay(ability, step) || arcanum.engine.decision.Texts.of(ability) == null)
+        if (!arcanum.engine.decision.Texts.printedMay(ability, step) || arcanum.engine.decision.Texts.sentencesOf(ability) == null)
             castText(scope, step)?.let { return it }
         return arcanum.engine.decision.Texts.may(ability, step)
     }

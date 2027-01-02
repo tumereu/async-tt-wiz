@@ -44,7 +44,7 @@ internal object M20 {
     val IF_DIFFERENT_MANA_VALUES_REVEALED = Regex("""If cards with at least (\w+) different mana values are revealed this way, (.+)\.""")
     // m20 chunk 03c: Kaalia, Zenith Seeker: "You may reveal an Angel card, a Demon card, and/or a Dragon card from among them and put them into your
     // hand." after looking at the top cards
-    val MAY_REVEAL_EACH_OF_FROM_AMONG = Regex("""You may reveal ((?:an? [^,]+? card, )+and/or an? [^,]+? card) from among them and put them into your hand\.""")
+    val MAY_REVEAL_EACH_OF_FROM_AMONG = Regex("""You may reveal ((?:an? [^,]+? card, )+and/or an? [^,]+? card|an? [^,]+? card and/or an? [^,]+? card) from among them and put (?:them|those cards|the revealed cards) into your hand\.""")
     // m20 chunk 03c: Legion's End: "Then that player reveals their hand and exiles all cards with that name from their hand and graveyard."
     val THAT_PLAYER_REVEALS_EXILES_THAT_NAME = Regex("""(?:Then )?that player reveals their hand and exiles all cards with that name from their hand and graveyard\.""")
     // m20 chunk 03c: Dungeon Geists: "That creature doesn't untap during its controller's untap step for as long as you control this creature."

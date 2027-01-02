@@ -744,7 +744,7 @@ number	item	screenshot	catalog	decisions	sequence
 1157	The companion dialog of Ready: each companion outside the main deck with its condition, one that can't be chosen greyed, "No companion"	companion/dialog.png	LOB-293 LOB-294 LOB-295		Companion
 1158	The other player is shown the companion revealed as the game starts	companion/revealed.png	HIS-301 LOB-296		Companion
 1159	Your companion at the end of your hand row, raised without the mana for it: its chip greyed	companion/hand-row-greyed.png	ZON-146 ZON-147		Companion
-1160	The same with three mana: "Put into hand {3}" can be used	companion/hand-row.png	ZON-146 ZON-147		Companion
+1160	The same with three mana: "Companion {3}" can be used	companion/hand-row.png	ZON-146 ZON-147		Companion
 1161	The other player's companion in the list of their cards playable from other zones	companion/other-player.png	ZON-148 ZON-136		Companion
 1162	A Random game's companion dialog on the table: the same rows, no Cancel, the dealt hand behind it	companion/dealt.png	LOB-297		Companion
 1163	A look at a face-down creature ("Look at target face-down creature.") shows its front in a panel, to its looker alone	engine/face-down-look.png	ZON-145 ZON-144		Face-down creatures looked at
@@ -760,5 +760,6 @@ number	item	screenshot	catalog	decisions	sequence
 1173	Waiting for the other player's piles: the piles so far	three-piles/waiting.png	STK-296		Three piles
 1174	The second player's three piles, with the first player's in view	three-piles/second-player.png	STK-296	ChooseObjects	Three piles
 1175	Every player's three piles and the ones picked at random	three-piles/result.png	STK-297		Three piles
+1176	Your companion's chip held: the card's companion line and why it can't be used now	companion/chip-held.png	ZON-147 ZON-111
 1180	Pod info on a narrow phone (360dp) before 2027-01-01 (recorded from master before the change): the setting tiles wrap two per row	draft/pod-info-narrow-before.png	DRF-341		Pod info on a narrow phone
 1181	Pod info on a narrow phone (360dp) after 2027-01-01: the tiles three per row as in the setup form, drawn a little smaller to fit (choice: smaller only where three full-size ones don't fit)	draft/pod-info-narrow.png	DRF-341		Pod info on a narrow phone

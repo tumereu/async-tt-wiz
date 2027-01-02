@@ -270,7 +270,14 @@ sealed interface EventPattern {
          * counters it. */
         val causedBy: ObjectFilter? = null,
     ) : EventPattern
-    @Serializable @SerialName("destroyed") data class Destroyed(val objects: ObjectFilter) : EventPattern
+    /** A permanent matching [objects], as it last existed on the battlefield, is destroyed (CR 701.8a). Role object: the permanent. */
+    @Serializable @SerialName("destroyed") data class Destroyed(
+        val objects: ObjectFilter,
+        // zen
+        /** Only destroyed by a spell or ability matching this ("a permanent was destroyed by a spell or ability an opponent controlled"), never by
+         * lethal damage, which state-based actions destroy it for (CR 701.8b, 704.5g); null: whatever destroys it. */
+        val causedBy: ObjectFilter? = null,
+    ) : EventPattern
     /** A step begins ("at the beginning of your upkeep"); [whose] is relative to the ability's controller. */
     @Serializable @SerialName("step-begins") data class StepBegins(val step: TurnStep, val whose: PlayerFilter) : EventPattern
     @Serializable @SerialName("step-ends") data class StepEnds(val step: TurnStep, val whose: PlayerFilter) : EventPattern

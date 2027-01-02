@@ -2145,6 +2145,7 @@ internal object Conditions {
         SoiPhrases.condition(text)?.let { return it } // soi
         OriPhrases.condition(text, self)?.let { return it } // ori
         Soi06.condition(text, self)?.let { return it } // soi chunk 06
+        ZenPhrases.condition(text)?.let { return it } // zen
         // dsk chunk 13: "a land entered the battlefield under your control this turn"; afr chunk 01: "you had a land enter the battlefield under
         // your control this turn"
         // blb chunk 08: "a Bird, Frog, Otter, or Rat entered the battlefield under your control this turn"; bng chunk 05b: "you had another creature

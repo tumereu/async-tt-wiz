@@ -242,7 +242,8 @@ internal object EventMatcher {
                 event.copy(objects = event.objects + RoleObjects(EventRole.Source, listOfNotNull(c.by?.source)))
             }
         }.orEmpty()
-        is EventPattern.Destroyed -> moves(change).filter { Meaning.Destroyed in it.meanings && Evaluator(LastKnownBoard(e.board), e.ctx).matches(pattern.objects, it.before.id) }
+        is EventPattern.Destroyed -> moves(change).filter { Meaning.Destroyed in it.meanings && Evaluator(LastKnownBoard(e.board), e.ctx).matches(pattern.objects, it.before.id) &&
+            causedBy(e, change, pattern.causedBy) }
             .map { m -> moveEvent(e, m, proposed, Zone.Battlefield, EventRole.Before) }
         // aer chunk 02: a countered spell or ability leaves the Stack once (its card's move to a graveyard is a second change of the same event,
         // which would trigger again); by a spell or ability matching causedBy (CR 701.6a)

@@ -144,12 +144,16 @@ internal object Payment {
             Assisted(a.player, a.spent ?: payAssist(act, plan, a.player, a.uses ?: refuse("The assisting player hasn't paid")).also { act.assisted(a.player, plan.sourceId, it) })
         }
         if (total.hasMana && plan.manaToPay.symbols.isEmpty() && uses.isNotEmpty()) refuse("Nothing left to pay with mana")
+        // cr 73, CR 702.170a, f: plotted from the top of a library, the card is exiled first
+        val exiled = if (plan.exiledFirst) specialSteps(act, plan, plan.names, plan.sourceId, { it.take(1) }) else null
         if (total.hasMana && plan.manaToPay.symbols.isNotEmpty()) {
             val (cost, with) = wayPaid(recorder.state, plan, uses)
             val paid = payMana(act, plan, cost, with)
             spent = paid.first
             paidWith = paid.second
             stillChosen(act, plan)
+            // cr 73, CR 734.1: a special action whose source a mana ability took away can't be completed
+            if (plan.isSpecialAction && exiled == null && recorder.state.obj(plan.sourceId) == null) refuse("${plan.sourceId} is gone, taken away by the mana abilities paying for it")
         } else if (uses.isNotEmpty()) refuse("Nothing to pay with mana")
         val chosen = if (waiting.isEmpty()) c else {
             recorder.keepUpTo = recorder.changes.size
@@ -164,6 +168,8 @@ internal object Payment {
         Costs.events(total.parts.sortedBy { kp -> when {
             kp.part is CostPart.RevealChoice -> 0
             tapsFirst && (kp.part == CostPart.TapSelf || kp.part is CostPart.TapObjects) -> 1
+            // cr 73: and what another part needs of an object before one that moves it
+            kp.key in paying.beforeMoving -> 1
             // cr 62, CR 601.2h: what is random or puts library cards into a public zone comes after all the others
             Costs.paidLast(kp.part) -> 3
             else -> 2
@@ -181,7 +187,7 @@ internal object Payment {
         val names = Bindings(bound)
         return when {
             plan.isManaAbility -> finishManaAbility(act.also(::activatedNow), finishing, names, nested, triggered, order)
-            plan.isSpecialAction -> finishSpecialAction(act, finishing, names)
+            plan.isSpecialAction -> finishSpecialAction(act, finishing, names, exiled)
             // what they drew is turned up by the caller, once this is done
             plan.isSpell -> finishSpell(recorder, finishing, names, snapshots, spent, paidWith, assisted).also { act.underway-- }
             else -> finishAbility(recorder, finishing, names, snapshots, spent).also { act.underway-- }
@@ -280,10 +286,10 @@ internal object Payment {
         // CR 601.2g: mana abilities are activated before costs are paid
         val specials = uses.filterIsInstance<ManaUse.Special>()
         val funds = recorder.ownAction { activateAll(act, player, uses, chosenPool, begun = (plan.ability as? Ability.Activated)?.label) {
-            val board = Plan(recorder.state, plan.c).snap
+            val board = boardNow(recorder.state, plan)
             Mana.Goal(board, Mana.needs(cost, lifeFor), plan.spendingAt(board),
                 others = Mana.specialPayers(board, player, plan.manaWays, reserved = plan.reserved).filter { a -> (a.use as ManaUse.Special).let { one -> specials.any { it.way == one.way && it.objects.containsAll(one.objects) } } },
-                symbolLife = 2 * lifeFor.size, life = Plan(recorder.state, plan.c).reserved.life)
+                symbolLife = 2 * lifeFor.size, life = (if (plan.exiledFirst) plan else Plan(recorder.state, plan.c)).reserved.life)
         } }
         val poolNow = recorder.state.player(player).manaPool
         // tla: CR 701.67b: tapping pays only the generic mana of the waterbend cost
@@ -292,7 +298,7 @@ internal object Payment {
         // reaudit7 cr 23, CR 702.51a, 702.126a, 702.66a: each permanent tapped or card exiled pays for one mana; an already tapped one can't be tapped (701.26a)
         // cr 69: but one tapped and then sacrificed for the cost can be exiled from the graveyard too
         specials.partition { plan.reserved.delves(it) }.toList().forEach { uses -> uses.flatMap { it.objects }.let { ids -> if (ids.toSet().size < ids.size) refuse("One object can't pay for two mana") } }
-        val board = Plan(recorder.state, plan.c).snap
+        val board = boardNow(recorder.state, plan)
         val allowedSpecials = Mana.specialPayers(board, player, plan.manaWays, reserved = plan.reserved)
         val specialPayers = specials.flatMap { use ->
             use.objects.map { id ->
@@ -640,7 +646,8 @@ internal object Payment {
     /** What the costs of [plan] read [snap] with. */
     private fun costEvaluator(snap: Snapshot, plan: Plan): arcanum.engine.query.Evaluator =
         // hob: a permission's cost reads the spell as the affected object, as the plan does
-        snap.evaluator(plan.player, self = plan.sourceId, names = plan.names, stackItem = plan.item).let { e ->
+        // cr 73, CR 601.2f, 719.3b: and as what it is cast as, a prototyped one with its own mana value
+        plan.asItIsCast(snap).evaluator(plan.player, self = plan.sourceId, names = plan.names, stackItem = plan.item).let { e ->
             if (plan.isSpell) e.with(e.ctx.copy(affected = plan.itemId)) else e
         }
 
@@ -1363,21 +1370,33 @@ internal object Payment {
      * what they ask stops the payment like anything else asked while paying ([Paying]). "This" is the object it was taken from, also
      * after a step has moved it ("It becomes a plotted card", CR 702.170a). CR 116.3: its player has priority afterward.
      */
-    private fun finishSpecialAction(act: Act, plan: Plan, bound: Bindings): Progress {
+    private fun finishSpecialAction(act: Act, plan: Plan, bound: Bindings, begun: Pair<ObjectId, Bindings>?): Progress {
         val recorder = act.recorder
-        val action = plan.ability as Ability.SpecialAction
         countActivation(recorder, plan.sourceId, plan.origin!!, loyalty = false)
-        var self = plan.sourceId
-        var names = plan.names.with(bound)
-        action.instructions.steps.forEach { step ->
-            val scope = arcanum.engine.resolution.Scope(act, costCause(plan).copy(source = self), names, null)
-            arcanum.engine.resolution.Steps.run(scope, step)
-            names = scope.names
-            if (recorder.state.obj(self) == null) self = (self as? ObjectId.Card)?.next() ?: self
-        }
+        // cr 73: [begun]: what its first step, done before it was paid, left: the card exiled ([Plan.exiledFirst]) and the names
+        specialSteps(act, plan, (begun?.second ?: plan.names).with(bound), begun?.first ?: plan.sourceId, { if (begun == null) it else it.drop(1) })
         Casting.keepPriority(recorder, plan.player)
         return Progress.Done
     }
+
+    /** Follows [which] steps of the special action [plan] pays for, from [source]: that object after them, and their names. */
+    private fun specialSteps(act: Act, plan: Plan, names: Bindings, source: ObjectId, which: (List<arcanum.api.Step>) -> List<arcanum.api.Step>): Pair<ObjectId, Bindings> {
+        var self = source
+        var now = names
+        which((plan.ability as Ability.SpecialAction).instructions.steps).forEach { step ->
+            val scope = arcanum.engine.resolution.Scope(act, costCause(plan).copy(source = self), now, null)
+            arcanum.engine.resolution.Steps.run(scope, step)
+            now = scope.names
+            if (act.recorder.state.obj(self) == null) self = (self as? ObjectId.Card)?.next() ?: self
+        }
+        return self to now
+    }
+
+    // cr 73
+    /** The board as it is in [state] with what [plan] proposes on the Stack; also once the source of a special action has left the zone it was taken in ([Plan.exiledFirst]). */
+    private fun boardNow(state: arcanum.engine.state.GameState, plan: Plan): Snapshot =
+        if (!plan.isSpecialAction || state.obj(plan.sourceId) != null) Plan(state, plan.c).snap
+        else Snapshot(state.deepCopy().also { s -> s._stackItems[plan.itemId] = plan.item; s._stack.add(plan.itemId) })
 
     /** The name the flashback-like replacement uses for the spell. */
     const val SPELL = "spell"

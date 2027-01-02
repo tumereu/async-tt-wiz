@@ -615,7 +615,7 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   source calling `arcanum.parser.OracleParser.INSTANCE.parse(new arcanum.parser.OracleCard(name, cost, type, text, p, t,
   null, null, null))` and printing it, run with `java` from `arcanum-tools/build/explain-java.txt` on `explain-classpath.txt`
   with `arcanum-parser/build/classes/kotlin/jvm/main` in place of its parser jar (the jar is stale between explain runs).
-- Tests compile on Kotlin/Wasm too (the merge gate does it, `set-tests.sh --full` only main code): give a shared
+- Tests compile on Kotlin/Wasm too (only a release's final check compiles and runs them): give a shared
   `listOf(CardType.A, CardType.B)` val its type, `List<CardType>`.
 - "... this way" names what really arrived (CR 614.6), in every zone. In parser tests: `.thisWay()` is the move's own name,
   `.thisWayAsItWas(name)` a `preBind` (the old objects: only to count or check), `.thisWayNow(name)` a `postBind` (the new

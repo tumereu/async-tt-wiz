@@ -9,8 +9,9 @@
 #       --once     ends instead of waiting when no run is due
 #   scripts/master-verify.sh --stop              stops the runner and its build; an unfinished run leaves no result
 #   scripts/master-verify.sh --status            whether it runs, what it tests, and the newest result
-#   scripts/master-verify.sh --covers <commit>   exit 0, naming the result, when a green run covers the commit (a set is
-#                                                done once one covers its close), else 1
+#   scripts/master-verify.sh --covers <commit>   exit 0 when the newest run that covers the commit is green or, for a merge of
+#                                                set/<code>, traces no failure to that set's merges (a set is done once one
+#                                                covers its close so); else 1, with those failures
 # A run, each stage a Gradle run through gradle-slot.sh, the later ones also when an earlier one failed:
 #   arcanum  the whole API, parser and engine JVM suites with the long random games, the tools' tests, setSupport,
 #            :automatum:jvmTest and :app-engine:test
@@ -61,11 +62,20 @@ runner() { ! flock -n "$locks/master-verify.lock" true && cat "$out/runner.pid" 
 case $action in
     covers)
         commit=$(git rev-parse -q --verify "$covers^{commit}") || { echo "master-verify: no commit '$covers'" >&2; exit 2; }
+        code=$(git log -1 --format=%s "$commit" | sed -nE "s|^Merge branch 'set/([a-z0-9]+)(-[^']*)?'.*|\1|p")
         for r in $(results); do
-            [ "$(field "$r" result)" = green ] && git merge-base --is-ancestor "$commit" "$(field "$r" commit)" 2>/dev/null &&
-                { echo "covered by the green run $out/$r"; exit 0; }
+            git merge-base --is-ancestor "$commit" "$(field "$r" commit)" 2>/dev/null || continue
+            [ "$(field "$r" result)" != green ] || { echo "covered by the green run $out/$r"; exit 0; }
+            [ -n "$code" ] || { echo "the run that covers it failed: $out/$r"; exit 1; }
+            # a failure is a line and, below it, the first merge that touched its area; a stage that didn't run tests nothing
+            if traced=$(sed '/^merges covered:/,$d' "$out/$r" | grep -B1 -E "^    first merge .* Merge branch 'set/$code(-[^']*)?'|master isn't tested there"); then
+                printf 'not covered: %s has for set/%s:\n%s\n' "$out/$r" "$code" "$traced"
+                exit 1
+            fi
+            echo "covered by $out/$r: it failed, but no failure is traced to set/$code"
+            exit 0
         done
-        echo "no green run covers $(git rev-parse --short "$commit") yet"
+        echo "no run covers $(git rev-parse --short "$commit") yet"
         exit 1 ;;
     stop)
         pid=$(runner) || { echo "master-verify: not running"; exit 0; }

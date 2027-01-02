@@ -627,7 +627,10 @@ sealed interface GameEvent {
     /** [attacker] became an attacking creature as attackers were declared, with power [power] then (CR 508.1k); recorded right
      * after the declaration ([Change.Combat] with [Meaning.AttackersDeclared]). Pack tactics totals it. cr 52: [seen]: all it was then, for "if you
      * attacked with a Warrior this turn" (CR 608.2i, 508.6). */
-    @Serializable @SerialName("attacked-with-power") data class AttackedWithPower(val attacker: ObjectId, val power: Int, val seen: SeenThen? = null) : GameEvent
+    @Serializable @SerialName("attacked-with-power") data class AttackedWithPower(val attacker: ObjectId, val power: Int, val seen: SeenThen? = null,
+        // cr 94
+        /** The planeswalker or battle it attacked, as it was then; null for a player. */
+        val target: SeenThen? = null) : GameEvent
     /** The Ring tempted [player] (CR 701.54d); [bearer]: the creature they chose as their Ring-bearer, if they could. */
     @Serializable @SerialName("ring-tempted") data class RingTempted(val player: PlayerId, val bearer: ObjectId?) : GameEvent
     /** Day became night ([night]) or night became day (CR 732.1a). */

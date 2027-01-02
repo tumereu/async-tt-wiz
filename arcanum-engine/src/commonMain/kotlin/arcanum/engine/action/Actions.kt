@@ -846,6 +846,11 @@ internal object Actions {
     private fun melded(o: GameObject, other: GameObject): GameObject = arcanum.engine.state.ObjectStatus.Merged(o.mergedAbove, o.mergedBelow +
         arcanum.engine.state.MergedPart(other.id as ObjectId.Card, other.owner, other.definition, 0, other.token, other.copyOfCard)).let { o.withStatus(it.key, it) }
 
+    /** CR 709.5d: [after], the permanent [before] becomes: a Room enters with the half cast as a spell unlocked. */
+    private fun castHalfUnlocked(before: GameObject, after: GameObject): GameObject =
+        if (before.zone != Zone.Stack || !arcanum.engine.room.Rooms.isRoom(before.definition)) after
+        else after.copy(marks = after.marks + arcanum.api.ObjectMark.Unlocked(arcanum.engine.room.Rooms.door(before.face)))
+
     /** A copy of the game with [o] moved onto the battlefield as [m] says by now: under the player, face down, transformed, as the copy it
      * enters as or as what the instruction says it is, tapped, with its counters and what was chosen for it; with the id it has there. */
     private fun entered(act: Act, o: GameObject, m: PlannedMove): Pair<arcanum.engine.state.GameState, ObjectId>? {
@@ -872,6 +877,7 @@ internal object Actions {
             if (m.faceDown) m.faceDownAs?.let { face -> after = arcanum.engine.state.ObjectStatus.FaceDownAs(face).let { after.withStatus(it.key, it) } }
             if (m.faceDownMarks.isNotEmpty()) after = after.copy(marks = after.marks + m.faceDownMarks)
             if (backUp(o, m)) after = after.copy(face = 1)
+            after = castHalfUnlocked(o, after)
             m.meldingWith?.let { act.state.obj(it) }?.let { after = melded(after, it) }
             mv.copy(after = after)
         }
@@ -1196,9 +1202,7 @@ internal object Actions {
                 if (toBattlefield && m.attachTo != null) after = after.copy(attachedTo = m.attachTo)
                 if (toBattlefield && backUp(before, m)) after = after.copy(face = 1)
                 if (toBattlefield) partners[m.meldingWith]?.let { after = melded(after, it) }
-                // CR 709.5d: a Room enters with the half cast as a spell unlocked
-                if (toBattlefield && before.zone == Zone.Stack && arcanum.engine.room.Rooms.isRoom(before.definition))
-                    after = after.copy(marks = after.marks + arcanum.api.ObjectMark.Unlocked(arcanum.engine.room.Rooms.door(before.face)))
+                if (toBattlefield) after = castHalfUnlocked(before, after)
                 if (!toBattlefield && m.to != Zone.Stack) after = after.copy(controller = null)
                 // snc fixes: who controlled the spell or ability that exiled it ("if it was exiled by an ability you controlled", CR 113.8)
                 val exiledBy = if (m.to == Zone.Exile && cause != null) exiledBy(scratch, cause) else null

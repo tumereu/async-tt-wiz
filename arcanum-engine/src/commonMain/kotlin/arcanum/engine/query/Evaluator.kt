@@ -737,7 +737,9 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             is ObjectFilter.OfColor -> colors(filter.color).any { c?.colors.orEmpty().contains(it) }
             // fra: a prepare spell (CR 723.3c, d)
             // cr 15, CR 723.3d: a copy of a prepare spell too, the copied spell read as it was as it was copied
-            ObjectFilter.PrepareSpell -> o?.prepareSpellOf != null || state.stackItems[id]?.let { item ->
+            // cr 94, CR 608.2h: one that has left the Stack as it last was there ("if you've cast a prepared spell this turn")
+            ObjectFilter.PrepareSpell -> o?.prepareSpellOf != null ||
+                lki(id)?.statuses.orEmpty().any { it is arcanum.engine.state.ObjectStatus.PrepareSpellOf } || (state.stackItems[id] ?: Lki.stackItem(state, id))?.let { item ->
                 val copied = (item.kind as? StackItemKind.SpellCopy)?.copied
                 copied != null && item.snapshots.any { it.id == copied && it.statuses.any { s -> s is arcanum.engine.state.ObjectStatus.PrepareSpellOf } }
             } == true
@@ -902,7 +904,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             // eld chunk 06b: the engine's games have no commanders (CR 903.3: a designation chosen before the game, not a characteristic)
             is ObjectFilter.CommanderOf -> false
             // woe: an Adventure in its copiable values, used or not (CR 716.2a, b)
-            ObjectFilter.HasAdventure -> arcanum.engine.view.Copiable(state).values(id)?.faceUp?.let { it.layout == arcanum.api.Layout.Adventure && it.faces.size > 1 } == true
+            // cr 94, CR 608.2h: one that has left its zone as it last existed there ("creatures that have an Adventure died this turn")
+            ObjectFilter.HasAdventure -> arcanum.engine.view.Copiable(state).let { it.values(id) ?: lki(id)?.copiable ?: it.lastKnown(id) }?.faceUp?.let { it.layout == arcanum.api.Layout.Adventure && it.faces.size > 1 } == true
             // spm: modified (CR 700.9): a counter on it, an Equipment attached, or an Aura its controller controls attached
             // soi sweep: one that left: what was attached to it as it last existed ("Destroy target creature. If it was modified, …", CR 608.2h)
             ObjectFilter.Modified -> (counterList(id)?.any { it.count > 0 } == true) || (if (o == null) lki(id)?.attachments.orEmpty()

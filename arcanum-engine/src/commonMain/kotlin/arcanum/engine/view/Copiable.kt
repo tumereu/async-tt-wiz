@@ -433,9 +433,10 @@ internal class Copiable(private val state: GameState, val reads: ViewReads = Vie
         /** Whether [layout] is that of a card that can turn over to its other face (CR 712.7). */
         private fun doubleFaced(layout: Layout) = layout == Layout.Transform || layout == Layout.ModalDoubleFaced
 
-        /** The face up's values (CR 707.8): of a double-faced object whose faces are multi-part, that face's layout and parts. */
+        /** The face up's values (CR 707.8): of a double-faced object whose faces are multi-part, that face's layout and parts. cr 94, CR 731.2a, 702.140e:
+         * with the abilities it has from what is merged under it (a creature mutated under a melded permanent), which are copiable too. */
         private fun faceUp(values: CopiableValues) = if (values.faceParts.isNotEmpty()) values.faceUp
-            else CopiableValues.of(values.faces.getOrElse(values.up) { FaceDefinition("") })
+            else CopiableValues.of(values.faces.getOrElse(values.up) { FaceDefinition("") }.let { it.copy(abilities = it.abilities + values.gained) })
 
         /**
          * What a copy effect takes from [values]: of a double-faced object, the face up (CR 707.8); of a flip card both

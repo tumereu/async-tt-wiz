@@ -1324,6 +1324,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         Value.HighestEventRoll -> ctx.event?.rolls?.maxOrNull() ?: 0 // afr: the highest of the triggering roll's results (CR 706.2)
         // xln chunk 04: "a third of their life, rounded up" (CR 107.1a): rounded towards the larger number, negative values too
         is Value.Quotient -> if (value.divisor <= 0) 0 else value(value.value).let { if (value.roundUp) -((-it).floorDiv(value.divisor)) else it / value.divisor }
+        // m12 chunk 03b: "divided evenly, rounded down, among …" (CR 107.1a)
+        is Value.DividedBy -> value(value.by).let { by -> if (by <= 0) 0 else value(value.value).floorDiv(by) }
         // sos: "2ˣ" (2⁰ = 1), held to an Int (a game never needs more)
         is Value.Exponential -> {
             var result = 1L

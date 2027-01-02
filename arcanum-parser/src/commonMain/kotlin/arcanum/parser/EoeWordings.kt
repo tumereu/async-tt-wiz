@@ -238,7 +238,8 @@ internal object Eoe {
 
     val IF_IT_HAS_COUNTER = Regex("""If it has an? (?:(\S+) )?counter on it, (.+)""")
     val GET_IF_NOT_YOUR_TURN_UNTAP_THOSE = Regex("""(Creatures you control) get \+(\d+)/\+(\d+) until end of turn\. If it's not your turn, untap those creatures\.""")
-    val IT_DEALS_THAT_MUCH_TO_EACH_OPPONENT = Regex("""[Ii]t deals that much damage to each opponent\.""")
+    // dka chunk 02: also "… to its controller."
+    val IT_DEALS_THAT_MUCH = Regex("""[Ii]t deals that much damage to (each opponent|its controller)\.""")
 
     // eoe chunk 10: red wordings
     val DEALS_DAMAGE_TO_ITSELF_TWICE_IF = Regex("""Target (.+?) deals damage to itself equal to its power\. If that creature has (\w+), it deals twice that much damage to itself instead\.""")

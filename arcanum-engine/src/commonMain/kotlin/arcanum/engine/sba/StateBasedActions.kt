@@ -226,6 +226,8 @@ internal object StateBasedActions {
         // cr 29, CR 101.4: the active player chooses first, then the others in turn order, each knowing the choices before
         choices.sortedBy { (player, _) -> state.apnap().indexOf(player) }.forEach { (_, choose) -> choose() }
 
+        // cr 73, CR 704.3, 704.5b: these attempts are checked now; one the instructions replacing a loss make is for the next check
+        emptyDraws.forEach { p -> act.record(Change.EmptyLibraryDraw(p, true, false)) }
         // aer chunk 02: CR 614.1a, 704.7: "If you would lose the game, instead exile this creature and …": one replacement for every reason the
         // player would lose now. Its instructions run first; an object they moved isn't there for this check's other actions (a creature with
         // lethal damage exiled so isn't destroyed: a move skips what is gone, the rest is for what is still [there])

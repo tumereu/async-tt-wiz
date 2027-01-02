@@ -1,0 +1,1 @@
+3: Your companion's chip now reads "Companion {3}", and holding it says just what it does. Cards brought in from outside the game show their whole rules text.

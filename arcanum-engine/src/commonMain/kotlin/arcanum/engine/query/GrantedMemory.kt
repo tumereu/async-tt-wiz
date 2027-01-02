@@ -35,6 +35,10 @@ internal object GrantedMemory {
     private const val PAIR = "\$memory-pair"
     private const val MARK = "@pair:"
 
+    /** dka: the name by which an effect object that gave an object another one's activated abilities as it resolved ([arcanum.api.Mechanic.GainAbilitiesOf.asResolved])
+     * keeps which one the ability at [index] of its mechanic [mechanic] is from: linked only to the others that effect gave from it (CR 607.5). */
+    fun lentAs(mechanic: Int, index: Int): String = "\$lent-by:$mechanic.$index"
+
     /** The name holding what gave the ability, for what it keeps on the object that has it. */
     private const val OWN = "\$memory-given"
 
@@ -98,7 +102,10 @@ internal object GrantedMemory {
     private fun place(state: GameState, on: ObjectId, origin: AbilityOrigin): Place = when (origin) {
         is AbilityOrigin.FromAbility -> place(state, origin.source, origin.by)
         is AbilityOrigin.Expansion -> place(state, on, origin.keyword)
-        is AbilityOrigin.FromEffect -> state.effects[origin.effect]?.let { e -> e.source?.let { Place(it, (e.names[PAIR] as? NamedValue.Option)?.option) } } ?: Place(on, null)
+        is AbilityOrigin.FromEffect -> state.effects[origin.effect]?.let { e ->
+            (e.names[lentAs(origin.mechanic, origin.index)] as? NamedValue.Option)?.let { Place(on, "e:${origin.effect.value}:${it.option}") }
+                ?: e.source?.let { Place(it, (e.names[PAIR] as? NamedValue.Option)?.option) }
+        } ?: Place(on, null)
         is AbilityOrigin.Borrowed -> Place(on, "b:${origin.from}")
         is AbilityOrigin.Printed -> Place(on, copyGiving(state, on, origin))
         else -> Place(on, null)

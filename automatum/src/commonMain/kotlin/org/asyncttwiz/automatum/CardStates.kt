@@ -38,7 +38,7 @@ internal object CardStates {
                 ObjectStatus.DeathtouchDamage, is ObjectStatus.Merged, ObjectStatus.Flipped, is ObjectStatus.GainedInCopying,
                 is ObjectStatus.FixedCopies, ObjectStatus.DealtCombatDamage, ObjectStatus.DealtDamage, ObjectStatus.HeldPhasedOut,
                 is ObjectStatus.HeldPhasedOutWhile, ObjectStatus.PhasedOutIndirectly, is ObjectStatus.PhasedOutUnder, is ObjectStatus.PhasedOutAs,
-                is ObjectStatus.MarksGained, ObjectStatus.TurnedFaceUp, is ObjectStatus.FaceDownAs, is ObjectStatus.PairedWith, is ObjectStatus.LastTransformed,
+                is ObjectStatus.MarksGained, ObjectStatus.TurnedFaceUp, is ObjectStatus.TurnedUpX, is ObjectStatus.FaceDownAs, is ObjectStatus.PairedWith, is ObjectStatus.LastTransformed,
                 ObjectStatus.RevealedCompanion, ObjectStatus.ForecastRevealed, is ObjectStatus.LookedAtBy,
                 // ZON-079: shown by the card's place in its player's hand row
                 is ObjectStatus.Playable, is ObjectStatus.ComponentOf, is ObjectStatus.CreatedBy, is ObjectStatus.ExiledBy, is ObjectStatus.FaceDownPile,

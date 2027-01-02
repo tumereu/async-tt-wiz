@@ -1,0 +1,1 @@
+3: Rules fix: abilities that need max speed no longer count, for example for the mana a land could produce, before you have max speed.

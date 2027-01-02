@@ -5501,7 +5501,7 @@ internal class Sentences(
         } finally { announcedX = outerX }
         if (exiledCardUnread || !namePicked(steps)) return null
         exiledCard?.let { card -> ofTheExiledCard(steps, card)?.let { named -> steps.clear(); steps += named } } // bng fixes
-        val base = Instructions(targets = context.targets, steps = takenBackFromBattlefield(asTheyLastWere(playableWhileExiled(notPutThere(arrivedThisWay(delayedEventReferences(dropUnreadPutNames(localExileReturns(followTargetsToBattlefield(steps))),
+        val base = Instructions(targets = context.targets, steps = takenBackFromBattlefield(asTheyLastWere(playableWhileExiled(notPutThere(arrivedThisWay(delayedEventReferences(dropUnreadPutNames(localExileReturns(followTargetsToBattlefield(withOwnChosenColor(steps)))),
             context.targets), text), text), text))), replacements = context.replacements, announcedChoices = context.announcedChoices.toList())
         val result = if (itNumber != null) base.withXCountedOnce(itX ?: return null) else if (x == null) base else base.withXCountedOnce(x).announcedAsCast(x)
         // one fixes: a spell or activated ability has no event player: "that player" (read without context as the event's player, as in "where X

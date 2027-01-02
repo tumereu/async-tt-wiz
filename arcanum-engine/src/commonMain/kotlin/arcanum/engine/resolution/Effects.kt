@@ -116,11 +116,12 @@ internal object Effects {
                     // CR 122.1c: shield counters replace the destruction as the batch moves (Actions.move)
                     val ok = ids.filter { id -> view[id]?.has { it == Mechanic.Indestructible } != true }
                     batch += Batched(scope, ok.map { PlannedMove(it, Zone.Graveyard, meanings = listOf(Meaning.Destroyed)) }, effect.postBind, effect.noRegeneration,
-                        destroyed = effect.preBind)
+                        then = { moved -> destroyedIntoGraveyard(scope, effect, moved) }, destroyed = effect.preBind)
                 } else {
                     val moved = Actions.destroy(act, cause, ids, effect.noRegeneration)
                     scope.bind(effect.preBind, NamedValue.Objects(moved.keys.toList()))
                     scope.bind(effect.postBind, NamedValue.Objects(moved.values.toList()))
+                    destroyedIntoGraveyard(scope, effect, moved)
                 }
             }
             is Effect.Sacrifice -> {
@@ -265,12 +266,9 @@ internal object Effects {
             // CR 701.28: only a transforming double-faced permanent transforms; it gets a new timestamp (CR 613.7g). What
             // represents it decides, not its copiable values (CR 712.7): a double-faced token does, a copy on a one-faced card doesn't
             is Effect.Transform -> {
-                val transformed = mutableListOf<ObjectId>()
-                Actions.inTimestampOrder(act.state, onBattlefield(scope, effect.objects), act::controllerOf).forEach { id ->
-                    if (!canTransform(scope, id)) return@forEach
-                    turnOver(act, id)
-                    transformed += id
-                }
+                // cr 66, CR 701.27a, 603.10: judged before any of them transforms, and all transform at once
+                val transformed = Actions.inTimestampOrder(act.state, onBattlefield(scope, effect.objects), act::controllerOf).filter { canTransform(scope, it) }
+                if (transformed.isNotEmpty()) turnOver(act, transformed)
                 // mid fixes: "if this creature didn't transform this way" (CR 701.27d)
                 effect.bind?.let { scope.bind(it, NamedValue.Objects(transformed)) }
             }
@@ -283,8 +281,11 @@ internal object Effects {
                     else Change.Status(id, StatusFlag.Flipped, false, true, listOf(Meaning.Flipped)))
             }
             // CR 116.2b, j: every way a permanent or a conspiracy in the command zone is turned face up, special actions included (CR 702.37e, 702.106c)
-            is Effect.TurnFaceUp -> Actions.inTimestampOrder(act.state, scope.affected(effect.objects).distinct().filter { act.state.obj(it)?.zone.let { z ->
-                z == Zone.Battlefield || z == Zone.Command || z == Zone.Exile } }, act::controllerOf).forEach { id ->
+            is Effect.TurnFaceUp -> act.recorder.turnedTogether { // cr 66, CR 603.10: all at once
+              val turned = mutableListOf<ObjectId>()
+              Actions.inTimestampOrder(act.state, scope.affected(effect.objects).distinct().filter { act.state.obj(it)?.zone.let { z ->
+                z == Zone.Battlefield || z == Zone.Command || z == Zone.Exile } }, act::controllerOf).map { it to
+                (act.state.objOrThrow(it).zone != Zone.Exile && act.view()[it]?.has { m -> m == Mechanic.CantBeTurnedFaceUp } == true) }.forEach { (id, cant) ->
                 val o = act.state.objOrThrow(id)
                 if (!o.faceDown) return@forEach
                 // mh3 chunk 12: "Turn the exiled card face up." a card exiled face down: everyone sees it (CR 406.3, 708.8)
@@ -293,7 +294,7 @@ internal object Effects {
                     act.record(Change.Status(id, StatusFlag.FaceDown, true, false, listOf(Meaning.TurnedFaceUp)))
                     return@forEach
                 }
-                if (act.view()[id]?.has { it == Mechanic.CantBeTurnedFaceUp } == true) return@forEach
+                if (cant) return@forEach
                 // CR 708.8: turned face up, everyone sees it; ktk fixes 3, CR 731.2f: every face-down card of it
                 act.record(Change.Shown(null, o.faceDownCards))
                 // CR 701.40g, 701.58g: a manifested or cloaked instant or sorcery card is revealed and left face down; nothing triggers
@@ -303,6 +304,9 @@ internal object Effects {
                 }
                 // CR 702.37f, 702.168e: the X of the cost it was turned up for, read by its turned-face-up abilities
                 val x = effect.x?.let { Meaning.CostX(scope.value(it)) }
+                // cr 73: and, for as long as it is this object, by its other abilities ("As this creature is turned face up, …" too)
+                arcanum.engine.change.Changes.status(act.state, id, arcanum.engine.state.ObjectStatus.TurnedUpX.KEY, x?.let { arcanum.engine.state.ObjectStatus.TurnedUpX(it.x) })
+                    ?.let(act::record)
                 act.record(Change.Status(id, StatusFlag.FaceDown, true, false, listOfNotNull(Meaning.TurnedFaceUp, x)))
                 componentsTurned(act, id)
                 // CR 708.2a: face down again later, by an effect that lists no characteristics, it is a plain 2/2 (no disguise's ward)
@@ -312,10 +316,14 @@ internal object Effects {
                 // CR 613.7f: it gets a new timestamp
                 act.record(Change.Restamped(id, o.timestamp, act.state.nextTimestamp()))
                 effect.counters.forEach { c -> Actions.putCounters(act, cause, TargetRef.Object(id), c.kind, scope.value(c.amount)) }
+                turned += id
+              }
+              turned.forEach { id ->
                 // mkm: CR 614.1e: "As this creature is turned face up, …" happens as it turns, before anything sees it face up
                 asTurnedFaceUp(scope, id)
                 // CR 702.106c: a conspiracy's hidden agenda reveals the chosen name
                 arcanum.engine.conspiracy.Conspiracies.revealed(act, id)
+              }
             }
             is Effect.TurnFaceDown -> Actions.inTimestampOrder(act.state, onBattlefield(scope, effect.objects), act::controllerOf).forEach { id ->
                 val o = act.state.objOrThrow(id)
@@ -1210,6 +1218,16 @@ internal object Effects {
         scope.bind(effect.postBind, moved.named(there.keys.toList()).copy(ids = there.values.flatten()))
     }
 
+    /** dka: [Effect.Destroy.arrivedOnly]: of the permanents [effect] destroyed ([moved]: old id to new), its names keep only those put into a graveyard
+     * (CR 608.2c, 614.6), a token too, which is there until state-based actions are checked (CR 111.7). */
+    private fun destroyedIntoGraveyard(scope: Scope, effect: Effect.Destroy, moved: Map<ObjectId, ObjectId>) {
+        if (!effect.arrivedOnly) return
+        val ids = (scope.names[effect.preBind ?: effect.postBind ?: return] as? NamedValue.Objects)?.ids.orEmpty()
+        val there = moved.filter { (before, after) -> (before in ids || after in ids) && scope.act.state.obj(after)?.zone == Zone.Graveyard }
+        scope.bind(effect.preBind, NamedValue.Objects(there.keys.toList()))
+        scope.bind(effect.postBind, NamedValue.Objects(there.values.toList()))
+    }
+
     /** hou fixes, CR 400.7j: a card among [ids] that a replacement effect sent to another public zone than [effect] moves it to is found there by the rest
      * of the effect: the names it had follow it ("If you didn't put the revealed card onto the battlefield this way, put it into your hand"). Not a
      * permanent or a spell: what is said of it later ("its controller") is about it as it last existed (CR 608.2h). */
@@ -1719,16 +1737,19 @@ internal object Effects {
         return true
     }
 
-    /** emn chunk 05: the double-faced permanent [id] transforms (CR 701.27a), by an effect or by day and night: its other face up, a new timestamp
-     * (CR 613.7g), when it did kept on it (CR 701.27g), and what it does as it transforms ([asTransforms]). */
-    internal fun turnOver(act: arcanum.engine.action.Act, id: ObjectId) {
-        val o = act.state.objOrThrow(id)
-        val ts = act.state.nextTimestamp()
-        act.record(Change.Face(id, o.face, 1 - o.face, listOf(Meaning.Transformed)))
-        act.record(Change.Restamped(id, o.timestamp, ts))
-        val status = arcanum.engine.state.ObjectStatus.LastTransformed(ts)
-        arcanum.engine.change.Changes.status(act.state, id, status.key, status)?.let(act::record)
-        asTransforms(act, id)
+    /** emn chunk 05: the double-faced permanents [ids] transform (CR 701.27a), by an effect or by day and night: each with its other face up, a new timestamp
+     * (CR 613.7g), when it did kept on it (CR 701.27g), and what it does as it transforms ([asTransforms]). cr 66: one event, which triggers look for
+     * once everything they do as they transform is done ([arcanum.engine.change.Recorder.turnedTogether]). */
+    internal fun turnOver(act: arcanum.engine.action.Act, ids: List<ObjectId>) = act.recorder.turnedTogether {
+        ids.forEach { id ->
+            val o = act.state.objOrThrow(id)
+            val ts = act.state.nextTimestamp()
+            act.record(Change.Face(id, o.face, 1 - o.face, listOf(Meaning.Transformed)))
+            act.record(Change.Restamped(id, o.timestamp, ts))
+            val status = arcanum.engine.state.ObjectStatus.LastTransformed(ts)
+            arcanum.engine.change.Changes.status(act.state, id, status.key, status)?.let(act::record)
+        }
+        ids.forEach { asTransforms(act, it) }
     }
 
     /** CR 707.10: a copy of a spell or ability is put on the Stack (not cast); it may get new targets. */
@@ -1906,8 +1927,8 @@ internal object Effects {
      * into graveyards in one event (CR 608.2f, 603.2c). */
     fun counter(scope: Scope, ids: List<ObjectId>) {
         val act = scope.act
-        val view = act.view()
-        val countered = ids.distinct().filter { it in act.state.stackItems && !view.cantBeCountered(it) }
+        // m12: nor by a spell or ability such as this one ("can't be countered by blue or black spells"), judged as it resolves
+        val countered = ids.distinct().filter { it in act.state.stackItems && !arcanum.engine.action.Targeting.cantBeCounteredBy(act, it, scope.cause) }
         // cr 64, CR 608.2e, f: with the others countered in the same step of a "together" loop
         scope.batch?.let { batch ->
             if (countered.isNotEmpty()) batch += Batched(scope, countered.filter { act.state.obj(it) != null }.map { PlannedMove(it, Zone.Graveyard, meanings = listOf(Meaning.Countered)) },
@@ -2066,7 +2087,9 @@ internal object Effects {
         scope.event?.objects?.forEach { r -> names = names.with(arcanum.engine.query.Evaluator.eventObjects(r.role), NamedValue.Objects(r.ids)) }
         // gtc backfill: a copy of the object an event names ("become a copy of that card", the card put into a graveyard) is
         // found now and kept by name (D37): the event is gone when the copy effect is applied later (CR 707.2)
-        val fixed = mechanics.map { fix(e, it) }.map { thisAbility(scope, it) }.map { abilitiesAsResolved(e, it) }.map { m ->
+        val fixed = mechanics.map { fix(e, it) }.map { thisAbility(scope, it) }.mapIndexed { index, m ->
+            abilitiesAsResolved(e, m) { ability, from -> names = names.with(arcanum.engine.query.GrantedMemory.lentAs(index, ability), NamedValue.Option(from.toString())) }
+        }.map { m ->
             if (m !is Mechanic.CopyOf || !m.objects.toString().contains("EventObject")) return@map m
             val of = e.objects(m.objects).firstOrNull() ?: return@map m
             names = names.with(COPY_OF, NamedValue.Objects(listOf(of)))
@@ -2185,10 +2208,19 @@ internal object Effects {
 
     /** hou chunk 06: a [Mechanic.GainAbilitiesOf] fixed as the effect is created ([Mechanic.GainAbilitiesOf.asResolved]): the keyword abilities of
      * its kinds its objects have now, each instance as it is ("hexproof from white" stays that, CR 702.11d), kept for the effect's duration
-     * whatever later happens to those objects (CR 608.2h, 611.2c). */
-    private fun abilitiesAsResolved(e: Evaluator, m: Mechanic): Mechanic {
+     * whatever later happens to those objects (CR 608.2h, 611.2c). dka: or the activated abilities they have now, or had as they last existed (a spell that
+     * has left the Stack): [lent] is told which object each came from, by its place among the abilities gained. */
+    private fun abilitiesAsResolved(e: Evaluator, m: Mechanic, lent: (ability: Int, from: ObjectId) -> Unit): Mechanic {
         if (m !is Mechanic.GainAbilitiesOf || !m.asResolved) return m
-        val kinds = m.onlyKeywords.orEmpty()
+        val kinds = m.onlyKeywords ?: return Mechanic.GainAbilities(e.objects(m.objects).flatMap { from ->
+            val has = e.characteristics(from)
+            arcanum.engine.view.lentAbilities(m, e, from, has?.abilities.orEmpty()) { e.controllerOf(from) }.map { inst ->
+                // a keyword's activated ability has no words of its own: the keyword's, which its new object doesn't have
+                val ability = inst.ability
+                from to if (ability is arcanum.api.Ability.Activated && ability.text == null)
+                    ability.copy(text = arcanum.engine.decision.Texts.of(ability, inst.origin, has)) else ability
+            }
+        }.mapIndexed { i, (from, ability) -> ability.also { lent(i, from) } })
         return Mechanic.GainAbilities(e.objects(m.objects).flatMap { id ->
             e.characteristics(id)?.abilities.orEmpty().mapNotNull { (it.ability as? arcanum.api.Keyword)?.takeIf { k -> k.kind in kinds } }
         }.distinct())
@@ -2200,17 +2232,22 @@ internal object Effects {
     /** eld chunk 04b: each [Value.AsResolved] in [mechanic] fixed now (CR 608.2h, 611.2c), the rest of the mechanic read as the game goes on. */
     private fun fixAsResolved(e: Evaluator, mechanic: Mechanic): Mechanic = fixAsResolved(e, mechanic, Mechanic.serializer())
 
-    /** Each [Value.AsResolved] in [item] fixed now (CR 608.2h, 611.2c); rna chunk 06a: a mechanic's or the affected objects' filter's. */
+    /** Each [Value.AsResolved] in [item] fixed now (CR 608.2h, 611.2c); rna chunk 06a: a mechanic's or the affected objects' filter's. cr 73, CR 702.165a: not one
+     * of an effect in an ability it gives: that number is found as that ability resolves, each time. */
     private fun <T> fixAsResolved(e: Evaluator, item: T, serializer: kotlinx.serialization.KSerializer<T>): T {
         if (!item.toString().contains("AsResolved(")) return item
         val json = kotlinx.serialization.json.Json.encodeToJsonElement(serializer, item)
         fun walk(el: kotlinx.serialization.json.JsonElement): kotlinx.serialization.json.JsonElement = when (el) {
             is kotlinx.serialization.json.JsonArray -> kotlinx.serialization.json.JsonArray(el.map(::walk))
-            is kotlinx.serialization.json.JsonObject ->
-                if ((el["type"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "value-as-resolved") {
+            is kotlinx.serialization.json.JsonObject -> when ((el["type"] as? kotlinx.serialization.json.JsonPrimitive)?.content) {
+                "value-as-resolved" -> {
                     val v = kotlinx.serialization.json.Json.decodeFromJsonElement(Value.serializer(), el)
                     kotlinx.serialization.json.Json.encodeToJsonElement(Value.serializer(), Value.Fixed(e.value(v)))
-                } else kotlinx.serialization.json.JsonObject(el.mapValues { walk(it.value) })
+                }
+                // an effect of its own ([Effect.ApplyMechanics], [Effect.SpellGets]), made later
+                "apply", "spell-gets" -> el
+                else -> kotlinx.serialization.json.JsonObject(el.mapValues { walk(it.value) })
+            }
             else -> el
         }
         return kotlinx.serialization.json.Json.decodeFromJsonElement(serializer, walk(json))
@@ -2544,13 +2581,15 @@ internal object Effects {
     /**
      * Conniving (CR 701.50): one permanent at a time. CR 701.50c: several at once: the first player in APNAP order who controls (or last
      * controlled, CR 701.50b) one of them chooses which connives next, until each has. CR 701.50e: conniving 0 is no event, nothing happens.
+     * [bind] names those that connived (cr 66: none at 0, nor one whose conniving was replaced, CR 614.6).
      */
-    private fun connive(scope: Scope, action: KeywordAction.Connive) {
+    private fun connive(scope: Scope, action: KeywordAction.Connive, bind: String?) {
         val act = scope.act
         // cr 32, CR 701.50d, 608.2h: N is determined once, before any card is drawn
         val n = scope.value(action.count)
-        if (n <= 0) return
+        if (n <= 0) return scope.bind(bind, NamedValue.Objects(emptyList()))
         val counted = action.copy(count = Value.Fixed(n))
+        val from = act.recorder.changes.size
         var left = scope.objects(action.objects).distinct()
         while (true) {
             val owned = left.mapNotNull(lastControlled(scope))
@@ -2564,6 +2603,8 @@ internal object Effects {
             // cr 31, CR 701.50c, 603.2c: one after another: each puts its counters as an event of its own
             if (left.isNotEmpty()) act.recorder.nextCountersEvent()
         }
+        scope.bind(bind, NamedValue.Objects(act.recorder.changes.drop(from).mapNotNull { (it as? Change.Happened)?.event as? GameEvent.KeywordActionDone }
+            .filter { it.action == KeywordActionKind.Connive }.flatMap { it.objects }.distinct()))
     }
 
     /**
@@ -2665,7 +2706,7 @@ internal object Effects {
         if (action is KeywordAction.Discover && action.count !is Value.Fixed)
             return keywordAction(scope, action.copy(count = Value.Fixed(scope.value(action.count).coerceAtLeast(0))), bind)
         // Connive goes one permanent at a time and says so for each (CR 701.50c)
-        if (action is KeywordAction.Connive) return connive(scope, action)
+        if (action is KeywordAction.Connive) return connive(scope, action, bind)
         // cr 24: several permanents endure together, each its controller's choice (CR 701.63a)
         if (action is KeywordAction.Endure && scope.objects(action.objects).distinct().size > 1) return endureTogether(scope, action)
         // soi chunk 03: investigating twice is investigating, then investigating again (CR 701.16a): each Clue is created by itself, so "whenever one or more

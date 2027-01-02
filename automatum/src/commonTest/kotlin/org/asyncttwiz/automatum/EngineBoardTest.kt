@@ -91,6 +91,31 @@ class EngineBoardTest {
             .filter { it == ogre || it == bear }, "the newest card on top")
     }
 
+    // ZON-146, LOB-141 (owner, 2027-01-01: a companion's text began with "Flash", its companion line lost): a card that started outside the game
+    // isn't among the play's cards, and is drawn with its own card data wherever it is, not with card data made from the engine's definition
+    @Test fun aCardFromOutsideTheGameKeepsItsOwnCardData() {
+        val table = EngineTable(pictured = true)
+        val (bear) = table.put(table.alice, Zone.Battlefield, "Stout Bear")
+        val (ogre) = table.put(table.alice, Zone.Hand, "Hill Ogre")
+        val whole = table.base()
+        val base = whole.copy(board = whole.board.copy(cards = emptyList()))
+        for (viewer in listOf(table.alice, table.bob)) {
+            val shown = EngineProjection.project(base, org.asyncttwiz.protocol.game.GameModel(table.state(), org.asyncttwiz.protocol.game.TableState()), viewer, "node")
+            for (id in listOf(bear, ogre)) {
+                val card = shown.board.cards.single { it.id == id }
+                val own = whole.board.cards.single { it.id == id }
+                assertEquals(own.definition to own.faceId, card.definition to card.faceId, "$id on $viewer's table")
+            }
+        }
+    }
+
+    // CR 702.139a: a copy of a card with companion, whose card data is made from the engine's definition, has its companion line too
+    @Test fun aCopyOfACompanionReadsItsCompanionLine() {
+        val companion = arcanum.api.FaceDefinition("Ember Stowaway", abilities = listOf(
+            arcanum.api.Keyword.CompanionAbility("Each permanent card in your starting deck has mana value 2 or less."), arcanum.api.Keyword.Flash))
+        assertEquals("Companion — Each permanent card in your starting deck has mana value 2 or less.\nFlash", AtwTokens.rulesText(companion))
+    }
+
     // ZON-091, CR 702.62a: a card in exile keeps its counters on the table (a suspended card's time counters), as their
     // bubble shows them (owner, 2026-11-11: counters as visuals)
     @Test fun aCardInExileKeepsItsCounters() {

@@ -262,7 +262,7 @@ class FinChunk15ArtifactsLandsAndMeldTest {
                     move(Objects.Union(listOf(Objects.Self, Objects.Bound("partner"))), Zone.Exile, postBind = "exiled"),
                     doing(Effect.Action(KeywordAction.Meld(Objects.Bound("exiled"), "Ragnaroth, Divine Deliverance")))),
                 // CR 603.4, 701.42a: "you both own and control" Valla too
-                interveningIf = Condition.And(listOf(Condition.ObjectMatches(Objects.Self, and(you, ObjectFilter.OwnedBy(PlayerFilter.You))),
+                interveningIf = Condition.And(listOf(Condition.ObjectMatches(Objects.Self, and(inZone(Zone.Battlefield), you, ObjectFilter.OwnedBy(PlayerFilter.You))),
                     Condition.Exists(partner, atLeast = 1)))),
         ),
         card(

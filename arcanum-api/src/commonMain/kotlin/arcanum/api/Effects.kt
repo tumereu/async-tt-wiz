@@ -58,6 +58,10 @@ sealed interface Effect {
 
     @Serializable @SerialName("destroy") data class Destroy(
         val objects: Objects, val noRegeneration: Boolean = false, val preBind: String? = null, val postBind: String? = null,
+        // dka
+        /** [preBind] and [postBind] name only what was put into a graveyard, tokens too (CR 111.7): "if that artifact is put into a graveyard this way"
+         * isn't about one that a replacement effect sent elsewhere (CR 608.2c, 614.6). False: every permanent destroyed, wherever it went. */
+        val arrivedOnly: Boolean = false,
     ) : Effect
     /** [by] sacrifices [objects]: only those [by] controls (CR 701.21a: a player can't sacrifice a permanent they don't
      * control), as for "Sacrifice it" (`by = You`) of an object that may have changed controllers since. Null: each
@@ -284,7 +288,7 @@ sealed interface Effect {
      * at creation (CR 611.2c, 608.2h). Gaining control is [Mechanic.ControlledBy] here. [uses]: a replacement shield that
      * ends after applying that many times ("the next time …"); the effect object counts down (rna: also
      * [Mechanic.AdaptsAsThoughNoCounters], used by the next adapt, CR 701.46a; rna chunk 07b: also [Mechanic.SkipStep], "that player skips
-     * their next untap step": used by each such step of that player it skips, CR 614.10a). Giant Growth: +3/+3 to the target until end of
+     * their next untap step", and m12 [Mechanic.SkipCombatPhase]: used by each such step or phase of that player it skips, CR 614.10a). Giant Growth: +3/+3 to the target until end of
      * turn. */
     @Serializable @SerialName("apply") data class ApplyMechanics(
         /** Null for mechanics with their own scope (prevention, replacement, cost change, "damage can't be prevented":

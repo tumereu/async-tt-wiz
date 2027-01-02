@@ -575,7 +575,7 @@ internal object Mana {
             val id = queue.removeAt(0)
             if (!read.add(id)) continue
             val controller = eval.controllerOf(id) ?: eval.ctx.you
-            (manaAbilities(snap, id) + snap.view[id]?.characteristics?.abilities.orEmpty().filter { AddedMana.isOther(it.ability) }).forEach { inst ->
+            (manaAbilities(snap, id) + snap.view[id]?.characteristics?.abilities.orEmpty().filter { AddedMana.isOther(it.ability) }).filter { eval.hasNow(id, it.ability) }.forEach { inst ->
                 // cr 59, CR 607.2d: one another object gave it reads that object's choices ("mana of the chosen color")
                 val names = arcanum.engine.query.GrantedMemory.names(snap.state, id, inst.origin)
                 // cr 61: an instruction of it read in the game as those before it leave it

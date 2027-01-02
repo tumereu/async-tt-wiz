@@ -543,7 +543,7 @@ class GrantedAbilities(abilities: () -> List<arcanum.engine.view.AbilityInstance
     private val now by lazy(LazyThreadSafetyMode.NONE, abilities)
     internal fun of(origin: AbilityOrigin): Ability? = now.firstOrNull { it.origin == origin }?.ability
     /** Every ability with where it is from, for a report. */
-    internal fun said(): String = now.joinToString { "${CastFlow.text(it.ability) ?: it.ability::class.simpleName} (${it.origin.key})" }
+    internal fun said(): String = now.joinToString { "${CastFlow.text(it.ability) ?: it.ability.toString().take(60)} (${it.origin.key})" }
 
     companion object {
         val None = GrantedAbilities { emptyList() }

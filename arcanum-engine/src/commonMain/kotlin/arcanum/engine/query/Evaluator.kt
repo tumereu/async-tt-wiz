@@ -1623,6 +1623,17 @@ internal class Evaluator(val board: Board, val ctx: Context) {
 
     // ---- Conditions
 
+    // zen chunk 04a
+    /** Whether [filter] asks only what players did ("an opponent drew three or more cards this turn"): that finds the actions of a player who has left the
+     * game too (CR 800.4i); a question about anything they have or are now is about the players still in it. */
+    private fun aboutThePast(filter: PlayerFilter): Boolean = when (filter) {
+        is PlayerFilter.ThisTurn -> true
+        is PlayerFilter.Where -> filter.condition is Condition.HappenedThisTurn || filter.condition is Condition.HappenedLastTurn
+        is PlayerFilter.And -> filter.all.any(::aboutThePast) &&
+            filter.all.all { it == PlayerFilter.Opponent || it == PlayerFilter.You || it == PlayerFilter.Any || aboutThePast(it) }
+        else -> false
+    }
+
     /** Whether [value] is a number of a single object ("its mana value") and there is no such object. */
     private fun ofNoObject(value: Value): Boolean = value is Value.Of && value.how == Combine.Single && objects(value.objects).isEmpty()
 
@@ -1636,7 +1647,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             compare(value(condition.left), condition.comparison, value(condition.right))
         is Condition.Exists -> each(condition.filter).size >= condition.atLeast
         is Condition.PlayerMatches -> players(condition.players).let { ps -> ps.isNotEmpty() && ps.all { matches(condition.filter, it) } }
-        is Condition.PlayerExists -> state.apnap().count { matches(condition.filter, it) } >= condition.atLeast
+        is Condition.PlayerExists -> (if (aboutThePast(condition.filter)) state.players.map { it.id } else state.apnap()).count { matches(condition.filter, it) } >= condition.atLeast
         is Condition.ObjectMatches -> objects(condition.objects).let { ids -> ids.isNotEmpty() && ids.all { matches(condition.filter, it) } }
         Condition.YourTurn -> state.turn.active == ctx.you
         is Condition.StepIs -> state.turn.step == condition.step

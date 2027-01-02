@@ -2,6 +2,7 @@ package arcanum.tools
 
 import arcanum.api.Ability
 import arcanum.api.KeywordKind
+import arcanum.engine.CardSupport
 import arcanum.parser.OracleCard
 import arcanum.parser.OracleParser
 import java.io.File
@@ -26,9 +27,10 @@ fun main(args: Array<String>) {
     val setCards = setCards(records)
     val covered = CoveredShapes.read(coveredShapesFile())
     val index = RuleIndex.at(ParserToolPaths.parserSources)
+    val elsewhere = Elsewhere(supportedCardLists(), PlansInFlight.read(ParserToolPaths.setPlans, code))
     val cards = setCards.map { card ->
         val keywords = card.faces.flatMap { face -> face.getAsJsonArray("keywords")?.map { it.asString }.orEmpty() }.distinct()
-        planCard(card.name, card.layout, card.faces.map(::oracleCard), keywords, covered)
+        planCard(card.name, card.layout, card.faces.map(::oracleCard), keywords, covered, elsewhere)
     }
     val plan = SetPlanOutput(code, cards, index, covered.byId.values.joinToString("\n") { it.shape }.lowercase(), list)
     val dir = File(ParserToolPaths.setPlans, code)
@@ -50,18 +52,22 @@ internal fun noCardsReason(code: String, records: List<com.google.gson.JsonObjec
 }
 
 private object Verdicts {
-    val all: List<Verdict> = listOf(Verdict.Unread, Verdict.Test, Verdict.Repeat)
+    val all: List<Verdict> = listOf(Verdict.Unread, Verdict.Test, Verdict.Repeat, Verdict.Supported, Verdict.Comes)
 }
 
 /** One card with what the plan says about it. */
-internal class PlannedCard(val name: String, val layout: String, val faces: List<OracleCard>, val keywords: List<String>, val verdict: CardVerdict, val explanation: Explanation?) {
-    val needsWork: Boolean get() = verdict.verdict != Verdict.Repeat
+internal class PlannedCard(val name: String, val layout: String, val faces: List<OracleCard>, val keywords: List<String>, val verdict: CardVerdict, val explanation: Explanation?,
+    /** The parser reads it, whoever does its work. */
+    val reads: Boolean = verdict.verdict != Verdict.Unread) {
+    val needsWork: Boolean get() = verdict.verdict == Verdict.Unread || verdict.verdict == Verdict.Test
+    /** Another plan did or does its work. */
+    val leftOut: Boolean get() = verdict.verdict == Verdict.Supported || verdict.verdict == Verdict.Comes
     val unread: Boolean get() = verdict.verdict == Verdict.Unread
 
     /** Why a card is unread, for the plan: its first unread clause, or that its layout or printed values couldn't be read. */
     val reason: String get() = when {
         !unread -> verdict.reason
-        else -> explanation?.firstUnread?.let { "first unread ${it.kind.label}: ${it.text.replace("\n", " / ")}" } ?: "layout $layout or its printed values can't be read"
+        else -> (if (verdict.reason.startsWith(LISTED_BUT_NOT_PLAYED)) "$LISTED_BUT_NOT_PLAYED: " else "") + (explanation?.firstUnread?.let { "first unread ${it.kind.label}: ${it.text.replace("\n", " / ")}" } ?: "layout $layout or its printed values can't be read")
     }
 
     val firstEffect: String by lazy {
@@ -78,14 +84,31 @@ private fun firstDoing(e: JsonElement): String? = when (e) {
     else -> null
 }
 
-internal fun planCard(name: String, layout: String, faces: List<OracleCard>, keywords: List<String>, covered: CoveredShapes): PlannedCard {
-    val verdict = judge(layout, faces, covered)
+/** What other plans did or do: [supported], the cards supported one by one with their list ([supportedCardLists]), and [inFlight]. */
+internal class Elsewhere(val supported: Map<String, String> = emptyMap(), val inFlight: PlansInFlight = PlansInFlight.NONE)
+
+/** Said of a listed card that is planned all the same; `chunk-recheck.py` leaves such a card in its chunk. */
+internal const val LISTED_BUT_NOT_PLAYED = "on supported-cards.txt, but not fully played"
+
+/** A card on a list of [elsewhere] that plays fully is left out of the work, naming its list; one that doesn't (a list entry gone
+ * wrong) is judged like any other card. One that needs work is left to the plan in flight that has it. */
+internal fun planCard(name: String, layout: String, faces: List<OracleCard>, keywords: List<String>, covered: CoveredShapes, elsewhere: Elsewhere = Elsewhere()): PlannedCard {
+    val judged = judge(layout, faces, covered)
+    val list = elsewhere.supported[name] ?: elsewhere.supported[name.substringBefore(" // ")]
+    val plays = list != null && parsedCard(layout, faces)?.let { CardSupport.manualParts(it).isEmpty() } == true
+    val comesWith = if (plays || judged.verdict == Verdict.Repeat) null else elsewhere.inFlight.of(name)
+    val verdict = when {
+        plays -> CardVerdict(Verdict.Supported, list, judged.shapes)
+        comesWith != null -> CardVerdict(Verdict.Comes, "comes with $comesWith", judged.shapes)
+        list != null -> CardVerdict(judged.verdict, "$LISTED_BUT_NOT_PLAYED: ${judged.reason}", judged.shapes)
+        else -> judged
+    }
     val explanation = if (verdict.verdict != Verdict.Unread) null else {
         // A multi-faced card: the lines of each face, its own type line carrying them.
         val lines = faces.flatMap { face -> explain(face.text, face).lines }
         Explanation(lines)
     }
-    return PlannedCard(name, layout, faces, keywords, verdict, explanation)
+    return PlannedCard(name, layout, faces, keywords, verdict, explanation, reads = judged.verdict != Verdict.Unread)
 }
 
 /** A group of cards one worker does together, sharing a first unread clause, a verb or a mechanic. */
@@ -199,7 +222,7 @@ internal class SetPlanOutput(val code: String, val cards: List<PlannedCard>, val
     val chunks: List<Chunk> = list?.takeIf { it.grouped }?.let { chunksOf(cards, it) } ?: chunksOf(cards, mechanics.filterValues { it >= 2 }.keys)
     val difficult: List<DifficultCard> = difficultCards(cards, index, newMechanics.keys)
 
-    fun coldRead(): String = "%.1f%% (%d of %d)".format(java.util.Locale.ROOT, 100.0 * cards.count { !it.unread } / maxOf(1, cards.size), cards.count { !it.unread }, cards.size)
+    fun coldRead(): String = "%.1f%% (%d of %d)".format(java.util.Locale.ROOT, 100.0 * cards.count { it.reads } / maxOf(1, cards.size), cards.count { it.reads }, cards.size)
 
     fun planTsv(): String = "#card\tverdict\treason\tshapes\n" + cards.joinToString("") { c ->
         "${c.name}\t${c.verdict.verdict.code}\t${c.reason.replace('\t', ' ').replace('\n', ' ')}\t${c.verdict.shapes.joinToString(",")}\n"
@@ -224,7 +247,9 @@ internal class SetPlanOutput(val code: String, val cards: List<PlannedCard>, val
         val readBy = { word: String -> cards.count { word in it.keywords && it.unread } }
         add("# $code set plan: digest")
         add("")
-        add("Parser ${OracleParser.VERSION}. ${cards.size} cards, cold read ${coldRead()}: ${cards.count { it.unread }} UNREAD, ${cards.count { it.verdict.verdict == Verdict.Test }} TEST, ${cards.count { it.verdict.verdict == Verdict.Repeat }} REPEAT.")
+        add("Parser ${OracleParser.VERSION}. ${cards.size} cards, cold read ${coldRead()}: ${cards.count { it.unread }} UNREAD, ${cards.count { it.verdict.verdict == Verdict.Test }} TEST, ${cards.count { it.verdict.verdict == Verdict.Repeat }} REPEAT" +
+            (if (leftOut.isEmpty()) "." else ", ${leftOut.count { it.verdict.verdict == Verdict.Supported }} SUPPORTED by an earlier card list, " +
+                "${leftOut.count { it.verdict.verdict == Verdict.Comes }} COMES with another plan (both in no chunk: left-out.md)."))
         add("Layouts: " + cards.groupingBy { it.layout }.eachCount().entries.sortedBy { -it.value }.joinToString { "${it.key} ${it.value}" })
         add("")
         add("## New mechanics and keywords (the API seems not to have them: card count, unread)")
@@ -247,8 +272,19 @@ internal class SetPlanOutput(val code: String, val cards: List<PlannedCard>, val
         newMechanics.entries.sortedBy { -it.value }.joinToString("") { (word, n) -> "- $word: named by $n cards, ${cards.count { word in it.keywords && it.unread }} unread\n" } +
         "\n## Cards\n" + difficult.joinToString("") { "- ${it.name}: ${it.why}\n" }
 
-    /** The audit, only for the cards that read. */
-    fun audit(): AuditPlan = auditPlan(cards.filter { !it.unread }.mapNotNull { card ->
+    private val leftOut: List<PlannedCard> get() = cards.filter { it.leftOut }
+
+    /** The cards other plans did or do, by where, as this set prints them; null when it has none. */
+    fun leftOutFile(): String? = leftOut.takeIf { it.isNotEmpty() }?.let { left ->
+        "# $code: ${left.size} cards left to other plans\n\nIn no chunk and not audited: supported by an earlier card list (`supported-cards.txt`), or in " +
+            "the chunks of another plan. Look here when this set's wording of one may differ from what was or will be read there.\n" +
+            left.groupBy { "${it.verdict.verdict.code}: ${it.reason}" }.entries.joinToString("") { (list, cards) ->
+                "\n## $list\n" + cards.joinToString("") { "\n### ${it.name}\n${printedCard(it)}\n" }
+            }
+    }
+
+    /** The audit, only for the cards that read and that no other plan audits. */
+    fun audit(): AuditPlan = auditPlan(cards.filter { !it.unread && !it.leftOut }.mapNotNull { card ->
         parsedCard(card.layout, card.faces)?.let { AuditCard(card.name, printedCard(card), it) }
     })
 
@@ -260,6 +296,7 @@ internal class SetPlanOutput(val code: String, val cards: List<PlannedCard>, val
         chunks.forEach { File(chunkDir, it.file).writeText(chunkFile(it)) }
         File(dir, "digest.md").writeText(digest().joinToString("\n", postfix = "\n"))
         File(dir, "difficult.md").writeText(difficultFile())
+        File(dir, "left-out.md").let { file -> leftOutFile()?.let(file::writeText) ?: file.delete() }
         File(dir, "notes.md").let { if (!it.exists()) it.writeText("") }
         val auditDir = File(dir, "audit").apply { mkdirs() }
         // Results refer to the entries as they were: a later plan keeps that audit.

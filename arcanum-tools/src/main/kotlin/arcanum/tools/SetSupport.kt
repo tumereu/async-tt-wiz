@@ -59,9 +59,32 @@ internal fun supportedSets(): Map<String, String> {
 }
 
 /** The cards supported one by one (`supported-cards.txt` beside this class), by name: a whole name or a front face's. */
-internal fun supportedCards(): Set<String> {
+internal fun supportedCards(): Set<String> = supportedCardLists().keys
+
+/** The names of [supportedCards], each with the comment of the list it's on. */
+internal fun supportedCardLists(): Map<String, String> {
     val text = checkNotNull(object {}.javaClass.getResource("/arcanum/tools/supported-cards.txt")) { "supported-cards.txt missing" }.readText()
-    return text.lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }.toSet()
+    return supportedCardLists(text.lines())
+}
+
+/** Each card name in [lines] with the comment lines just above its list, as one text; a blank line ends a comment. A name on
+ * two lists keeps the first one's. */
+internal fun supportedCardLists(lines: List<String>): Map<String, String> {
+    val names = LinkedHashMap<String, String>()
+    val comment = ArrayList<String>()
+    var open = false // whether the comment goes on with the next comment line
+    for (line in lines.map { it.trim() }) when {
+        line.startsWith("#") -> {
+            if (!open) comment.clear()
+            comment += line.removePrefix("#").trim()
+            open = true
+        }
+        else -> {
+            open = false
+            if (line.isNotEmpty()) names.putIfAbsent(line, comment.joinToString(" "))
+        }
+    }
+    return names
 }
 
 /** One card of a set: its card-data layout and its faces' records in printed order. */

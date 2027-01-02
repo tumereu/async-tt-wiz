@@ -35,6 +35,7 @@ KLD Kaladesh
 KTK Khans of Tarkir
 LCI The Lost Caverns of Ixalan
 LTR The Lord of the Rings: Tales of Middle-earth
+M12 Magic 2012
 M13 Magic 2013
 M14 Magic 2014
 M15 Magic 2015

@@ -162,6 +162,11 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   608.2c: `DefinitionChecks.readsEventPlayerWithoutEvent` refuses one there, `thatPlayerOfTheTarget` reads the target's
   controller); "its controller creates" = `CreateToken(controller = Players.ControllerOf(target(slot)))`. "its controller"
   of a creature that died is its last controller on the battlefield (`EventObject(Before)`, CR 603.10a), not the owner.
+- "that player"/"they" of a trigger is someone as of the event (CR 603.2): `Players.EventPlayer` where the event is about that
+  player, `Players.EventController` where it names them only through an object ("a spell an opponent controls", ward); "its
+  controller" stays `ControllerOf`, whoever it is later.
+- An X only some colours may pay is generic mana of its own, `ManaSymbol.GenericOf(colors)` (CR 107.4b): count with
+  `ManaCost.genericMana`, show with `ManaCost.shown()`.
 - `And` filter order matters for equality: "another" (`Not(Is(Self))`) first, status words (attacking, tapped) before the
   type, then power, then control. Copy the order from the nearest test.
 - A tap or sacrifice cost "an untapped creature you control" = `CostObjects.Choose(creature, n)`: control and untapped are
@@ -379,6 +384,7 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   slots: `while (pending is Decision.Targets) answer(Answer.Targets(emptyList()))`, then pay.
 - Blocks by several same-named creatures: `perform(Input.DeclareBlockers(id, listOf(Block(card(x), card(y, 1)), ...)))`; a name alone
   means the first. Which of several "you may pay" triggers is asked: `Decision.May.text`.
+- `battlefield(x, sick = true)` counts from the turn set so far: `turn(...)` first.
 - Casting never throws for missing mana, and `Engine.options` lists unaffordable activations: test "can't pay" with
   `decision<Decision.ManaPayment>().suggestion` empty. A spell
   with no legal target throws `IllegalArgumentException`, as does casting without permission, a failed activation
@@ -459,7 +465,8 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   After answering a resolving trigger, `while (state.stack.isNotEmpty() && pending == null) allPass()`: a plain `allPass()`
   on an empty Stack moves to the next step. Same-kind replacements ask `Decision.ChooseReplacement` (`Answer.Replacement(i)`).
   Die results: `random(Answer.DieRolls(listOf(n)))` before the move, one value per die; a `Step.Choose(atRandom = true)`
-  takes the same answer (no die event); for a `Choice.Number` `DieRolls(listOf(k))` is the k-th number of the range. `playOut` doesn't answer `Decision.ChooseCardType` (`Answer.CardTypeChoice`);
+  takes the same answer (no die event); for a `Choice.Number` `DieRolls(listOf(k))` is the k-th number of the range. Players picked at random take it too, one value
+  per pick in turn order. `playOut` doesn't answer `Decision.ChooseCardType` (`Answer.CardTypeChoice`);
   `Answer.SubtypeChoice`, `Answer.ColorChoice` likewise by hand. Untargeted "distribute N counters among" asks
   `Decision.Divide`: `playOut` takes the suggestion, answer by hand for another split. A player who lost takes their cards
   out of the game (CR 800.4a).

@@ -97,7 +97,7 @@ class IsdChunk03EnchantTest {
     ) parsesTo abilities(
         enchantPlayer,
         triggered(enters(and(creature, ObjectFilter.ControlledBy(PlayerFilter.Is(enchantedPlayer)))),
-            loseLife(1, Players.ControllerOf(Objects.EventObject(EventRole.After))), gainLife(1)),
+            loseLife(1, Players.EventPlayer), gainLife(1)),
     )
 
     // CR 701.17a: mill

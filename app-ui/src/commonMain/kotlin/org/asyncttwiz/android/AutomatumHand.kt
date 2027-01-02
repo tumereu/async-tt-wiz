@@ -282,14 +282,15 @@ class HandController(
  * ZON-079 (owner, 2026-11-12): a card of the viewer's hand row from another zone, at the row's right end after a thin
  * divider with a badge of its [zone] (its pile still holds it). It behaves as a hand card: it glows when Automatum lets the
  * viewer use it now (TBL-117: cast or play it, or use an ability or special action of it from there, as unearth), a tap
- * raising it with its chips (ZON-080), and is dull and shakes otherwise (TBL-128). [zone] is null for the viewer's revealed
- * companion (owner, 2026-12-29), which is in no zone (outside the game): its badge is the companion's.
+ * raising it with its chips (ZON-080), and is dull and shakes otherwise (TBL-128). [zone] is null for a card in no zone, outside the
+ * game: one a permission lets them play from there (ZON-149, owner 2027-01-01), or their revealed [companion] (owner, 2026-12-29), each
+ * with a badge of its own.
  */
-data class HandRowCard(val cardId: String, val zone: PlayZone?) {
-    /** Whether it is the viewer's revealed companion. */
-    val companion: Boolean get() = zone == null
-    /** Where it is, as it is read aloud after its name ("from graveyard", "your companion"). */
-    val place: String get() = zone?.let { "from ${HandRow.zoneWord(it).lowercase()}" } ?: "your companion"
+data class HandRowCard(val cardId: String, val zone: PlayZone?, val companion: Boolean = false) {
+    /** Whether it is a card outside the game that isn't the viewer's revealed companion. */
+    val outside: Boolean get() = zone == null && !companion
+    /** Where it is, as it is read aloud after its name ("from graveyard", "from outside the game", "your companion"). */
+    val place: String get() = if (companion) "your companion" else zone?.let { "from ${HandRow.zoneWord(it).lowercase()}" } ?: "from outside the game"
 }
 
 /** ZON-079: the cards of the viewer's hand row from other zones. */
@@ -299,7 +300,7 @@ object HandRow {
      * ability or special action of it works there), usable now or not, that they may see
      * ([org.asyncttwiz.automatum.ComputedBoard.handRow], worked out with the board), and any other the engine lets them use now
      * ([org.asyncttwiz.automatum.HandPlays.offZone], once worked out), each with its pile's zone; none
-     * outside a Graveyard, Exile or Library pile but their revealed companion, the last of the row, nor one whose spell is on the Stack. Empty without Automatum's values for
+     * elsewhere than in a Graveyard, Exile or Library pile but those outside the game (ZON-149), their revealed companion the last of the row, nor one whose spell is on the Stack. Empty without Automatum's values for
      * [viewer].
      */
     fun cards(play: TableBoard, viewer: String): List<HandRowCard> {
@@ -315,7 +316,10 @@ object HandRow {
             val card = play.board.cards.singleOrNull { it.id == id } ?: return@mapNotNull null
             val zone = play.board.containers.singleOrNull { it.id == card.containerId }?.zone
             if (zone == PlayZone.GRAVEYARD || zone == PlayZone.EXILE || zone == PlayZone.LIBRARY) HandRowCard(id, zone)
-            else if (play.engine?.state?.let { org.asyncttwiz.automatum.OffZoneCards.companion(it, id) } == true) HandRowCard(id, null) else null
+            else play.engine?.state?.let { state ->
+                if (org.asyncttwiz.automatum.OffZoneCards.companion(state, id)) HandRowCard(id, null, companion = true)
+                else if (org.asyncttwiz.automatum.OffZoneCards.outside(state, id)) HandRowCard(id, null) else null
+            }
         }.sortedBy { it.companion }
     }
 

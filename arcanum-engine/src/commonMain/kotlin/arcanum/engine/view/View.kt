@@ -6,6 +6,7 @@ import arcanum.api.Color
 import arcanum.api.CounterKind
 import arcanum.api.Keyword
 import arcanum.api.KeywordKind
+import arcanum.api.KeywordKindSerializer
 import arcanum.api.ManaCost
 import arcanum.api.ManaSymbol
 import arcanum.api.Mechanic
@@ -85,6 +86,9 @@ data class ObjectView(
     // vcube chunk 10
     /** What an effect that colors every object of the game ([arcanum.api.EveryObject]) did to it; null when there is none. */
     val coloredWithAll: ColoredWithAll? = null,
+    // bng sweep
+    /** The keywords it can't have (CR 113.11). */
+    val cantHave: Set<@Serializable(with = KeywordKindSerializer::class) KeywordKind> = emptySet(),
 ) {
     val name: String? get() = characteristics?.name
     val power: Int? get() = characteristics?.power

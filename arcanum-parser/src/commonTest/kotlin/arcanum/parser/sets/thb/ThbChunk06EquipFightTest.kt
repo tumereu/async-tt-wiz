@@ -145,7 +145,7 @@ class ThbChunk06EquipFightTest {
         text = "If a creature would deal combat damage to this creature, prevent that damage and put a +1/+1 counter on this creature.",
     ) parsesTo abilities(
         static(Mechanic.Prevention(EventPattern.Damage(creature, RecipientFilter(objects = ObjectFilter.Is(Objects.Self)), combat = true),
-            additional = Instructions(steps = listOf(counters(Objects.Self, 1))))),
+            additional = Instructions(steps = listOf(counters(Objects.Self, 1))), perSource = true)),
     )
 
     // CR 614.1a, 700.4 (dies), 120.1 (dealt damage by this creature this turn)

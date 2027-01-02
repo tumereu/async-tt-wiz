@@ -50,7 +50,8 @@ object EngineEventText {
     }
 
     private fun plain(event: GameEvent, state: GameState?, viewer: String, names: Map<String, String>, departed: Departed, sight: Sight?): String {
-        val text = coinFlips(libraryExiles(acted(event, state, viewer, names, departed, sight), event, viewer, names), event, viewer, names)
+        val text = pilePicks(coinFlips(libraryExiles(acted(event, state, viewer, names, departed, sight), event, viewer, names), event, viewer, names),
+            event, viewer, names)
         // HIS-091, TBL-133 (owner 2026-11-16): a secret choice the event revealed is named to everyone, after what was done
         // ("Bob activated Ember Lineup's ability · Bob revealed: Goblin"); before it, nobody but its chooser read its value
         val reveals = org.asyncttwiz.automatum.SecretChoices.revealed(event.engine?.changes.orEmpty(), state)
@@ -86,6 +87,13 @@ object EngineEventText {
         if (flips.isEmpty()) return text
         return (listOf(text).filter { it.isNotEmpty() } + flips.map { coinFlipText(it, viewer, names) }).joinToString(" · ")
     }
+
+    /** HIS-302: [text] with each pile [event] picked at random after it, in order ([PileWords.pickedText]), for every player. */
+    private fun pilePicks(text: String, event: GameEvent, viewer: String, names: Map<String, String>): String =
+        (listOf(text).filter { it.isNotEmpty() } + picks(event).map { PileWords.pickedText(it, event, viewer, names) }).joinToString(" · ")
+
+    private fun picks(event: GameEvent) = event.engine?.changes.orEmpty()
+        .mapNotNull { (it as? Change.Happened)?.event as? arcanum.engine.change.GameEvent.PilePicked }
 
     /** HIS-283: one coin flip's words from [viewer]'s side: "You won the flip", "Bob lost the flip"; (owner, 2026-12-23) a flip that only
      * asks heads or tails, which nobody wins or loses (CR 705.2), how it came up: "Bob flipped a coin: heads", "You flipped a coin: tails". */
@@ -270,6 +278,11 @@ object EngineEventText {
         }
         // HIS-300 (owner, 2026-12-25), CR 701.38a: "Bob voted for Ember Cub"
         if (before.voting != null) (input.answer as? Answer.Objects)?.let { a -> return Answered("$who voted for ${objects(a.chosen)}$assumed", named) }
+        // HIS-302, CR 700.3: "Bob separated their permanents into Pile 1 (Ember Cub), Pile 2 (Goblin ×2), Pile 3 (no cards)"
+        if (before.separating != null) (input.answer as? Answer.Objects)?.let { a ->
+            return Answered("$who separated ${if (who == "You") "your" else "their"} permanents into " +
+                PileWords.listed(PileWords.made(event, before, a)) { obj(it).card ?: PileWords.FACE_DOWN } + assumed, named)
+        }
         // LOB-297, CR 103.2b: "Bob revealed Ember Stowaway as their companion"
         if (decision is Decision.ChooseObjects && decision.revealsCompanion) (input.answer as? Answer.Objects)?.let { a ->
             return Answered(companionWords(who, a.chosen.map { obj(it).text }) + assumed, named)
@@ -1057,6 +1070,8 @@ object EngineEventText {
         val first = steps.indexOfFirst { it.input != null }
         if (first < 0) return emptyList<String>() to emptyList()
         var objectsSaid = steps[first].let { s -> (s.input as? Input.Answer)?.let { a -> beforeOf(s, a)?.about?.isNotEmpty() } } == true
+        // Whose piles the answer before made one of
+        var piling = steps[first].let { s -> (s.input as? Input.Answer)?.let { a -> beforeOf(s, a)?.takeIf { it.separating != null }?.decision?.player } }
         val resolving = ArrayList<String>()
         val placing = ArrayList<String>()
         for (step in steps.drop(first + 1)) {
@@ -1065,6 +1080,10 @@ object EngineEventText {
             if (before.decision is Decision.Random || before.decision is Decision.ManaPayment || input.answer == Answer.Option("Keep")) continue
             if (before.continuation is arcanum.engine.decision.Continuation.Announcing) continue
             if (before.about.isNotEmpty()) { if (objectsSaid) continue; objectsSaid = true }
+            // HIS-302: the first of one player's piles made in this event already said them all ([PileWords.made])
+            val player = before.decision.player
+            if (before.separating?.now?.isNotEmpty() == true && piling == player) continue
+            piling = player.takeIf { before.separating != null }
             val who = step.assumedBy?.let { by -> names.keys.firstOrNull { it != by.value } } ?: before.decision.player.value
             val whoText = if (who == viewer) "You" else org.asyncttwiz.automatum.PlayerNames.of(names, who, "The other player", "EngineEventText")
             val assumed = if (step.assumedBy?.value == viewer) " (assumed)" else ""
@@ -1137,6 +1156,8 @@ object EngineEventText {
         marks += EventTextMark("yourself", viewer)
         for ((account, name) in names) if (account != viewer && name.isNotBlank()) marks += EventTextMark(name, account)
         fun card(id: ObjectId?, whose: PlayerId) { name(id, state, viewer, sight)?.let { marks += EventTextMark(it, whose.value) } }
+        // HIS-302: the picked piles' permanents by whose piles they are
+        for (pick in picks(event)) pick.names.filterNotNull().distinct().forEach { marks += EventTextMark(it, pick.separated.player.value) }
         // HIS-240, HIS-244 (owner 2026-11-21): a target seen by its whole words ("Bob's Ember Cub", "Ember Cub in your graveyard") in its
         // controller's colour (its owner's off the battlefield and the Stack); a hidden one ("a card in Bob's hand") stays plain
         fun targets(named: List<Named>) { named.forEach { n -> n.whose?.let { marks += EventTextMark(n.text, it) } } }

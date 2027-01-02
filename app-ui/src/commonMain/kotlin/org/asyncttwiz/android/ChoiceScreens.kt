@@ -116,6 +116,9 @@ data class ObjectsShape(
                     ObjectsShape(Shape.Places, "Separate into piles", "$tap a card to move it to the other pile.",
                         if (faceUp) "Face-up pile" else "Pile 1", if (faceUp) "Face-down pile" else "Pile 2", chosenFirst = true)
                 }
+                // STK-296: both its questions are one split into three ([PilesSection])
+                text == "First of three piles" || text == "Second of three piles" -> ObjectsShape(Shape.Places, "Separate into piles",
+                    "$tap a card to move it to the next pile, or drag it to a pile. A pile can be empty.", "Pile 1", "Pile 2", chosenFirst = true)
                 text.startsWith("Discard") -> ObjectsShape(Shape.Places,
                     if (text.startsWith("Discard down")) text else if (d.min == d.max) "Discard ${d.min}" else "Discard",
                     "$tap the cards to discard ($count)" + if (arranges && d.max != 1) "; drag to order them (1 on top of your graveyard)." else ".",
@@ -379,7 +382,9 @@ fun mergedFaces(state: arcanum.engine.state.GameState?, options: List<ObjectId>)
  * ([FlowQuestions.answerWith]). Putting cards in order is one area; picking taps cards to choose them.
  */
 @Composable
-fun ObjectsSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, decision: Decision.ChooseObjects) {
+fun ObjectsSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, decision: Decision.ChooseObjects, names: Map<String, String>) {
+    // STK-296: a pile of several, all made on one screen
+    flow.engine?.pending?.takeIf { it.decision.id == decision.id }?.separating?.let { return PilesSection(cast, flow, play, decision, it, names) }
     val desktop = desktopLayout()
     val arranges = flow.engine?.arrangesGraveyards == true
     val shape = remember(decision, desktop, arranges) { ObjectsShape.of(decision, desktop, arranges) }

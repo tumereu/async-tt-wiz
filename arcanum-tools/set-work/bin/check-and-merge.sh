@@ -6,13 +6,16 @@
 #                                       (03, 07r) or other work (fixes-1, sweep)
 #   check-and-merge.sh --wait <code>    waits until a job ends and prints every result not printed by it before; at once
 #                                       when there is one, or when no job runs
-#   check-and-merge.sh --status <code>  one line per job; exit 0 when none runs and every chunk is in master, else 1
+#   check-and-merge.sh --status <code>  one line per job, and the changed cards without a reason; exit 0 when none runs,
+#                                       every chunk is in master and no such card is left, else 1
+#   check-and-merge.sh --explain <code> "<reason>" "<card>" ...   why those cards' listed changes are right (model-changes.py)
 # A job: set-tests.sh <code> --diff on that commit, in a worktree of the lane's own (<wt>-check; its builds are kept between
 # jobs), then, if it passed, that commit through the merge gate (scripts/merge-gate.sh). Jobs take turns in the order
 # they were started: one check and one merge at a time in a lane, a check beside the merge of the chunk before it.
 # A chunk whose check fails isn't merged. The chunks after it contain it, so they fail with it until one brings the fix,
 # and that one's merge brings them all. Cards whose models changed (the comparison's supported, cube, no longer read, read
-# differently) don't hold the merge: the result lists them, for the next worker to check.
+# differently) don't hold the merge: the result lists them, for the next worker to check. The supported, cube and no longer
+# read ones stay listed until each has a reason; until then --status and the set's close (merge-to-master.sh) fail.
 # A job is the folder <plan>/checks/<number>-<NN>: commit, pid, step, check.log, merge.log, diff/parser-diff.txt and, at the
 # end, result, whose first line also goes to <plan>/coordinator-log.md. One that was killed (a reboot) has no result and
 # shows as stopped: start it again. To stop one: kill -- -$(cat <its folder>/pid).
@@ -152,7 +155,11 @@ case "${1:-}:$#" in
       state "$d"
       ! runs "$d" && in_master "$d" || open=1
     done
+    python3 -I "$T/model-changes.py" open "$CODE" || open=1
     exit $open ;;
+  --explain:[4-9]|--explain:[1-9][0-9]*)
+    plan_of "$2"; shift 2
+    python3 -I "$T/model-changes.py" explain "$CODE" "$@" ;;
   -*|:*) usage ;;
   *:2) plan_of "$1"; start "$2" ;;
   *) usage ;;

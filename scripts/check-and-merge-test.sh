@@ -14,7 +14,7 @@ git config --global user.name "Chunk Test"
 git config --global user.email chunk-test@example.invalid
 git init -q -b master "$root/repo"; cd "$root/repo" || exit 2
 mkdir -p $bin scripts/lib
-cp "$here/$bin/check-and-merge.sh" $bin/
+cp "$here/$bin/"{check-and-merge.sh,merge-to-master.sh,model-changes.py} $bin/
 # The check: a commit with the file broken fails; $CONTROL/hold-check holds it. It leaves a daemon behind, as Gradle does.
 cat >$bin/set-tests.sh <<'STUB'
 #!/usr/bin/env bash
@@ -101,6 +101,7 @@ cat >$bin/gradle-slot.sh <<'STUB'
 for a in "$@"; do case $a in -PparserOutputs=*) out=${a#*=} ;; esac; done
 if [[ " $* " == *" --args=snapshot "* ]]; then git rev-parse HEAD | tee "$out/parser-models.snapshot" >>"$RUNS"; echo "Parsed 1 cards"; exit 0; fi
 results() { mkdir -p "$1" && echo '<testsuite><testcase classname="x.T" name="t"/></testsuite>' >"$1/$2"; }
+printf '#\nid\tOx\tsupported\tread\t%s\n' "${MODEL:-a}" >"$out/base.current.snapshot"
 results arcanum-parser/build/test-results/jvmTest TEST-x.T.xml
 results arcanum-tools/build/test-results/test TEST-arcanum.tools.InventedNamesTest.xml
 changed=0; [ -z "${FAILS:-}" ] || changed=1
@@ -125,6 +126,14 @@ check "--diff compares with the newest state of master in the commit" '[ "$(set_
 check "the next one has that snapshot from the cache" '[ "$(set_tests)" = 0 ] && [ "$(wc -l <"$RUNS")" = 1 ]'
 check "only the comparison's gate failed: exit 6, the card named" \
     'export FAILS=:arcanum-tools:parserDiff; [ "$(set_tests)" = 6 ] && grep -q "changed outside ABC: 1 Ox" "$root/out"'
+explain() { $bin/check-and-merge.sh --explain abc "$@" >"$root/out" 2>&1; }
+closes() { (cd "$lane" && $bin/merge-to-master.sh abc) >"$root/out" 2>&1; }
+check "the changed card is listed without a reason: --status and the close fail, naming it" \
+    '! tool --status abc && grep -q "Ox (supported" "$root/out" && ! closes && grep -q "Ox (supported" "$root/out" && grep -q "can.t close" "$root/out"'
+check "no reason, or a card that isn't listed: refused" '! explain " " Ox && ! explain why Elk && ! tool --status abc'
+check "with a reason: both pass, also when the same change is found again" \
+    'explain "its text says so" Ox && [ "$(set_tests)" = 6 ] && tool --status abc && closes'
+check "its model changed again: listed again" 'export MODEL=b; [ "$(set_tests)" = 6 ] && ! tool --status abc && explain "the fix" Ox && tool --status abc'
 check "a test failed too: not 6" 'export FAILS=":arcanum-parser:jvmTest :arcanum-tools:parserDiff"; [ "$(set_tests)" = 1 ]'
 
 if [ $failures = 0 ]; then rm -rf "$root"; echo "all passed"; else echo "$failures failed; see $root"; exit 1; fi

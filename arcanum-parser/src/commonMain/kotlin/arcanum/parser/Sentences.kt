@@ -35063,7 +35063,12 @@ internal class Sentences(
             return effect("${v[1]}${v[2]} other ${v[3]} ${v[5]}${v[6]}", context)
         }
         // rvr chunk 05: Revenge: "Double your life total." (the player gains or loses life to reach twice the total, CR 701.10d, 119.5)
-        if (Rvr.DOUBLE_YOUR_LIFE.matches(sentence)) return listOf(Step.Do(Effect.SetLife(Players.You, Value.Times(Value.LifeOf(Players.You), 2))))
+        // zen chunk 03: Celestial Mantle: "double its controller's life total": the controller of the enchanted creature that dealt the damage
+        Rvr.DOUBLE_YOUR_LIFE.matchEntire(sentence)?.let { m ->
+            val player = if (m.groupValues[1] == "your") Players.You else Players.ControllerOf(context.targets.lastOrNull { it.what !is TargetKind.Players }
+                ?.let { Objects.Target(it.name) } ?: context.eachObject ?: context.that?.takeIf { context.event != null } ?: return@let)
+            return listOf(Step.Do(Effect.SetLife(player, Value.Times(Value.LifeOf(player), 2))))
+        }
         // rvr chunk 05: Revenge: "Target opponent loses half their life, rounded up." (CR 107.1a)
         Rvr.TARGET_LOSES_HALF.matchEntire(sentence)?.let { m ->
             val player = if (m.groupValues[1] == "opponent") context.targetOpponent() else context.targetPlayer()
@@ -36873,7 +36878,8 @@ internal class Sentences(
                 duration = arcanum.api.Duration.EndOfTurn)))
         }
         // inr chunk 01: "That creature deals damage equal to its power to him." (the earlier creature target; "him" is this planeswalker)
-        Inr.THAT_CREATURE_DEALS_POWER_TO_SELF.matchEntire(sentence)?.let {
+        // zen chunk 03: Predatory Urge: "… to this creature."
+        Inr.THAT_CREATURE_DEALS_POWER_TO_SELF.matchEntire(sentence)?.takeIf { it.groupValues[1] != "this creature" || isSelf("this creature") }?.let {
             val creature = context.targets.lastOrNull { it.what is TargetKind.Objects }?.let { Objects.Target(it.name) } ?: return null
             return listOf(Step.Do(Effect.DealDamage(arcanum.api.Recipients(objects = Objects.Self),
                 Value.Of(arcanum.api.NumericProperty.Power, creature, arcanum.api.Combine.Single), creature)))

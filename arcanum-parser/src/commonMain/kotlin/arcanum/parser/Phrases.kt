@@ -1244,8 +1244,9 @@ internal object Events {
             return EventPattern.ZoneChange(subject(m.groupValues[1], self) ?: return null, from = Zone.Battlefield, notTo = Zone.Graveyard)
         }
         // blb chunk 11: "this creature deals damage to an opponent"
+        // zen chunk 03: "a source you control deals damage to an opponent" is SOURCE_DEALS_DAMAGE_TO's, below
         DEALS_DAMAGE_TO_AN_OPPONENT.matchEntire(text)?.let { m ->
-            return EventPattern.Damage(subject(m.groupValues[1], self) ?: return null, arcanum.api.RecipientFilter(players = PlayerFilter.Opponent))
+            return EventPattern.Damage(subject(m.groupValues[1], self) ?: return@let, arcanum.api.RecipientFilter(players = PlayerFilter.Opponent))
         }
         // dsk chunk 12: "this creature becomes the target of a spell or ability an opponent controls"
         BECOMES_TARGET_OF_OPPONENTS.matchEntire(text)?.let { m ->

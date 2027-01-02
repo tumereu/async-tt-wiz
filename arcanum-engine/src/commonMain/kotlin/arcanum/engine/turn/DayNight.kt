@@ -85,14 +85,13 @@ internal object DayNight {
         val day = of(state) == Evaluator.DAY
         // reaudit cr 10, CR 613.7m: transforming together, they get their new timestamps in APNAP order
         arcanum.engine.action.Actions.inTimestampOrder(state, (if (night) having(state, view, Keyword.Daybound).filter { state.obj(it)?.face == 0 } else emptyList()).plus(
-            if (day) having(state, view, Keyword.Nightbound).filter { state.obj(it)?.face == 1 } else emptyList()), act::controllerOf).forEach { id ->
-            // One before it may have made it transform already ("as this creature transforms into …")
-            val o = act.state.obj(id)?.takeIf { it.face == if (night) 0 else 1 } ?: return@forEach
+            if (day) having(state, view, Keyword.Nightbound).filter { state.obj(it)?.face == 1 } else emptyList()), act::controllerOf).filter { id ->
             // cr 54, CR 701.27a, 712.1, 712.7: a modal double-faced permanent too (one that is a copy of a daybound one); never into an instant or sorcery (701.27e)
-            if (!doubleFaced(o)) return@forEach
-            if (view[id]?.has { it == arcanum.api.Mechanic.CantTransform } == true) return@forEach // CR 701.27, 101.2
+            state.obj(id)?.let(::doubleFaced) == true && view[id]?.has { it == arcanum.api.Mechanic.CantTransform } != true // CR 701.27, 101.2
+        }.let { ids ->
             // mid chunk 02: "As this permanent transforms into [face], …" happens as day or night transforms it too (CR 701.27i, 702.145c, f)
-            arcanum.engine.resolution.Effects.turnOver(act, id)
+            // cr 66: all of them at once (CR 603.10)
+            if (ids.isNotEmpty()) arcanum.engine.resolution.Effects.turnOver(act, ids)
         }
     }
 

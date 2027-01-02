@@ -17,6 +17,10 @@ class SncChunk04AllianceConniveCrewTest {
     private val enchanted: Objects = Objects.AttachedTo(Objects.Self)
     private val exiledWith = Objects.Remembered("exiled")
     private fun remember(bound: String = "exiled"): Step = doing(Effect.Remember("exiled", Objects.Bound(bound)))
+    // CR 701.50e, 603.12: the reflexive ability triggers only if it connived
+    private val connivesThisWay: Step = Step.Do(Effect.Action(arcanum.api.KeywordAction.Connive(Objects.Self, arcanum.api.Value.Fixed(1)), bind = "done this way"))
+    private fun ifConnived(then: Step): Step = ifThen(Condition.NonEmpty("done this way"), then)
+
     private fun becomesArtifactCreature(objects: Objects): Step = untilEndOfTurn(objects, Mechanic.SetTypes(add = listOf(CardType.Artifact, CardType.Creature)))
 
     // CR 207.2c, 509.1b (can't block this turn), 508.1d (a requirement to attack), 603.4; the requirement lasts through the declare
@@ -131,7 +135,7 @@ class SncChunk04AllianceConniveCrewTest {
     ) parsesTo abilities(
         Keyword.Flash,
         Keyword.Lifelink,
-        triggered(entersSelf, connive(), reflexive(move(target("spell"), Zone.Hand), targets = listOf(slot("spell", spellFilter, min = 0)))),
+        triggered(entersSelf, connivesThisWay, ifConnived(reflexive(move(target("spell"), Zone.Hand), targets = listOf(slot("spell", spellFilter, min = 0))))),
     )
 
     // CR 701.50a, 603.12
@@ -143,8 +147,8 @@ class SncChunk04AllianceConniveCrewTest {
         pt = "3/2",
         text = "When this creature enters, it connives. When it connives this way, return up to one target nonland permanent to its owner's hand. (To have a creature connive, draw a card, then discard a card. If you discarded a nonland card, put a +1/+1 counter on that creature.)",
     ) parsesTo abilities(
-        triggered(entersSelf, connive(),
-            reflexive(move(target("permanent"), Zone.Hand), targets = listOf(slot("permanent", and(nonland, permanentFilter), min = 0)))),
+        triggered(entersSelf, connivesThisWay,
+            ifConnived(reflexive(move(target("permanent"), Zone.Hand), targets = listOf(slot("permanent", and(nonland, permanentFilter), min = 0))))),
     )
 
     // CR 506.5 (attacking alone), 509.1b (can't be blocked), 303.4; the granted trigger connives the creature it's on (CR 701.50a)

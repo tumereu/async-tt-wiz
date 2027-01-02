@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
 # Brings master into set/<code> before a chunk, so general fixes other sets merged reach this set at once: merges master
-# if it moved since the branch last took it, then retakes the base snapshot from master (base-snapshot.sh --from master)
-# unless the current one is already of that commit, so set-tests.sh --diff shows only this branch's changes.
+# if it moved since the branch last took it.
 # Run from the set's worktree root. Exit 0 done or nothing to do; 2 not in the set's worktree or uncommitted changes;
 # 4 conflict with master (merge aborted: `git merge master`, resolve it, a parser VERSION conflict taking the higher
-# number plus one, commit, then run this again); 1 the snapshot or the chunk check failed. A conflict only on the parser's VERSION line
+# number plus one, commit, then run this again); 1 the chunk check failed. A conflict only on the parser's VERSION line
 # (OracleParser.kt, that line its only conflict) is resolved so, without stopping (scripts/lib/version-merge.py), and one
 # only in the parser's rule lists (Sentences.kt, Phrases.kt) where both sides only added lines by keeping both additions
 # (scripts/lib/additions-merge.py), as the merge gate resolves them; also when one merge has both.
@@ -83,10 +82,3 @@ else
 fi
 # After the merge, which brings the newest supported-cards.txt.
 if [ -n "$chunk" ]; then python3 -I "$T/chunk-recheck.py" "$CODE" "$chunk" || exit 1; fi
-# base-snapshot.sh records which commit a --from snapshot is of; retake it only when master differs from that.
-ref=$HOME/projects/atw-cache/set-plans/$CODE/parser-base.ref
-if [ "$(cat "$ref" 2>/dev/null)" = "$(git rev-parse master)" ]; then
-  echo "The base snapshot is already master's"
-  exit 0
-fi
-"$T/base-snapshot.sh" "$CODE" --from master || exit 1

@@ -50,7 +50,7 @@ Your chunk file shows each card's verdict from `plan.tsv`.
   chunk creates `<Code>Cards.kt` in its package with the generic helpers it needs copied from the most recently worked
   set's helper file (named in `helpers.md`), not that set's set-specific ones.
 - Each test card has an invented name, never a real card's and never one another test defines differently (engine test
-  names are global); `InventedNamesTest` (in `--diff`) checks both, and `grep -x -F "<name>" ~/projects/atw-cache/all-card-names.txt`
+  names are global); `InventedNamesTest` (in your chunk's check) checks both, and `grep -x -F "<name>" ~/projects/atw-cache/all-card-names.txt`
   checks one name at once. Use the exact oracle text with the name replaced; change cost and subtypes only where it doesn't
   affect play.
 - Expected values come from the oracle text and the CR, never copied from parser output. Cite CR numbers in the test name or
@@ -66,13 +66,12 @@ alarm gets a test showing the model right. Name each one and which it was in you
   engine tests and the test classes the branch's commits changed, printing counts and failures only.
   Before your set's parser test folder exists it runs the whole parser suite (about a minute).
   Extra patterns apply to the engine only once your set's engine test folder exists.
-- Last, after committing: `bin/set-tests.sh <code> --diff`: the same tests, the automatum compile, `InventedNamesTest`, and a
-  comparison of every card's model with the set's starting point. The whole suites run on master after the merge: don't run
-  them. Supported cards changed outside your set, cube changes and cards no longer
-  read must all be 0, or named in your reply with the reason. Check each held-out card it lists as read differently and fix
-  any now wrong; `cards of other running sets read differently` are cards another set is working on that no test guards
-  yet: check each against its text (`bin/set-cards.py <THEIR CODE> <name>`) and fix your rule if it now reads one wrongly.
-  If you change anything after this run, run it again.
+- Done is: everything committed and `bin/set-tests.sh <code>` green on that commit. Then end. Don't run `--diff` or whole
+  suites: the chunk's check (the same tests, the automatum compile, `InventedNamesTest` and a comparison of every card's model
+  with master's) and its merge run in the background after you, and what they find goes to a later worker.
+- Your prompt's "First:" is such a find from an earlier chunk. A card listed as read differently is checked against its text
+  (`bin/set-cards.py <CODE, or the other set's> <name>`): a rule that now reads it wrongly is fixed, a right change is named in
+  your reply with the reason.
 - Every Gradle task goes through `bin/gradle-slot.sh <tasks>` (or the scripts above), one at a time; never `./gradlew` or
   `./scripts/gradle.sh` directly.
 - A card's oracle text: `bin/set-cards.py <CODE> [card name ...]`. Never load `AllPrintings.json.gz` in a script of your
@@ -82,5 +81,5 @@ alarm gets a test showing the model right. Name each one and which it was in you
 - Stop every background command or monitor you started before your final reply.
 
 Final reply, at most 12 lines: cards done, cards left and why, engine or parser bugs found (fixed or not), misreads, API
-changes, changed test expectations (which and why), supported cards whose model changed (which and why), rulings-register
-lines added and conflicts found, choices made.
+changes, changed test expectations (which and why), supported cards whose model you expect to change (which and why), what
+you found on each "First:" item, rulings-register lines added and conflicts found, choices made.

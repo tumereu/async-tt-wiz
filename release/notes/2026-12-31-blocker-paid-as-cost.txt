@@ -1,0 +1,1 @@
+3: An attacker is no longer blocked by a creature that was sacrificed or returned to hand to pay for that block.

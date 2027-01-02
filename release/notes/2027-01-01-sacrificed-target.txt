@@ -1,0 +1,1 @@
+3: Abilities that trigger when a creature becomes a target now also trigger when that creature is sacrificed to pay for the same spell or ability.

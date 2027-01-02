@@ -70,8 +70,9 @@ alarm gets a test showing the model right. Name each one and which it was in you
   suites: the chunk's check (the same tests, the automatum compile, `InventedNamesTest` and a comparison of every card's model
   with master's) and its merge run in the background after you, and what they find goes to a later worker.
 - Your prompt's "First:" is such a find from an earlier chunk. A card listed as read differently is checked against its text
-  (`bin/set-cards.py <CODE, or the other set's> <name>`): a rule that now reads it wrongly is fixed, a right change is named in
-  your reply with the reason.
+  (`bin/set-cards.py <CODE, or the other set's> <name>`): a rule that now reads it wrongly is fixed, a right change gets its reason
+  (`bin/check-and-merge.sh --explain <code> "<why it's right>" "<card>" ...`; supported and cube cards and cards no longer
+  read need one, a fixed one too: the set can't close without).
 - Every Gradle task goes through `bin/gradle-slot.sh <tasks>` (or the scripts above), one at a time; never `./gradlew` or
   `./scripts/gradle.sh` directly.
 - A card's oracle text: `bin/set-cards.py <CODE> [card name ...]`. Never load `AllPrintings.json.gz` in a script of your

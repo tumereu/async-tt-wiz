@@ -14693,6 +14693,8 @@ internal class Sentences(
             // 615.1a); xln chunk 04: Huatli, "Creatures dealt damage this way can't block this turn." after divided damage (each one dealt some)
             val dealtMechanic = when (sentence) {
                 "A creature dealt damage this way can't block this turn.", "Creatures dealt damage this way can't block this turn." -> Mechanic.CantBlock(ObjectFilter.Any)
+                // avr chunk 04a: Aggravate (in each combat of the turn, CR 508.1d)
+                "Each creature dealt damage this way attacks this turn if able." -> Mechanic.MustAttack()
                 "A creature dealt damage this way can't be regenerated this turn." -> Mechanic.CantBeRegenerated
                 else -> null
             }
@@ -19160,9 +19162,15 @@ internal class Sentences(
             // bfz chunk 03: Encircling Fissure: "… by creatures target opponent controls." (whatever that player controls as the damage would be dealt)
             // m15 chunk 04: Hunter's Ambush: "... that would be dealt by nongreen creatures this turn."
             val by = m.groupValues[2].ifEmpty { m.groupValues[3] }
-            val sources = Filters.noun(by.removeSuffix(" sources")) ?: houTargetPlayerControls(by, context) ?: return@let
+            val sources = Filters.noun(by.removeSuffix(" sources")) ?: houTargetPlayerControls(by, context) ?: avrOtherThanTarget(by, context) ?: return@let
             val combat = if (m.groupValues[1].isEmpty()) null else true
             return listOf(apply(listOf(Mechanic.Prevention(EventPattern.Damage(sources, arcanum.api.RecipientFilter(), combat = combat))), null))
+        }
+        // avr chunk 04a: "deals damage equal to the number of cards in target player's hand to that player." (counted as it resolves, CR 608.2h)
+        Avr.DEALS_DAMAGE_EQUAL_HAND_TO_THAT_PLAYER.matchEntire(sentence)?.let { m ->
+            val source = gtcSource(m.groupValues[1], context) ?: return@let
+            val player = if (m.groupValues[2] == "opponent") context.targetOpponent() else context.targetPlayer()
+            return listOf(Step.Do(Effect.DealDamage(Recipients(players = player), Value.HandSize(player), source = source)))
         }
         // gtc chunk 07: "Return all attacking creatures to their owner's hand."
         Gtc.RETURN_ALL_TO_HAND.matchEntire(sentence)?.let { m ->
@@ -19423,7 +19431,8 @@ internal class Sentences(
             val source = gtcSource(m.groupValues[1], context) ?: return@let
             // ths chunk 05: "to each opponent equal to the number of cards in that player's hand": each one's own; "target player ... that player's hand" is read below
             val amount = if (m.groupValues[2].startsWith("each ") && m.groupValues[3] == "the number of cards in that player's hand") Value.HandSize(Players.EventPlayer)
-                else gtcValue(m.groupValues[3], context) ?: return@let
+                // avr chunk 04a: "the number of +1/+1 counters on this creature" of the source itself ("it" may be another object)
+                else gtcValue(m.groupValues[3], context) ?: avrCountersOnSource(m.groupValues[3], source) ?: return@let
             val targets = context.targets.size
             val to = gtcRecipients(m.groupValues[2], context) ?: run { while (context.targets.size > targets) context.targets.removeAt(context.targets.lastIndex); return@let }
             otherThanTheSource(context, targets, source)
@@ -20419,6 +20428,18 @@ internal class Sentences(
     private fun gtcSelfValue(text: String): Value? = Gtc.COUNTERS_ON_SELF.matchEntire(text)?.let { m ->
         Value.Of(arcanum.api.NumericProperty.Counters(Counters.kind(m.groupValues[1]) ?: return null), Objects.Self, arcanum.api.Combine.Single)
     } ?: Values.value(text)
+
+    /** avr chunk 04a: "the number of +1/+1 counters on this creature" where the ability's own object is the [source] of the damage; gone, its
+     * last known information counts (CR 608.2h). */
+    private fun avrCountersOnSource(text: String, source: Objects): Value? =
+        if (source == Objects.Self && !text.endsWith(" on it")) Gtc.COUNTERS_ON_SELF.matchEntire(text)?.let { gtcSelfValue(text) } else null
+
+    /** avr chunk 04a: "creatures other than target creature": everything the noun names but that target. */
+    private fun avrOtherThanTarget(text: String, context: Context): ObjectFilter? = Avr.OTHER_THAN_TARGET.matchEntire(text)?.let { m ->
+        val all = Filters.noun(m.groupValues[1]) ?: return null
+        val target = context.target(Filters.slotName(m.groupValues[2]), Filters.noun(m.groupValues[2]) ?: return null)
+        Filters.all(all, ObjectFilter.Not(ObjectFilter.Is(target)))
+    }
 
     /** "For each opponent" / "For each other player": the players [Gtc.FOR_EACH_OPPONENT] gives a target each (CR 102.2, 102.3: other
      * players include teammates, who aren't opponents). */
@@ -44232,9 +44253,16 @@ internal class Sentences(
         // eoe chunk 11: "Combat damage can't be prevented." (CR 615.12)
         // eld chunk 05a: Questing Beast: "Combat damage that would be dealt by creatures you control can't be prevented." (only those sources')
         Eoe.COMBAT_DAMAGE_CANT_BE_PREVENTED.matchEntire(line)?.let { m ->
-            val sources = m.groupValues[1].takeIf { it.isNotEmpty() }?.let { fraPlural(it) ?: return null } ?: ObjectFilter.Any
+            // avr chunk 04a: Malignus: "Damage that would be dealt by this creature can't be prevented." (all of its damage, not only combat damage)
+            val by = m.groupValues[1].ifEmpty { m.groupValues[2] }
+            val sources = when {
+                by.isEmpty() -> ObjectFilter.Any
+                isSelf(by) -> ObjectFilter.Is(Objects.Self)
+                else -> fraPlural(by) ?: return null
+            }
+            val combat = true.takeIf { m.groupValues[2].isEmpty() }
             return Ability.Static(listOf(Mechanic.DamageCantBePrevented(
-                EventPattern.Damage(sources, arcanum.api.RecipientFilter(objects = ObjectFilter.Any, players = PlayerFilter.Any), combat = true))),
+                EventPattern.Damage(sources, arcanum.api.RecipientFilter(objects = ObjectFilter.Any, players = PlayerFilter.Any), combat = combat))),
                 affects = Affected.Objects(Objects.Self))
         }
         // fdn chunk 07: "If an effect would put one or more counters on a permanent you control, it puts twice that many of those counters on that

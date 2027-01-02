@@ -23,6 +23,10 @@ internal object Avr {
     val PAY_MANA_FOR_EACH = Regex("""Pay ((?:\{[^}]+\})+) for each (.+)""")
     // chunk 03b: Burn at the Stake
     val TAP_ANY_NUMBER_COST = Regex("""tap any number of untapped (.+?) you control""")
+    // chunk 04a: Tibalt, the Fiend-Blooded
+    val DEALS_DAMAGE_EQUAL_HAND_TO_THAT_PLAYER = Regex("""(.+?) deals damage equal to the number of cards in target (player|opponent)'s hand to that player\.""")
+    // chunk 04a: Terrifying Presence
+    val OTHER_THAN_TARGET = Regex("""(.+) other than target (.+)""")
     // chunk 03b: Bruna, Light of Alabaster
     val MAY_ATTACH_TO_IT_AND_MAY_PUT_ATTACHED = Regex("""You may attach to it any number of (.+?) on the battlefield and """ +
         """you may put onto the battlefield attached to it any number of (.+?) that could enchant it from your (graveyard and/or hand|hand and/or graveyard|graveyard|hand)\.""")

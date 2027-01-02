@@ -42,6 +42,9 @@ internal object Ori {
         """[Ee]ach (other )?(.+?) is a creature in addition to its other types and has base power and base toughness each equal to its mana value\.""")
     // Gideon, Battle-Forged: "Up to one target creature an opponent controls attacks Gideon during its controller's next turn if able."
     val ATTACKS_SELF_DURING_NEXT_TURN = Regex("""(.+?) attacks (.+?) during its controller's next turn if able\.""")
+    // m12 chunk 03a: Gideon Jura: "During target opponent's next turn, creatures that player controls attack Gideon Jura if able."
+    val DURING_TARGETS_NEXT_TURN_CREATURES_ATTACK_SELF =
+        Regex("""During target (opponent|player)'s next turn, (.+?) that player controls attack (.+?) if able\.""")
     // Liliana, Heretical Healer: "exile Liliana, Heretical Healer, then return her to the battlefield transformed …. If you do, create a 2/2 …."
     val EXILE_THEN_RETURN_IF_YOU_DO = Regex("""([Ee]xile .+?, then return (?:it|him|her) to the battlefield[^.]*)\. If you do, (.+)""")
     // Chandra, Roaring Flame: 'Each player dealt damage this way gets an emblem with "…"'

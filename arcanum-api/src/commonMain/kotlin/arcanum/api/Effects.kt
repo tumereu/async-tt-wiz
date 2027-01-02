@@ -58,6 +58,10 @@ sealed interface Effect {
 
     @Serializable @SerialName("destroy") data class Destroy(
         val objects: Objects, val noRegeneration: Boolean = false, val preBind: String? = null, val postBind: String? = null,
+        // dka
+        /** [preBind] and [postBind] name only what was put into a graveyard, tokens too (CR 111.7): "if that artifact is put into a graveyard this way"
+         * isn't about one that a replacement effect sent elsewhere (CR 608.2c, 614.6). False: every permanent destroyed, wherever it went. */
+        val arrivedOnly: Boolean = false,
     ) : Effect
     /** [by] sacrifices [objects]: only those [by] controls (CR 701.21a: a player can't sacrifice a permanent they don't
      * control), as for "Sacrifice it" (`by = You`) of an object that may have changed controllers since. Null: each

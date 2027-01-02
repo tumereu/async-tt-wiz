@@ -503,7 +503,9 @@ sealed interface Mechanic {
         // hou chunk 06
         /** With [onlyKeywords]: the keyword abilities [objects] have as the effect is created, each instance as it is, kept for the effect's
          * duration ("this creature gains flying until end of turn if you control a creature with flying. The same is true for …": determined
-         * as the ability resolves, a "hexproof from" variant included, CR 608.2h, 611.2c, 702.11d). */
+         * as the ability resolves, a "hexproof from" variant included, CR 608.2h, 611.2c, 702.11d). dka: without [onlyKeywords], likewise the activated
+         * abilities they have then, or had as they last existed ("this creature gains all activated abilities of that card until end of turn", that card
+         * being a spell). */
         val asResolved: Boolean = false,
     ) : Mechanic {
         override val layer: Layer get() = Layer.Ability

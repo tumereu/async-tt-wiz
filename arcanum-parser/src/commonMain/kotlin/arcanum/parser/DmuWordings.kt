@@ -21,7 +21,8 @@ internal object Dmu {
     // dmu chunk 01: Balduvian Atrocity: "It gains haste." with no duration (until it leaves, CR 611.2a)
     val IT_GAINS = Regex("""It gains ([a-z ,]+)\.""")
     // dmu chunk 01: Heroic Charge
-    val THOSE_CREATURES_ALSO_GAIN = Regex("""If (.+?), those creatures also gain (.+) until end of turn\.""")
+    // dka chunk 05b: also without "also"
+    val THOSE_CREATURES_ALSO_GAIN = Regex("""If (.+?), those creatures (?:also )?gain (.+) until end of turn\.""")
     // dmu chunk 01: Temporal Firestorm
     val CHOOSE_UP_TO_X = Regex("""Choose up to X (.+)\.""")
     val THOSE_PHASE_OUT = Regex("""Those (?:permanents|creatures) phase out\.""")
@@ -44,7 +45,7 @@ internal object Dmu {
     val MAY_CAST_AS_FLASH_IF = Regex("""You may cast this spell as though it had flash if (.+)\.""")
     // afr chunk 08: also "cast an instant or sorcery spell or to gain a Class level"
     val SPEND_ONLY_OR_KICKED = Regex("""cast (?:an? )?(.+?) spell or (a kicked spell|to gain a Class level)""")
-    val PUT_IT_ON_BOTTOM = Regex("""(You may p|P)ut (?:it|that card) on the bottom of your library\.""")
+    val PUT_IT_ON_BOTTOM = Regex("""(You may p|P)ut (?:it|that card|the revealed card) on the bottom of your library\.""") // dka chunk 06: the revealed card
     val DIDNT_PUT_ONTO_BATTLEFIELD = Regex("""If you didn't put a card onto the battlefield this way, (.+)\.""")
     // trk chunk 11: also "onto the battlefield tapped and the rest into your graveyard"
     val PUT_A_CARD_FROM_AMONG_REST = Regex("""Put (an?|any number of|up to \w+) (.+?) from among them (into your hand|onto the battlefield( tapped)?) and the rest (?:of the revealed cards )?(on the bottom of your library in a random order|into your graveyard)\.""") // vcube chunk 05: any number of; soi chunk 07: up to two; jou chunk 05: the rest of the revealed cards

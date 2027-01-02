@@ -17456,9 +17456,10 @@ internal class Sentences(
             return listOf(Step.Do(Effect.CreateToken(token, count = Value.Of(arcanum.api.NumericProperty.Counters(kind), Objects.Self, arcanum.api.Combine.Single), controller = Players.You)))
         }
         // chunk 35: "Draw a card for each +1/+1 counter on it." in an ability of this object
-        DRAW_FOR_EACH_COUNTER_ON.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[2]) || it.groupValues[2] == "it" && context.selfDied() }?.let { m ->
-            val kind = Counters.kind(m.groupValues[1]) ?: return null
-            return listOf(Step.Do(Effect.Draw(Players.You, Value.Of(arcanum.api.NumericProperty.Counters(kind), Objects.Self, arcanum.api.Combine.Single))))
+        DRAW_FOR_EACH_COUNTER_ON.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[3]) || it.groupValues[3] == "it" && context.selfDied() }?.let { m ->
+            val kind = Counters.kind(m.groupValues[2]) ?: return null
+            val players = if (m.groupValues[1].isEmpty()) Players.You else playersIn(m.groupValues[1], context) ?: return null
+            return listOf(Step.Do(Effect.Draw(players, Value.Of(arcanum.api.NumericProperty.Counters(kind), Objects.Self, arcanum.api.Combine.Single))))
         }
         // chunk 35: "Create X tapped 1/1 green Squirrel creature tokens, where X is this creature's power."
         CREATE_X_WHERE_SELF_POWER.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[3]) }?.let { m ->
@@ -19824,7 +19825,8 @@ internal class Sentences(
             val named = War.WITH_THE_CHOSEN_NAME.matchEntire(m.groupValues[1])?.let { n ->
                 Filters.all(Filters.noun(n.groupValues[1]) ?: return null, ObjectFilter.ChosenName(context.cardName ?: return null))
             }
-            val kept = Objects.Where(seen, named ?: Filters.noun(m.groupValues[1]) ?: return null)
+            // avr chunk 04c: Lair Delve: "all creature and land cards": every card that is either
+            val kept = Objects.Where(seen, named ?: Filters.noun(m.groupValues[1]) ?: Filters.noun(Neo.TYPE_AND_TYPE_CARDS.replace(m.groupValues[1], "$1 or $2 cards")) ?: return null)
             // khm chunk 07: the rest on the bottom in an order their owner chooses (CR 401.4)
             val rest = if (m.groupValues[2] == "into your graveyard") Destination(Zone.Graveyard) else Destination(Zone.Library, libraryPosition = -1)
             return listOf(
@@ -19957,6 +19959,13 @@ internal class Sentences(
             val target = context.target(Filters.slotName(m.groupValues[2]), Filters.noun(m.groupValues[1] + m.groupValues[2]) ?: return null)
             val auras = Objects.AttachmentsOf(target, Filters.noun(m.groupValues[3]) ?: return null)
             return listOf(Step.Do(Effect.Move(Objects.Union(listOf(target, auras)), Destination(Zone.Hand))))
+        }
+        // avr chunk 04c: Eaten by Spiders: "Destroy target creature with flying and all Equipment attached to that creature." (one destruction; only the
+        // creature is a target, CR 115.1, 701.8a)
+        Avr.DESTROY_TARGET_AND_ATTACHED.matchEntire(sentence)?.let { m ->
+            val attached = Filters.noun(m.groupValues[2]) ?: return null
+            val target = context.target(Filters.slotName(m.groupValues[1]), Filters.noun(m.groupValues[1]) ?: return null)
+            return listOf(Step.Do(Effect.Destroy(Objects.Union(listOf(target, Objects.AttachmentsOf(target, attached))))))
         }
         // jou chunk 01: "Exile any number of target creatures and all Auras attached to them." (whoever controls the Auras; one move, so none is put
         // into a graveyard first, CR 608.2f, 704.5m)
@@ -26955,7 +26964,7 @@ internal class Sentences(
         val DEVOTION_TO = Regex("""your devotion to (\w+(?: and \w+)?)""")
         val CANT_BLOCK = Regex("""(.+) can't block\.""")
         val CREATE_FOR_EACH_COUNTER_ON_SELF = Regex("""Create (an? .+ token(?: with .+?)?) for each (?:(\S+) )?counter on (.+)\.""")
-        val DRAW_FOR_EACH_COUNTER_ON = Regex("""Draw a card for each (\S+) counter on (.+)\.""")
+        val DRAW_FOR_EACH_COUNTER_ON = Regex("""(?:Draw|(Each player|Each opponent) draws) a card for each (\S+) counter on (.+)\.""") // avr chunk 04c: each player
         val CREATE_X_WHERE_SELF_POWER = Regex("""Create X (tapped )?(.+ tokens), where X is (.+)'s power\.""")
         // otj chunk 05: also "that creature's power" (the trigger event's object)
         // m21 chunk 03a: also "target player or planeswalker"

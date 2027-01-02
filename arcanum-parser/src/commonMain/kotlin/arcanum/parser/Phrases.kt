@@ -107,6 +107,13 @@ internal object Filters {
             val objects = m.groupValues[2].takeIf { it.isNotEmpty() }?.let { arcanum.api.Objects.Each(noun(it) ?: return null) }
             return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.Targets(objects = objects, players = arcanum.api.Players.You))
         }
+        // avr chunk 04c: Second Guess: "spell that's the second spell cast this turn": all players' spells counted together, in the order they were cast
+        // (CR 601.2i); a copy isn't cast (CR 707.10)
+        Avr.NTH_SPELL_CAST_THIS_TURN.matchEntire(phrase)?.let { m ->
+            val earlier = (Numbers.ordinal(m.groupValues[2]) ?: return null) - 1
+            return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.WasCast(),
+                ObjectFilter.Where(Condition.Compare(Value.SpellsCastBefore(Objects.Tested), Comparison.Equal, Value.Fixed(earlier))))
+        }
         // m19 chunk 02: Druid of Horns: "Aura spell that targets this creature" (an Aura spell targets what it will enchant, CR 303.4a, 115.1)
         SPELL_THAT_TARGETS_THIS.matchEntire(phrase)?.let { m ->
             return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.Targets(objects = arcanum.api.Objects.Self))
@@ -746,6 +753,7 @@ internal object Filters {
         // blb chunk 06: "… that was dealt damage this turn" is not part of the name; blb chunk 10: nor statuses as alternatives
         // mom chunk 05: "planeswalker that was activated this turn or tapped creature" names both kinds ("permanent")
         val core = (STATUS_ALTERNATIVES.matchEntire(phrase)?.groupValues?.get(2) ?: phrase).replace(" that was activated this turn", "").substringBefore(" that was ").substringBefore(" that targets ").substringBefore(" whose power and toughness ").substringBefore(" that crewed ").substringBefore(" that saddled ") /* tmt chunks 09, 14 */.substringBefore(" that dealt ").substringBefore(" that attacked ").replace(" that blocked this turn", "") /* znr chunk 06 */.substringBefore(" that isn't exactly ").substringBefore(" that's exactly ") /* mom chunk 01 */.substringBefore(" that entered ").substringBefore(" that has ") /* rvr chunk 05 */.replace(WITHOUT_A_COUNTER_SUFFIX, "") /* neo chunk 03 */.substringBefore(" without ").substringBefore(" with ").substringBefore(" other than ") /* lci chunk 04 */.substringBefore(" not named ") /* afr chunk 10 */
+            .let { Avr.NTH_SPELL_CAST_THIS_TURN.matchEntire(it)?.groupValues?.get(1) ?: it } // avr chunk 04c
             .let { Mkm.OWNED_NOT_CONTROLLED.matchEntire(it)?.groupValues?.get(1) ?: it } // mkm chunk 01
             .let { CONTROLLED.matchEntire(it)?.groupValues?.get(1) ?: it }
             .substringBefore(" in your graveyard").substringBefore(" from a graveyard").substringBefore(" from your graveyard").substringBefore(" in a graveyard") // chunk 31, otj chunk 04, mkm chunk 09

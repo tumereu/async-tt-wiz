@@ -2,7 +2,7 @@
 # Tests set work's build slots (arcanum-tools/set-work/bin/gradle-slot.sh) on a throwaway checkout whose Gradle is a stub,
 # with locks, a queue and a memory reading of the test's own: no real build, slot or daemon is touched. The cases run side
 # by side, about 20 seconds in all. A failed run keeps its folder (named at the end) for a look.
-#   scripts/gradle-slot-test.sh [case...]    cases: room order gate suite real lost lost_twice stale hung silent_test
+#   scripts/gradle-slot-test.sh [case...]    cases: room default order gate suite real lost lost_twice stale hung silent_test
 #                                            stopped old (default: all)
 set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -15,6 +15,7 @@ setup() { # setup <case>: its checkout (the stub notes each run's name, sleeps $
     mkdir -p "$c/repo/scripts" "$c/locks" "$c/cgroup"
     export ATW_LOCKS=$c/locks ATW_SLOT_POLL=0.2 ATW_BUILD_CGROUP=$c/cgroup
     echo "anon 0" >"$c/cgroup/memory.stat"
+    echo 24 >"$c/locks/build-memory-gb"
     : >"$c/repo/settings.gradle.kts"
     echo "org.gradle.jvmargs=-Xmx3g" >"$c/repo/gradle.properties"
     cat >"$c/repo/scripts/gradle.sh" <<'EOF'
@@ -53,6 +54,13 @@ case_room() { # builds start while their memory fits, whatever slots the caller 
     check "then it runs too" '[ "$(grep -c end "$c/events")" = 4 ]'
     check "each slot has its own daemons' folder" '[ "$(grep -o "kotlin-[0-9]" "$c/args" | sort -u | wc -l)" = 3 ]'
     check "nothing is left behind" '[ -z "$(ls "$c/locks/queue")$(ls "$c/locks" | grep -e need -e gradle-out)" ]'
+}
+case_default() { # with no setting: a small one fits beside two large ones, a third large one doesn't
+    rm "$c/locks/build-memory-gb"; export SLEEP=2
+    build a $large; build b $large; build small $small; until_true 'started a && started b && started small'
+    build big $large; sleep 0.8
+    check "the small one runs, the third large one waits" 'started small && ! started big'
+    wait
 }
 case_order() { # a large build that has no room yet isn't passed by later small ones
     export SLEEP=2
@@ -140,7 +148,7 @@ if [ "${1:-}" = --one ]; then # one case, in a process of its own
     "case_$name"
     exit $bad
 fi
-[ $# -gt 0 ] || set -- room order gate suite real lost lost_twice stale hung silent_test stopped old
+[ $# -gt 0 ] || set -- room default order gate suite real lost lost_twice stale hung silent_test stopped old
 root=$(mktemp -d "${TMPDIR:-/tmp}/gradle-slot-test.XXXXXX") || exit 2
 pids=()
 for t in "$@"; do "$0" --one "$root" "$t" & pids+=($!); done

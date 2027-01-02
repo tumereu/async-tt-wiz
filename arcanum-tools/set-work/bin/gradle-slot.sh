@@ -2,9 +2,10 @@
 # Runs ./scripts/gradle.sh "$@" once the machine has room for one more Gradle build, so parallel workers don't run more at
 # once than its memory takes. Shared by every checkout on this machine through $ATW_LOCKS (default
 # ~/projects/atw-cache/locks). Waits up to 3 hours.
-# Room is counted in memory, not in a number of builds: a build asks for $need GB (see below), and starts when what the
-# running ones asked for (or what the build cgroup really uses, if more) plus its own fits $L/build-memory-gb (default 24,
-# the cgroup's cap), in one of 4 slots ($L/heavy-<n>.lock, held while it runs; $L/heavy-<n>.need says what it asked for).
+# Room is counted in memory, not in a number of builds: a build asks for its peak, $need GB (see below), and starts when
+# that plus what the running ones asked for fits $L/build-memory-gb (default 32), and that plus what the build cgroup
+# really uses fits the cgroup's cap ($cap). The first is more than the cap because peaks are short and seldom meet: two
+# large builds used 2-15 GB (2027-01-02). It starts in one of 4 slots ($L/heavy-<n>.lock, held while it runs; $L/heavy-<n>.need says what it asked for).
 # Waiters take turns by their tickets in $L/queue, oldest first; the merge gate (one at a time, under the merge lock) is
 # always first. Every caller gets the same limits: when each brought its own (ARCANUM_GRADLE_SLOTS, now ignored), a
 # waiter that could only try taken slots held up everyone behind it for hours with other slots free (2027-01-01).
@@ -28,7 +29,8 @@ L=${ATW_LOCKS:-$HOME/projects/atw-cache/locks}
 Q=$L/queue
 mkdir -p "$Q"
 slots=4
-total=$(cat "$L/build-memory-gb" 2>/dev/null); [[ $total =~ ^[1-9][0-9]*$ ]] || total=24
+total=$(cat "$L/build-memory-gb" 2>/dev/null); [[ $total =~ ^[1-9][0-9]*$ ]] || total=32
+cap=24
 poll=${ATW_SLOT_POLL:-5} stall=${ATW_BUILD_STALL:-1800}
 begin=$SECONDS; end=$((SECONDS + 10800))
 
@@ -50,6 +52,7 @@ done
 case " $* " in *" help "|*" checkFeatureCatalog ") [[ " $* " == *" :"* ]] || need=3 ;; esac # these compile nothing
 ((filtered)) || case " $* " in *:arcanum-parser:jvmTest*|*:arcanum-engine:jvmTest*) need=12 heap=7g ;; esac
 ((need <= total)) || need=$total
+((need <= cap)) || need=$cap
 
 gradle_daemon() { pgrep -f -- "^[^ ]*/java .*-XX:ErrorFile=$L/kotlin-$1/.*GradleDaemon"; }
 daemons() { gradle_daemon "$1"; kotlin_daemon "$1"; } # daemons <slot>: its Gradle and Kotlin daemons
@@ -113,9 +116,8 @@ admit() {
   for n in "${free[@]:1}"; do stop $(daemons "$n"); done
   if ((running)); then
     real=$(awk '$1 == "anon" {print int($2 / 2^30)}' "${ATW_BUILD_CGROUP:-/sys/fs/cgroup/user.slice/user-$UID.slice/user@$UID.service/atw.slice/atw-build.slice}/memory.stat" 2>/dev/null)
-    ((${real:-0} > used)) && used=$real
     # shellcheck disable=SC2046
-    ((used + need <= total)) || { stop $(daemons "${free[0]}"); return 1; }
+    ((used + need <= total && ${real:-0} + need <= cap)) || { stop $(daemons "${free[0]}"); return 1; }
   fi
   ((suite)) && { flock -n 8 || return 1; }
   exec 9>"$L/heavy-${free[0]}.lock"

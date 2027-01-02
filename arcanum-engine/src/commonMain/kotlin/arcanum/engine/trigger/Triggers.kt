@@ -68,8 +68,8 @@ internal object Triggers {
     }
 
     /** Finds what [change] triggers (CR 603.2) and records it as waiting. [before] is the game just before it, for
-     * look-back events. */
-    fun detect(recorder: Recorder, whole: Change, before: GameState?, viewBefore: View? = null) {
+     * look-back events; [targeting] as for [Recorder.record]. */
+    fun detect(recorder: Recorder, whole: Change, before: GameState?, viewBefore: View? = null, targeting: arcanum.engine.casting.Snapshot? = null) {
         if (whole is Change.TriggersWaiting || whole is Change.DelayedTriggerRemoved || whole is Change.DelayedTriggerAdded) return
         val state = recorder.state
         var now = Engine.view(state)
@@ -107,8 +107,13 @@ internal object Triggers {
                 // cr 06: an object that didn't exist before the event, or an ability the event gave one that was there
                 else -> Seen.After
             }
-            found += check(state, ViewBoard(state, now), now, change, s, sees)
+            found += check(state, ViewBoard(state, now), now, change, s, sees, targets = if (targeting == null) null else false)
         }
+        // bng sweep, CR 601.2c, 602.2b: what triggers on becoming a target triggered as the targets were chosen: also an ability of a permanent
+        // that has been sacrificed since to pay a cost, not one of a permanent that is there only since then
+        if (targeting != null && (change as? Change.StackItemAdded)?.item?.targets?.values?.any { it.isNotEmpty() } == true)
+            sources(targeting.state, targeting.view).filter { s -> (s.ability.trigger as? Trigger.On)?.events.orEmpty().any { it is arcanum.api.EventPattern.BecomesTarget } }
+                .forEach { s -> found += check(targeting.state, ViewBoard(targeting.state, targeting.view), targeting.view, change, s, targets = true) }
         found += discardedFromHand(state, now, change, seen)
         found += leftTheStack(state, now, change, seen)
         found += additional(state, now, change, found, before?.let { b -> ViewBoard(b, beforeView!!.value) })
@@ -427,8 +432,9 @@ internal object Triggers {
         else -> null
     }
 
+    /** What [change] triggers of [s]. [targets]: only for becoming a target (true) or only for anything else (false); null: for all it triggers on. */
     private fun check(
-        state: GameState, board: ViewBoard, now: View, change: Change, s: Source, sees: Seen = Seen.Whole,
+        state: GameState, board: ViewBoard, now: View, change: Change, s: Source, sees: Seen = Seen.Whole, targets: Boolean? = null,
     ): List<WaitingTrigger> {
         // cr 06: with the granter's or the pair's memory its condition reads too ("a spell of the chosen color", CR 607.2d, 607.5)
         val names = grantedNames(board.state, s.id, s.origin)
@@ -442,7 +448,9 @@ internal object Triggers {
             is Seen.Before -> Sight(e, if (sees.after) Evaluator(nowBoard, e.ctx) else null)
             Seen.After -> Sight(null, e)
         }
-        val instances = instancesOf(e, board.state, worksFrom(now, s), seen, door = (s.origin.root as? AbilityOrigin.Printed)?.face, sight = sight)
+        val trigger = worksFrom(now, s).let { t ->
+            if (targets == null || t !is Trigger.On) t else t.copy(events = t.events.filter { (it is arcanum.api.EventPattern.BecomesTarget) == targets }) }
+        val instances = instancesOf(e, board.state, trigger, seen, door = (s.origin.root as? AbilityOrigin.Printed)?.face, sight = sight)
         if (instances.isEmpty()) return emptyList()
         val sourceSeen = if (lookBack) snapshot(board, s.id) else null
         return instances.filter { instance ->

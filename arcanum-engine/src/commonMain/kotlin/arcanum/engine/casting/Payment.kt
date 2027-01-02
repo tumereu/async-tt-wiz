@@ -1069,7 +1069,7 @@ internal object Payment {
         // CR 702.47a: the spliced cards are revealed (and stay so until the spell leaves the Stack, CR 701.20a: [REVEALED_FOR_COST])
         if (plan.spliced.isNotEmpty()) recorder.record(Change.Happened(GameEvent.Revealed(plan.player, plan.spliced.map { it.card })))
         // CR 601.2i: the spell becomes cast
-        recorder.record(Change.StackItemAdded(item, null, listOf(Meaning.Cast)))
+        recorder.record(Change.StackItemAdded(item, null, listOf(Meaning.Cast)), targeting = plan.snap)
         NextSpells.useUp(recorder, id)
         arcanum.engine.prepare.Prepare.onCast(recorder, id) // fra: CR 723.3c
         // CR 700.14: each player's own mana counts for them, an assisting player's too
@@ -1232,7 +1232,7 @@ internal object Payment {
             manaSourcesThen = spent.filter { it.source != null }.map { it.sourceThen }, manaSourceColors = CastFacts.sourceColors(spent.map { it.color }, spent.filter { it.source != null }.map { it.color }))
         val item = plan.item.copy(names = plan.item.names.with(names), snapshots = plan.item.snapshots + snapshots,
             divided = plan.item.divided + plan.wholeShares(), timestamp = s.nextTimestamp(), cast = manaFacts)
-        recorder.record(Change.StackItemAdded(item, s.stack.size, listOf(Meaning.Activated)))
+        recorder.record(Change.StackItemAdded(item, s.stack.size, listOf(Meaning.Activated)), targeting = plan.snap)
         // woe chunk 08: "{2}, {T}: Choose one that hasn't been chosen —": the modes this object has chosen (CR 700.2)
         if ((plan.ability as? Ability.Activated)?.instructions?.modes?.onlyUnchosen == true && plan.choices.modes.isNotEmpty())
             recorder.state.obj(plan.sourceId)?.let { o ->

@@ -61,17 +61,19 @@ internal sealed interface Prevention {
     /** All damage to [recipient], and a shield counter is removed from it once for the whole damage event (CR 122.1c, 615.1). */
     data class ShieldCounter(val recipient: arcanum.engine.state.TargetRef) : Prevention
 
-    /** All of the damage, or [each] of each such damage event; then its [additional] effect (CR 615.5), [bind] naming the damage it prevented. */
-    data class Amount(val each: arcanum.api.Value?, val additional: arcanum.api.Instructions? = null, val bind: String? = null) : Prevention
+    /** All of the damage, or [each] of each such damage event; then its [additional] effect (CR 615.5), [bind] naming the damage it prevented, [perSource] for
+     * the damage of each source. */
+    data class Amount(val each: arcanum.api.Value?, val additional: arcanum.api.Instructions? = null, val bind: String? = null, val perSource: Boolean = false) : Prevention
 
-    /** Up to the amount left on a shield (CR 615.7, D26), used up as it prevents. */
-    data class Shield(val effect: EffectId, val redirectTo: arcanum.api.Recipients? = null) : Prevention
+    /** Up to the amount left on a shield (CR 615.7, D26), used up as it prevents; then its [additional] effect (bng: "If damage is prevented this
+     * way, …", CR 615.5), [bind] naming the damage it prevented of the event. */
+    data class Shield(val effect: EffectId, val redirectTo: arcanum.api.Recipients? = null, val additional: arcanum.api.Instructions? = null, val bind: String? = null) : Prevention
 
     /** Prevents all of the damage, whatever the amount. */
     val all: Boolean get() = this is Protection || this is ShieldCounter || (this is Amount && each == null)
 
     /** Does more than prevent (CR 615.5), so the order it applies in can matter. */
-    val hasAdditional: Boolean get() = this is Amount && additional != null || isRedirect
+    val hasAdditional: Boolean get() = this is Amount && additional != null || this is Shield && additional != null || isRedirect
 
     /** rvr: a redirection shield ([arcanum.api.Effect.PreventDamage.redirectTo]): a replacement, not prevention (CR 614.9). */
     val isRedirect: Boolean get() = this is Shield && redirectTo != null

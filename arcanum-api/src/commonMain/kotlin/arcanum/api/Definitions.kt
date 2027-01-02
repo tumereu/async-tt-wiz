@@ -506,7 +506,8 @@ sealed interface Step {
      * opponent sacrifices a creature": one event, so "one or more" triggers trigger once); use it for every "each
      * player/opponent [does something]" (CR 101.4). A name bound inside is one per player and, for the joint action and
      * after the loop, the group of all of them. [startingWith]: turn order starting with that player ("starting with
-     * you"). */
+     * you"). bng: several choices of each player, all made before the next player's ("each player separates all permanents they control into three
+     * piles"), are a loop of choices that isn't [together]. */
     @Serializable @SerialName("for-each") data class ForEach(
         val each: Each, val bind: String, val steps: List<Step>, val together: Boolean = false, val startingWith: Players? = null,
     ) : Step
@@ -605,13 +606,22 @@ sealed interface Choice {
          * replacement effect waiting to apply or by a delayed triggered ability waiting to trigger, even one that has left the zone it was in
          * (CR 609.7a). A permanent spell chosen stands for the permanent it becomes too. */
         val orReferredTo: Boolean = false,
+        // bng chunk 05c
+        /** The chosen objects are one of the piles the chooser separates the objects into (CR 700.3); null: no pile. */
+        val pile: Pile? = null,
     ) : Choice
+    /** The [number]th, from 1, of the [of] piles a player separates objects into, one [Objects] choice after another: the first is chosen from all
+     * of them, each other one from what the piles before it left. The last pile is what is left, so nothing chooses it. */
+    @Serializable data class Pile(val number: Int, val of: Int)
     /** [property] of the chosen objects added up, at most [atMost] ([Objects.totalAtMost]). */
     @Serializable data class TotalLimit(val property: NumericProperty, val atMost: Value)
     /** Choose one of named options ("odd or even", "left or right").
      * iko: [available], one condition for each option, offers an option only while its condition holds as the choice is made ("choose a
-     * kind of counter at random that this creature doesn't have on it from among …"); with none available nothing is chosen (CR 609.3). */
-    @Serializable @SerialName("option") data class Option(val options: List<String>, val available: List<Condition>? = null) : Choice
+     * kind of counter at random that this creature doesn't have on it from among …"); with none available nothing is chosen (CR 609.3).
+     * bng chunk 05c: [piles]: each option stands for one of the chooser's piles (CR 700.3), the objects given for it here ("chooses one of their
+     * piles at random"); null: the options are no piles. */
+    @Serializable @SerialName("option") data class Option(val options: List<String>, val available: List<Condition>? = null,
+        val piles: List<arcanum.api.Objects>? = null) : Choice
     // mh2
     /** "Choose a card name … from among [names]": bound as the chosen name; with [unchosen] ("that hasn't been chosen"), not one
      * this object chose before for this choice (it keeps the names it chose as its memory, CR 607.2a). */

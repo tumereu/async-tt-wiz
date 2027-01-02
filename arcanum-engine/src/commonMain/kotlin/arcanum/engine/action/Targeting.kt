@@ -190,6 +190,18 @@ internal object Targeting {
         }
     }
 
+    // m12
+    /** Whether the spell or ability [id] on the Stack can't be countered (CR 101.2, 701.6a) by the spell or ability resolving as [cause]: by nothing
+     * ([Mechanic.CantBeCountered]), or not by one such as it ([Mechanic.CantBeCounteredBy]). */
+    fun cantBeCounteredBy(act: Act, id: ObjectId, cause: Cause): Boolean {
+        val view = act.view()
+        return view.cantBeCountered(id) || (view[id]?.mechanics ?: view.abilityMechanics[id].orEmpty()).any { applied ->
+            val m = applied.mechanic as? Mechanic.CantBeCounteredBy ?: return@any false
+            spellMatches(act.evaluator(Context(you = applied.controller, self = applied.source, names = applied.names)), m.by, cause.controller, cause.source,
+                cause.item?.id, null)
+        }
+    }
+
     /** Whether the targeting spell or ability (controlled by [controller], from [source]; [item] on the Stack, or not there yet and of
      * [pendingKind]) matches [filter]. */
     private fun spellMatches(e: Evaluator, filter: ObjectFilter, controller: PlayerId, source: ObjectId?, item: ObjectId?, pendingKind: arcanum.api.AbilityKind?): Boolean = when (filter) {

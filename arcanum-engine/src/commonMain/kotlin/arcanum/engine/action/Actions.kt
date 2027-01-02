@@ -2437,6 +2437,8 @@ internal object Actions {
         val combat = act.state.combat ?: return
         if (!arcanum.engine.combat.Combat.belongsInCombat(arcanum.engine.casting.Snapshot(act.state), id, controller)) return
         val attacker = combat.attackers.firstOrNull { it.id == attacking } ?: return
+        // cr 95, CR 506.3e, 506.4c: once the planeswalker or battle it attacked was removed from combat it attacks nothing, whoever defended against it
+        if (attacker.targetRemoved) return
         if ((attacker.defender ?: arcanum.engine.combat.Battles.defender(act.state, act.board(), attacker.target)) != controller) return
         // cr 33, CR 702.22h: the attacker's whole band becomes blocked by it
         val blocker = arcanum.engine.combat.Banding.blocks(combat, arcanum.engine.state.Blocker(id, listOf(attacker.id), controller))

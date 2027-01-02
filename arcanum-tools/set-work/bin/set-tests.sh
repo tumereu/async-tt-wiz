@@ -1,47 +1,63 @@
 #!/usr/bin/env bash
 # Runs a set's parser and engine tests in one Gradle call (through gradle-slot.sh) and prints only counts and failures.
-#   set-tests.sh <code> [extra --tests patterns...]   e.g. set-tests.sh inr '*MechanicWordingsTest*'
-#   set-tests.sh <code> --full                        the whole parser and engine suites (invented card names are global) and parserDiff,
-#                                                     without the engine's long random-game and fuzz classes; also compiles automatum
-#                                                     and the parser and engine for Wasm and runs InventedNamesTest
-#   set-tests.sh <code> --full --long                 the same with the long classes (the fix, sweep and close steps)
+#   set-tests.sh <code> [extra --tests patterns...]   the set's own tests: its sets/<code> folders and the test classes its branch
+#                                                     changed (own-tests.py), e.g. set-tests.sh inr '*MechanicWordingsTest*'
+#   set-tests.sh <code> --diff                        the same, plus parserDiff (which cards read differently than at the base
+#                                                     snapshot), InventedNamesTest (invented card names are global) and the
+#                                                     automatum compile: a chunk's last run
+#   set-tests.sh <code> --full [--long]               --diff with the whole API, parser and engine suites; --long adds the engine's
+#                                                     long random-game and fuzz classes. No step asks for it: the rotating run on
+#                                                     master (scripts/master-verify.sh) runs them all
 # Before the set's own parser test folder exists, a quick run runs the whole parser suite (about a minute).
-# Extra test patterns apply to the engine only once the set's engine test folder exists.
+# Extra test patterns apply to the engine only once the set's own engine tests exist.
 # Fails when a suite it ran executed no tests, even if Gradle passed.
 # Run from the worktree root. The base snapshot is ~/projects/atw-cache/set-plans/<CODE>/parser-base.snapshot (base-snapshot.sh
-# writes it when the set starts); a --full run's parserDiff output goes to <plan>/full-run/ (replaced each run). Its summary
+# writes it when the set starts); the parserDiff output goes to <plan>/full-run/ (replaced each run). Its summary
 # also names held-out cards read differently that belong to another running set (a plan without DONE whose
 # coordinator-log.md changed in the last 3 days), so a rule change touching another set's cards is seen.
 set -u
-[ $# -ge 1 ] || { echo "Usage: set-tests.sh <code> [--full] ['<test pattern>' ...]" >&2; exit 2; }
+[ $# -ge 1 ] || { echo "Usage: set-tests.sh <code> [--diff|--full [--long]] ['<test pattern>' ...]" >&2; exit 2; }
 code=$(echo "$1" | tr 'A-Z' 'a-z'); CODE=$(echo "$1" | tr 'a-z' 'A-Z'); shift
-full=0; long=0; extra=()
-for a in "$@"; do case "$a" in --full) full=1 ;; --long) long=1 ;; *) extra+=(--tests "$a") ;; esac; done
+diff=0; full=0; long=0; extra=()
+for a in "$@"; do case "$a" in --diff) diff=1 ;; --full) diff=1 full=1 ;; --long) long=1 ;; *) extra+=(--tests "$a") ;; esac; done
 skip=(); [ $long = 1 ] || skip=(-Parcanum.skipLongTests=true)
 T=$(cd "$(dirname "$0")" && pwd); plan=$HOME/projects/atw-cache/set-plans/$CODE
 log=$(mktemp); trap 'rm -f "$log"' EXIT
 out=$plan/full-run
-if [ $full = 1 ]; then
+if [ $diff = 1 ]; then
   [ -f "$plan/parser-base.snapshot" ] || { echo "No $plan/parser-base.snapshot: take it first with $T/base-snapshot.sh $CODE" >&2; exit 2; }
   rm -rf "$out"; mkdir -p "$out"
 fi
 rm -rf arcanum-api/build/test-results/jvmTest arcanum-parser/build/test-results/jvmTest arcanum-engine/build/test-results/jvmTest arcanum-tools/build/test-results/test/TEST-arcanum.tools.InventedNamesTest.xml
-# a --tests filter that matches nothing fails Gradle, so a set's filter is added only once its test folder exists
-pt=(); et=()
-[ -d "arcanum-parser/src/commonTest/kotlin/arcanum/parser/sets/$code" ] && pt=(--tests "arcanum.parser.sets.$code.*")
-[ -d "arcanum-engine/src/commonTest/kotlin/arcanum/engine/sets/$code" ] && et=(:arcanum-engine:jvmTest --tests "arcanum.engine.sets.$code.*" "${extra[@]}")
+ran=(arcanum-parser)
 if [ $full = 1 ]; then
-  cp "$plan/parser-base.snapshot" "$out/base.snapshot"
-  # automatum switches exhaustively on engine types, Wasm rejects some code the JVM takes, and invented names are global:
-  # each has broken master after a set merged, so every full run checks them; so has arcanum-api's own suite (a new
-  # keyword action without its RulesGlossaryTest entry)
-  tasks=("${skip[@]}" :arcanum-api:jvmTest :arcanum-parser:jvmTest :arcanum-engine:jvmTest "${extra[@]}"
-    :automatum:compileKotlinJvm :arcanum-parser:compileKotlinWasmJs :arcanum-engine:compileKotlinWasmJs
-    :arcanum-tools:test --tests arcanum.tools.InventedNamesTest
-    :arcanum-tools:parserDiff --args="compare $out/base.snapshot" -PparserOutputs="$out" --continue)
+  ran=(arcanum-api arcanum-parser arcanum-engine)
+  tasks=("${skip[@]}" :arcanum-api:jvmTest :arcanum-parser:jvmTest :arcanum-engine:jvmTest "${extra[@]}" :arcanum-tools:test)
 else
-  tasks=(:arcanum-parser:jvmTest "${pt[@]}" "${extra[@]}" "${et[@]}" --continue)
+  # the tasks with their --tests filters, the extra patterns added to the parser's and the engine's; no parser tests of its
+  # own yet: the whole parser suite
+  own=$(python3 -I "$T/own-tests.py" "$code") || exit 2
+  tasks=(); tools=0 # a changed long class runs: left out, its filter would match nothing and fail
+  grep -qx :arcanum-parser:jvmTest <<<"$own" || tasks+=(:arcanum-parser:jvmTest "${extra[@]}")
+  while read -r word; do
+    [ -n "$word" ] || continue
+    tasks+=("$word")
+    case $word in
+      :arcanum-parser:jvmTest) tasks+=("${extra[@]}") ;;
+      :arcanum-engine:jvmTest) tasks+=("${extra[@]}"); ran+=(arcanum-engine) ;;
+      :arcanum-tools:test) tools=1 ;;
+    esac
+  done <<<"$own"
+  # last when the branch changed tests of its own there, so that InventedNamesTest below joins their filters
+  [ $diff = 0 ] || [ $tools = 1 ] || tasks+=(:arcanum-tools:test)
 fi
+if [ $diff = 1 ]; then
+  cp "$plan/parser-base.snapshot" "$out/base.snapshot"
+  # automatum switches exhaustively on engine types, and invented names are global: each has broken master after a set merged
+  tasks+=(--tests arcanum.tools.InventedNamesTest :automatum:compileKotlinJvm
+    :arcanum-tools:parserDiff --args="compare $out/base.snapshot" -PparserOutputs="$out")
+fi
+tasks+=(--continue)
 "$T/gradle-slot.sh" "${tasks[@]}" >"$log" 2>&1
 rc=$?
 # Kotlin's incremental caches sometimes fail with "FqNames can't be derived": rerun once without incremental compilation
@@ -50,7 +66,7 @@ if grep -q "FqNames can't be derived\|Could not perform incremental compilation"
   "$T/gradle-slot.sh" -Pkotlin.incremental=false -Pkotlin.incremental.multiplatform=false "${tasks[@]}" >"$log" 2>&1
   rc=$?
 fi
-# The full run's JVM and Wasm compiles together can outgrow the Kotlin daemon's heap (2026-12-28): once more, where what
+# A run's compiles together can outgrow the Kotlin daemon's heap (2026-12-28): once more, where what
 # already passed counts as up to date and only the rest compiles
 if [ $rc != 0 ] && grep -q "Not enough memory to run compilation\|java.lang.OutOfMemoryError\|GC overhead limit exceeded" "$log"; then
   echo "(the compiler ran out of memory: running the rest once more)"
@@ -62,14 +78,11 @@ grep -E "^e: |error:|Compilation error|BUILD (SUCCESSFUL|FAILED)|No tests found|
 if [ $rc != 0 ] && ! grep -qE "^e: |BUILD FAILED" "$log"; then
   echo "Gradle ended with exit $rc without a result: the tests did not run. The end of its output:"; tail -15 "$log"
 fi
-[ $full = 1 ] && python3 -I "$T/set-cards.py" "$CODE" --names >/dev/null
-ran=(arcanum-parser)
-[ $full = 1 ] && ran=(arcanum-api arcanum-parser arcanum-engine)
-[ $full = 0 ] && [ ${#et[@]} -gt 0 ] && ran+=(arcanum-engine)
-python3 -I - "$CODE" "$out" "$full" "${ran[*]}" <<'EOF'
+[ $diff = 1 ] && python3 -I "$T/set-cards.py" "$CODE" --names >/dev/null
+python3 -I - "$CODE" "$out" "$full" "${ran[*]}" "$diff" <<'EOF'
 import glob,sys,re,os,gzip,json,time
 import xml.etree.ElementTree as ET
-code,out,full,ran=sys.argv[1],sys.argv[2],sys.argv[3]=='1',sys.argv[4].split()
+code,out,full,ran,diff=sys.argv[1],sys.argv[2],sys.argv[3]=='1',sys.argv[4].split(),sys.argv[5]=='1'
 empty=[]
 def executed(root): return sum(tc.find('skipped') is None for tc in root.iter('testcase'))
 def finish():
@@ -91,7 +104,7 @@ for mod in (('arcanum-api',) if full else ())+('arcanum-parser','arcanum-engine'
         print(f'  NOT RUN: {mod} left no test results (killed or failed before it ran?); this is not a pass')
     if fails: print('\n'.join(fails[:25]))
     if mod in ran and not done: empty.append(mod)
-if full:
+if diff:
     x='arcanum-tools/build/test-results/test/TEST-arcanum.tools.InventedNamesTest.xml'
     if not os.path.exists(x) or not executed(ET.parse(x).getroot()): empty.append('InventedNamesTest')
     if not os.path.exists(x): print('InventedNamesTest: no result (see Gradle errors above)')

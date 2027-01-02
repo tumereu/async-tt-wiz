@@ -1,0 +1,1 @@
+2: The cards a wish or learn offers from outside the game are shown as cards with their art, and holding one inspects it.

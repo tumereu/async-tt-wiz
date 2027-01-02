@@ -6,6 +6,9 @@ cd "$(dirname "$0")/.."
 if grep -qi microsoft /proc/sys/kernel/osrelease 2>/dev/null; then
     export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:+$JAVA_TOOL_OPTIONS }-Djava.net.preferIPv4Stack=true"
 fi
+# glibc keeps freed native memory in up to 96 pools on this machine (8 a core): 0.6-0.7 GB in each of androidApp's test
+# JVMs (2027-01-02).
+export MALLOC_ARENA_MAX=${MALLOC_ARENA_MAX:-2}
 # Run builds (and the Gradle/Kotlin daemons and test JVMs they start) in their own capped user slice, so
 # memory pressure kills a build instead of the whole terminal session that launched it.
 # ATW_NO_BUILD_SLICE=1 opts out. OOMPolicy=continue: an OOM kill ends only the killed process, not the whole scope, since

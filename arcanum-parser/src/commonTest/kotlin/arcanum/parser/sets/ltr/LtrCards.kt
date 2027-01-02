@@ -213,6 +213,8 @@ val food: TokenSpec = TokenSpec.Predefined("Food")
 fun createFood(count: Value = n(1)): Step = Step.Do(Effect.CreateToken(food, count, Players.You))
 /** "Your Ring-bearer" (CR 701.54e) */
 val yourRingBearer: ObjectFilter = and(ObjectFilter.HasStatus(arcanum.api.Status.Marked(arcanum.api.ObjectMark.RingBearer)), you)
+/** "[this creature] is your Ring-bearer" (CR 701.54e): also on the battlefield. */
+val isYourRingBearer: ObjectFilter = and(inZone(arcanum.api.Zone.Battlefield), ObjectFilter.HasStatus(arcanum.api.Status.Marked(arcanum.api.ObjectMark.RingBearer)), you)
 /** "Whenever the Ring tempts you" (CR 701.54d) */
 val ringTemptsYou: Trigger = on(EventPattern.RingTempts(PlayerFilter.You))
 /** "if you chose a creature other than [this] as your Ring-bearer" (CR 701.54a) */

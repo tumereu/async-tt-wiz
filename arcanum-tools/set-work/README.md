@@ -8,8 +8,9 @@ session is the **orchestrator**. It never writes parser or engine code itself. I
 Why it is shaped this way: most of a set's cost is long contexts being reread, so work is split into chunks of about 15
 cards, each done by a fresh worker that starts from a short plan. Each chunk is one rules area (transform, flashback,
 replacements…), so a worker sees several cards exercising the same engine path, which is where existing engine bugs
-surface. Every chunk ends with the whole parser and engine suites plus a comparison of every card's model against the
-set's starting point, so a regression is caught where it is made.
+surface. Every chunk ends with the set's own tests and a comparison of every card's model against the set's starting point,
+and merges to master at once; the whole suites run on master every few merges (`scripts/master-verify.sh`), so lanes don't
+each run them.
 
 ## Rules that always apply
 - **The Comprehensive Rules decide.** Anything found that isn't according to them is fixed: in the parser, the engine or
@@ -33,6 +34,12 @@ saturates the build slots and memory.
   `bin/sync-master.sh <CODE>` (brings master in, retakes the base snapshot) and each accepted green chunk is merged with
   `bin/merge-to-master.sh <code> --chunk`. The set isn't in `supported-sets.txt` until its close, so a mid-set merge
   changes no supported set; supported cards changed outside the set must still be named with a reason.
+- **The rotating run.** The project's coordinator keeps one `scripts/master-verify.sh` running on the machine: after every
+  4 merges it runs the whole suites, setSupport and the app's checks on the newest master, while merges go on, and writes
+  a result to `~/projects/atw-cache/master-verify/`. The coordinator sends each failure to the lane that caused it; it goes to
+  that lane's next worker ("First fix:"). A red master is acceptable: merges never wait for green, and its failures are fixed
+  while new work keeps merging. Lanes never run the whole suites themselves, and no Kotlin/Wasm tests: those run only in a
+  release's final check.
 - **Before a general engine or parser fix,** check whether another set just fixed the same gap:
   `git log master --oneline -15 -- <file>`.
 - **Rulings register** `~/projects/atw-cache/set-plans/rulings.tsv` (`CR<TAB>wording<TAB>reading<TAB>set<TAB>test<TAB>date`),
@@ -40,7 +47,7 @@ saturates the build slots and memory.
   with what you'd decide isn't decided in a chunk: it goes to `fixes.md`, and the fix step settles it from the CR text,
   corrects the register and changes every test that encodes the other reading.
 - **Other sets' cards.** A running set's cards that read but aren't supported yet have no test guarding them, so
-  `set-tests.sh --full` prints `parserDiff cards of other running sets read differently`; each one is checked against its
+  `set-tests.sh --diff` prints `parserDiff cards of other running sets read differently`; each one is checked against its
   text and the rule fixed if it now reads it wrongly.
 
 ## One-time setup
@@ -81,7 +88,7 @@ the brackets (`<wt>` and `<plan>` as absolute paths) and send them exactly.
    `coveredShapes` writes one machine-wide file (`~/projects/atw-cache/set-plans/covered-shapes.tsv`), so sets take turns
    through the lock, and a set started from the same sources as the last run reuses its file.
 3. **Starting point.** In `<wt>`: `bin/base-snapshot.sh <CODE> --from master` (the parser's model of every local card, to
-   `<plan>/parser-base.snapshot`; `bin/set-tests.sh <code> --full` compares against it).
+   `<plan>/parser-base.snapshot`; `bin/set-tests.sh <code> --diff` compares against it).
 4. **Worker aids.** `python3 -I bin/chunk-pointers.py <wt> <plan>` adds, per card, the most alike existing parser test and
    engine scenario as `file:line`. `python3 -I bin/helper-index.py <wt> <plan>` writes `<plan>/helpers.md`, the test
    helpers' signatures and the engine scenario API workers call, including the most recently worked set's helper file
@@ -106,15 +113,15 @@ the brackets (`<wt>` and `<plan>` as absolute paths) and send them exactly.
    Each worker starts with `bin/sync-master.sh <CODE>` (its prompt says so), so it works on current master.
    After each reply:
    - `git -C <wt> status --short` must be empty and the reply must name a commit; otherwise send the worker back to finish.
-   - If the reply says it skipped or didn't repeat the final `bin/set-tests.sh <code> --full`, run it yourself in `<wt>`.
+   - If the reply says it skipped or didn't repeat the final `bin/set-tests.sh <code> --diff`, run it yourself in `<wt>`.
      Supported cards changed outside the set, cube changes and cards no longer read must be 0 or named with a reason.
    - Merge the accepted chunk: `bin/merge-to-master.sh <code> --chunk` in `<wt>`. Exit 4 (conflict with master): the next
-     worker's `sync-master.sh` meets it, resolves it and reruns `set-tests.sh <code> --full`; retry the merge after its
-     chunk. (A conflict only in the generated test-card fixture, the parser's VERSION line or both isn't one: the gate
+     worker's `sync-master.sh` meets it, resolves it and reruns `set-tests.sh <code>`; retry the merge after its chunk. (A conflict only in the generated test-card fixture, the parser's VERSION line or both isn't one: the gate
      and `sync-master.sh` take master's fixture and record it again, a build that can wait an hour for a slot, so
      `sync-master.sh` may need to run in the background; stopped midway, `git merge --abort` and run it again.)
-     Exit 5 (checks failed on the merge with master, the app's included: the script goes through the merge gate,
-     `scripts/merge-gate.sh`): give the failures to the next worker ("First fix:" in its prompt).
+     Exit 5 (a test the chunk added or changed failed on the merge with master, or something, the app included, doesn't
+     compile: the script goes through the
+     merge gate, `scripts/merge-gate.sh`): give the failures to the next worker ("First fix:" in its prompt).
      Exit 3: retry in a few minutes. With no worker left to run, send a fix worker with just that.
    - Stop the worker (TaskStop), even if it says it is waiting for background work: a finished worker woken later by a
      leftover background command rereads its whole context each time.
@@ -136,12 +143,12 @@ the brackets (`<wt>` and `<plan>` as absolute paths) and send them exactly.
    Fix and sweep workers start with `sync-master.sh` too, and each of their replies is checked and merged like a chunk's.
 10. **Close.** In `<wt>`:
     - `bin/sync-master.sh <CODE>` (a conflict: resolve it as it says, then run it again).
-    - `bin/set-tests.sh <code> --full --long`, then `bin/gradle-slot.sh :arcanum-tools:setSupport :arcanum-tools:test`, then
-      `bin/plan-lock.sh bin/gradle-slot.sh :arcanum-tools:setPlan --args=<CODE>`: 0 unread.
+    - `bin/set-tests.sh <code> --diff`, then `bin/plan-lock.sh bin/gradle-slot.sh :arcanum-tools:setPlan --args=<CODE>`:
+      0 unread.
     - Add the set to `arcanum-tools/src/main/resources/arcanum/tools/supported-sets.txt` (code and name, sorted) and, in
       the same commit, its release note `release/notes/<YYYY-MM-DD>-set-<name-slug>.txt` holding one line
-      `set: <full name as in supported-sets.txt>`. Run `setSupport` and `parseParity` again: every card of the set must
-      pass (`parseParity`: each card parses the same on Kotlin/Wasm, the browser, as on the JVM).
+      `set: <full name as in supported-sets.txt>`. Run `bin/gradle-slot.sh :arcanum-tools:setSupport -Psets=<CODE>`: every card
+      of the set must pass.
     - `bin/gradle-slot.sh :arcanum-tools:viewerKeyFuzz -Psets=<CODE>`: seeded turns with the set's cards on twin boards that
       differ only in the opponent's hidden cards; it fails where a player's key stays equal while something they may see
       differs (a value `Host.loopKey` with a viewer leaves out). Fix it in the engine (`Loops`) like any rules finding.
@@ -153,18 +160,18 @@ the brackets (`<wt>` and `<plan>` as absolute paths) and send them exactly.
       in the closing commit.
     - Accept: every check green, every changed supported card named with a reason, nothing left in `fixes.md`. Then merge
       `set/<code>` to master by the project's merge rule (here: sets merge as soon as they are accepted) with
-      `bin/merge-to-master.sh <code>` (in `<wt>`; it also runs `:automatum:jvmTest` and the parser and engine Wasm tests,
-      then merges through the merge gate, which reruns the set's checks and the app's on the merge with master). Write
-      `<plan>/DONE` (one line: merge commit, date, set, card counts; `set-tests.sh` stops watching the set's cards) and
-      remove the worktree.
+      `bin/merge-to-master.sh <code>` (in `<wt>`; the chunk merge's checks plus the set's `setSupport`).
+    - The set is done once a green rotating run covers that merge: `scripts/master-verify.sh --covers <merge commit>` says so
+      (exit 0). Don't wait for it with a running agent; a failure the run finds in the set's work is fixed and merged like a
+      chunk, and the next run has to cover that merge. Then write `<plan>/DONE` (one line: merge commit, date, set, card
+      counts; `set-tests.sh` stops watching the set's cards) and remove the worktree.
 
 ## While it runs
 - **Time.** A chunk takes 10-80 minutes: test-only chunks about 10-25, heavy parser chunks 45-80. A 300-card set takes
   roughly a day of wall time; chunks run one at a time because they share one worktree and the build slots.
 - **Running times, roughly:** `coveredShapes` 6-8 minutes, `setPlan` under a minute, `base-snapshot.sh` 1-2 minutes,
-  `set-tests.sh` 1-3 minutes, with `--full` about 4-8 (it compiles automatum and Wasm too, and leaves out the engine's
-  long random-game and fuzz classes); `--full --long` (about 2 minutes more) runs them too and is what the fix, sweep and
-  close steps use. `merge-to-master.sh --chunk` takes a few minutes (the gate's light mode: the set's own suites and androidApp's EngineWorkCountTest, no other app checks), the full merge at the close about 45.
+  `set-tests.sh` 1-3 minutes, with `--diff` a minute or two more. `merge-to-master.sh` takes a few minutes, its wait for the
+  merge lock aside (the merge gate: everything compiles, and the tests the merge adds or changes pass).
 - Gradle (through `gradle-slot.sh`) waits silently for a free build slot: no output for a while isn't a hang.
 - **Context.** Workers stop at about 250k context and report what's left. If one goes far past it, tell it to commit at
   the next green point and report the rest; the rest becomes a new chunk.

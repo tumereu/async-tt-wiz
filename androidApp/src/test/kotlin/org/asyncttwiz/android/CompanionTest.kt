@@ -34,7 +34,7 @@ import kotlin.test.assertTrue
 
 /**
  * Owner, 2026-12-29: the companion dialog of the lobby's Ready (LOB-293, LOB-294, LOB-295), and the revealed companion on the table: at the end of
- * its player's hand row with "Put into hand {3}" (ZON-146, ZON-147) and in the other player's list of cards usable from outside the hand (ZON-148).
+ * its player's hand row with "Companion {3}" (ZON-146, ZON-147) and in the other player's list of cards usable from outside the hand (ZON-148).
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -139,12 +139,12 @@ class CompanionTest {
         assertFalse(companion in toolkit.playable(kit.alice.play()), "no glow: no mana")
         kit.tap(rowItem())
         assertEquals(companion, toolkit.hand.raised, "raised although it can't be used now")
-        assertEquals(listOf(Triple("Put into hand", "{3}", false)), assertNotNull(toolkit.hand.chips).chips.map { Triple(it.name, it.cost, it.affordable) })
+        assertEquals(listOf(Triple("Companion", "{3}", false)), assertNotNull(toolkit.hand.chips).chips.map { Triple(it.name, it.cost, it.affordable) })
         assertEquals("Not enough mana.", toolkit.shaking?.reason)
         render()
-        compose.onNodeWithContentDescription("Way Put into hand {3}").assertExists()
+        compose.onNodeWithContentDescription("Way Companion {3}").assertExists()
         captureShot("$SCREENSHOTS/companion/hand-row-greyed.png", "Alice's companion Ember Stowaway lies at the right end of her hand row, after the thin " +
-            "divider, with a paw badge in its top-right corner; she tapped it without the mana for it: it is raised with its chip \"Put into hand {3}\" greyed.")
+            "divider, with a paw badge in its top-right corner; she tapped it without the mana for it: it is raised with its chip \"Companion {3}\" greyed.")
         toolkit.hand.lower()
         kit.playLand()
         repeat(2) { n ->
@@ -154,15 +154,40 @@ class CompanionTest {
         }
         assertTrue(companion in toolkit.playable(kit.alice.play()), "it glows: three mana")
         kit.tap(rowItem())
-        assertEquals(listOf(Triple("Put into hand", "{3}", true)), assertNotNull(toolkit.hand.chips).chips.map { Triple(it.name, it.cost, it.affordable) })
+        assertEquals(listOf(Triple("Companion", "{3}", true)), assertNotNull(toolkit.hand.chips).chips.map { Triple(it.name, it.cost, it.affordable) })
         compose.runOnIdle { frame++ }
         compose.waitForIdle()
         captureShot("$SCREENSHOTS/companion/hand-row.png", "The same with a Mountain and two Ember Shards on her battlefield: she tapped her companion again, and its " +
-            "chip \"Put into hand {3}\" can be used.")
+            "chip \"Companion {3}\" can be used.")
         assertTrue(toolkit.hand.chip(0), "the chip")
         kit.playOn("the Stowaway in her hand") { companion in kit.hand("Ember Stowaway").map(kit::atw) && kit.aliceMain() }
         assertNull(kit.scene().items.firstOrNull { it.id == "handRow/$companion" }, "an ordinary hand card now")
         assertNotNull(kit.scene().items.firstOrNull { it.cardId == companion && it.zone == PlayZone.HAND && !it.fromElsewhere })
+    }
+
+    // ZON-146, ZON-147, ZON-148 (owner, 2027-01-01: the text over a companion's chip began with "Flash", its companion line lost): a companion that has flash
+    // itself is drawn on both tables with its own card data, its companion line first, outside the game and in the hand
+    @Test fun aCompanionIsDrawnWithItsWholeText() {
+        kit = EngineTableKit(EngineCombatScenario(EngineGameFixture(aliceCards = listOf(Choices.SHARD, "Mountain"), companion = true,
+            companionText = "Flash\nWhen Ember Stowaway enters, it deals 1 damage to any target.")))
+        kit.opening()
+        val own = kit.f.outside.single()
+        val line = own.definition.faces.single().rulesText.lines().first()
+        for (game in listOf(kit.alice, kit.bob)) {
+            val play = game.play()
+            assertEquals(own.digest, play.board.cards.single { it.id == companion }.definition, "on ${game.me}'s table")
+            assertEquals(own.definition.faces.single().rulesText, cardText(play, companion))
+        }
+        kit.tap(rowItem())
+        toolkit.hand.held = 0
+        render()
+        compose.onNodeWithContentDescription("Details Companion {3}").assertExists()
+        // ZON-147: the popup says the companion line and why not, nothing of the card's other text
+        compose.onNodeWithText(line, useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Not enough mana.", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Flash", substring = true, useUnmergedTree = true).assertDoesNotExist()
+        captureShot("$SCREENSHOTS/companion/chip-held.png", "Alice holds the greyed chip \"Companion {3}\" of her companion, which has flash itself: the popup " +
+            "above it says only the card's companion line with its reminder text, then \"Not enough mana.\"")
     }
 
     // LOB-297, LOB-294: a deck dealt at random as the game started: the same dialog on the table, over the dealt hand, with no Cancel; until it is

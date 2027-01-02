@@ -28,7 +28,8 @@ data class OtherPlayable(val cardId: String?, val zone: String) {
 object OffZoneCards {
     /**
      * The cards [view] (of [state]) marks [ObjectStatus.Playable] for [viewer] that they may see: by ATW card id, graveyards first,
-     * then exile, the libraries and the command zone, each in its order, and last their revealed companion (outside the game).
+     * then exile, the libraries and the command zone, each in its order, then those outside the game (ZON-149), and last their revealed
+     * companion (outside the game too).
      */
     fun permitted(state: GameState, view: View, viewer: String): List<String> =
         shown(state, view, PlayerId(viewer), permittedIds(state, view, PlayerId(viewer))).map(::atw)
@@ -46,12 +47,12 @@ object OffZoneCards {
                 Zone.Exile -> state.exile
                 Zone.Command -> state.command
                 Zone.Graveyard -> state.players.flatMap { it.graveyard }
+                Zone.Outside -> state.players.flatMap { it.outside }
                 else -> state.players.flatMap { it.library }
             }
         }
         val rank = order.withIndex().associate { it.value to it.index }
-        return held.sortedBy { rank[it] ?: Int.MAX_VALUE }.sortedBy { id ->
-            (state.obj(id)?.zone?.let { ZONES.indexOf(it) } ?: -1).let { if (it < 0) ZONES.size else it } }
+        return held.sortedBy { rank[it] ?: Int.MAX_VALUE }.sortedBy { place(state, it) }
     }
 
     /**
@@ -64,8 +65,12 @@ object OffZoneCards {
         return candidates.distinct().filter { id ->
             val o = state.obj(id) ?: return@filter false
             o.zone != Zone.Hand && ((o.zone == Zone.Graveyard || o.zone == Zone.Exile) && !o.faceDown || id in seen)
-        }.sortedBy { id -> (state.obj(id)?.zone?.let { ZONES.indexOf(it) } ?: -1).let { if (it < 0) ZONES.size else it } }
+        }.sortedBy { place(state, it) }
     }
+
+    /** Where [id]'s zone comes in the hand row: its place in [ZONES], a revealed companion after them all. */
+    private fun place(state: GameState, id: ObjectId): Int =
+        state.obj(id)?.takeIf { !companion(it) }?.let { ZONES.indexOf(it.zone) }?.takeIf { it >= 0 } ?: ZONES.size
 
     /**
      * ZON-136 (owner playtest 2026-11-19, N17): what [viewer] may know of the cards another [player]'s hand row holds ([permitted]
@@ -100,9 +105,12 @@ object OffZoneCards {
     fun companion(state: GameState, cardId: String): Boolean = state.players.any { p -> p.outside.any { id ->
         id is ObjectId.Card && id.card.value == cardId && state.obj(id)?.let(::companion) == true } }
 
+    /** Whether the ATW card [cardId] is outside the game on [state] (a companion too). */
+    fun outside(state: GameState, cardId: String): Boolean = state.players.any { p -> p.outside.any { it is ObjectId.Card && it.card.value == cardId } }
+
     /** The ATW card id of the card [id]. */
     fun atw(id: ObjectId): String = (id as ObjectId.Card).card.value
 
     /** The zones off-zone cards come from, in the hand row's order. */
-    private val ZONES = listOf(Zone.Graveyard, Zone.Exile, Zone.Library, Zone.Command)
+    private val ZONES = listOf(Zone.Graveyard, Zone.Exile, Zone.Library, Zone.Command, Zone.Outside)
 }

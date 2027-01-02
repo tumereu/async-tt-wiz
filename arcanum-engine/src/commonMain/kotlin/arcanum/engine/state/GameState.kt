@@ -115,6 +115,10 @@ data class GameState internal constructor(
      * engine makes such a choice itself (P5). */
     val askedEveryChoice: Set<PlayerId> get() = _askedEveryChoice
 
+    /** The control of a player in force now (CR 724.1, 724.2), or null: whose decisions [PlayerControl.controller] makes, and sees what they see. Not
+     * one that has ended with its controller leaving the game, one for a combat phase outside it, or a player controlling themselves (724.9). */
+    val control: PlayerControl? get() = arcanum.engine.turn.Control.inForce(this)
+
     /** Whether a choice of [player]'s with a single possible answer is asked all the same: who decides for them now (CR 724.5) is in [askedEveryChoice]. */
     internal fun asksEvery(player: PlayerId): Boolean =
         askedEveryChoice.isNotEmpty() && arcanum.engine.turn.Control.decider(this, player) in askedEveryChoice

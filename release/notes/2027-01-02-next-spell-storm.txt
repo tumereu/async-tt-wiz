@@ -1,0 +1,1 @@
+2: Storm, cascade and similar abilities given to the next spell you cast now work.

@@ -35403,7 +35403,12 @@ internal class Sentences(
             return effect("${v[1]}${v[2]} other ${v[3]} ${v[5]}${v[6]}", context)
         }
         // rvr chunk 05: Revenge: "Double your life total." (the player gains or loses life to reach twice the total, CR 701.10d, 119.5)
-        if (Rvr.DOUBLE_YOUR_LIFE.matches(sentence)) return listOf(Step.Do(Effect.SetLife(Players.You, Value.Times(Value.LifeOf(Players.You), 2))))
+        // zen chunk 03: Celestial Mantle: "double its controller's life total": the controller of the enchanted creature that dealt the damage
+        Rvr.DOUBLE_YOUR_LIFE.matchEntire(sentence)?.let { m ->
+            val player = if (m.groupValues[1] == "your") Players.You else Players.ControllerOf(context.targets.lastOrNull { it.what !is TargetKind.Players }
+                ?.let { Objects.Target(it.name) } ?: context.eachObject ?: context.that?.takeIf { context.event != null } ?: return@let)
+            return listOf(Step.Do(Effect.SetLife(player, Value.Times(Value.LifeOf(player), 2))))
+        }
         // rvr chunk 05: Revenge: "Target opponent loses half their life, rounded up." (CR 107.1a)
         Rvr.TARGET_LOSES_HALF.matchEntire(sentence)?.let { m ->
             val player = if (m.groupValues[1] == "opponent") context.targetOpponent() else context.targetPlayer()

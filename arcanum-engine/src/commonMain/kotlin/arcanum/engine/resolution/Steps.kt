@@ -95,7 +95,7 @@ internal class Scope(
     // reaudit cr 17
     /** The objects [o] means now that an effect can do something to: not a phased-out permanent, however it is named ("it", "this creature";
      * CR 702.26b: it's treated as though it doesn't exist). */
-    fun affected(o: arcanum.api.Objects): List<ObjectId> = objects(o).filter { act.state.obj(it)?.phasedOut != true }
+    fun affected(o: arcanum.api.Objects, able: (ObjectId) -> Boolean = { true }): List<ObjectId> = objects(o, able).filter { act.state.obj(it)?.phasedOut != true }
 
     /** The players [p] names, several in turn order from the active player (CR 101.4), in whatever order they were targeted or bound. */
     fun players(p: arcanum.api.Players): List<PlayerId> = eval().players(p).let { all ->
@@ -234,7 +234,7 @@ internal object Steps {
             is Step.Modify -> modify(scope, step.modification)
             is Step.May -> {
                 val player = scope.players(step.player).firstOrNull() ?: return
-                if (Impossible.cantChoose(scope, player, step.steps, answerRead = false)) return
+                if (Impossible.skipped(scope, player, step.steps, answerRead = false) { mayText(scope, step) }) return
                 if (act.yesNo(player, scope.self, mayText(scope, step))) withActor(scope, player) { run(scope, step.steps) }
             }
             is Step.If -> run(scope, if (scope.holds(step.condition)) step.then else step.otherwise)
@@ -494,7 +494,7 @@ internal object Steps {
         if (s is Step.May) {
             val doing = scopes.filter { sc ->
                 val player = sc.players(s.player).firstOrNull() ?: return@filter false
-                if (Impossible.cantChoose(sc, player, s.steps, answerRead = false)) return@filter false
+                if (Impossible.skipped(sc, player, s.steps, answerRead = false) { mayText(sc, s) }) return@filter false
                 askingFor(sc, bind, scopes) { sc.act.yesNo(player, sc.self, mayText(sc, s)) }
             }
             s.steps.forEachIndexed { i, inner -> stepTogether(scope, doing, inner, bind, s.steps.drop(i + 1)) }
@@ -730,7 +730,7 @@ internal object Steps {
                 // cr 08: a permanent spell chosen as a source is also the permanent it becomes (CR 609.7a)
                 NamedValue.Objects(if (choice.orReferredTo) chosen + chosen.mapNotNull { Referred.becomes(act.state, act.view(), it) } else chosen)
             }
-            is Choice.Option -> NamedValue.Option(act.chooseOption(chooser, source, Impossible.possible(scope, step, offered(choice, e), after).ifEmpty { return }))
+            is Choice.Option -> NamedValue.Option(act.chooseOption(chooser, source, Impossible.possible(scope, chooser, step, offered(choice, e), after).ifEmpty { return }))
             // mh2: "Choose a card name that hasn't been chosen from among …": the names chosen before are kept by the source
             is Choice.CardNameAmong -> {
                 val key = arcanum.engine.query.GrantedMemory.ownKey(scope.names, CHOSEN_NAMES + step.bind)
@@ -813,7 +813,7 @@ internal object Steps {
                 else -> { withActor(scope, payer) { Costs.pay(scope, payer, cost) }; PayOutcome.Paid }
             }
         } else {
-            if (Impossible.cantChoose(scope, payer, step.steps, optional = !step.mandatory)) PayOutcome.CouldNotPay
+            if (Impossible.skipped(scope, payer, step.steps, optional = !step.mandatory) { mayText(scope, step) }) PayOutcome.CouldNotPay
             else if (!step.mandatory && !act.yesNo(payer, scope.self, mayText(scope, step))) PayOutcome.Declined
             else {
                 val mark = act.recorder.changes.size

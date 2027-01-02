@@ -12,6 +12,7 @@ import arcanum.api.Objects
 import arcanum.api.Step
 import arcanum.api.Zone
 import arcanum.engine.action.Actions
+import arcanum.engine.action.Knowledge
 import arcanum.engine.mana.Mana
 import arcanum.engine.state.ObjectId
 import arcanum.engine.state.PlayerId
@@ -47,28 +48,39 @@ internal object Impossible {
             is Effect.Mill -> return scope.players(first.players) == listOf(player) &&
                 scope.value(first.count) > scope.act.state.cardsIn(Zone.Library, player).size
             is Effect.Search -> return optional && Effects.cantSearch(scope, first)
-            is Effect.Draw -> if (optional && cantBeDone(scope, first)) return true
+            is Effect.Draw -> if (optional && cantBeDone(scope, player, first)) return true
             else -> {}
         }
-        if (optional) return noneCanBeDone(scope, actions, toNone = answerRead || actions.size > 1)
-        return (actions.singleOrNull() as? Step.Do)?.let { it.effect !is Effect.Draw && cantBeDone(scope, it.effect) } == true
+        if (optional) return noneCanBeDone(scope, player, actions, toNone = answerRead || actions.size > 1)
+        return (actions.singleOrNull() as? Step.Do)?.let { it.effect !is Effect.Draw && cantBeDone(scope, player, it.effect) } == true
+    }
+
+    // avr fixes
+    /** [cantChoose], where it may be because of a card only [player] sees (an Aura in their hand, or on top of their library and looked at, with nothing to
+     * enchant): asked all the same, with only "no" accepted, when they turned "Skip when I have no choice" off (I-D18). [text]: the question. */
+    fun skipped(scope: Scope, player: PlayerId, steps: List<Step>, optional: Boolean = true, answerRead: Boolean = true, text: () -> String): Boolean {
+        if (!cantChoose(scope, player, steps, optional, answerRead)) return false
+        if (optional && steps.any { step -> ((step as? Step.Do)?.effect as? Effect.Move)?.let { move -> scope.affected(move.objects).any { !seenByAll(scope, it) } } == true }) {
+            scope.act.cannotPay(player, scope.self, text(), null, hiddenDecides = true, may = false)
+        }
+        return true
     }
 
     // m14 sweep
     /** Whether [steps] hold actions and none of them can be done as things are: since none changes anything, neither does an earlier one for a later.
      * [toNone] as for [cantBeDone]. */
-    private fun noneCanBeDone(scope: Scope, steps: List<Step>, toNone: Boolean = true): Boolean {
+    private fun noneCanBeDone(scope: Scope, player: PlayerId, steps: List<Step>, toNone: Boolean = true): Boolean {
         var actions = false
         var optionChosen = false
         for (step in steps) when (step) {
             is Step.Do -> if (!onlyFollows(step.effect)) {
-                if (!cantBeDone(scope, step.effect, toNone)) return false
+                if (!cantBeDone(scope, player, step.effect, toNone)) return false
                 actions = true
             }
             is Step.If -> {
                 val branches = if (optionChosen || step.condition is Condition.Chose) listOf(step.then, step.otherwise)
                     else listOf(if (scope.holds(step.condition)) step.then else step.otherwise)
-                if (branches.any { it.isNotEmpty() && !noneCanBeDone(scope, it, toNone) }) return false
+                if (branches.any { it.isNotEmpty() && !noneCanBeDone(scope, player, it, toNone) }) return false
                 actions = true
             }
             is Step.Choose -> when (val choice = step.choice) {
@@ -138,17 +150,24 @@ internal object Impossible {
     }
 
     // avr chunk 03b
-    /** Whether the card [id], in a graveyard or face up in exile, would stay there though [move] put it onto the battlefield (CR 303.4g, 614.17d). One elsewhere is
-     * asked about: not asking would tell what a hidden card is. */
-    private fun staysWhereItIs(scope: Scope, move: Effect.Move, id: ObjectId): Boolean {
+    /** Whether the card [id], which [player] sees, would stay where it is though [move] has them put it onto the battlefield (CR 303.4g, 614.17d). avr fixes: in
+     * any zone: one revealed or looked at in a library too. One they don't see is asked about: not asking would tell what it is. */
+    private fun staysWhereItIs(scope: Scope, player: PlayerId, move: Effect.Move, id: ObjectId): Boolean {
         val to = move.to
         if (to.zone != Zone.Battlefield || to.attachedTo != null || to.faceDown || to.transformed || to.entersAs.isNotEmpty()) return false
-        val o = scope.act.state.obj(id)?.takeIf { it.zone == Zone.Graveyard || it.zone == Zone.Exile && !it.faceDown } ?: return false
-        return Actions.wouldNotEnter(scope.act, o.id, to.controller?.let { scope.players(it).firstOrNull() } ?: scope.actor)
+        if (scope.act.state.obj(id) == null || !seenBy(scope, player, id)) return false
+        return Actions.wouldNotEnter(scope.act, id, to.controller?.let { scope.players(it).firstOrNull() } ?: player)
     }
 
+    // avr fixes
+    /** Whether [player] sees what the card [id] is: where it lies (CR 400.2, 401.5), or shown to them or to everyone as this resolves (CR 701.20a, e). */
+    private fun seenBy(scope: Scope, player: PlayerId, id: ObjectId): Boolean =
+        scope.act.shownSoFar().any { (it.to == null || it.to == player) && id in it.ids } || id in Knowledge.visible(scope.act.state, scope.act.view(), player)
+
+    private fun seenByAll(scope: Scope, id: ObjectId): Boolean = scope.act.state.players.filter { !it.lost }.all { seenBy(scope, it.id, id) }
+
     /**
-     * Whether one [effect] can't be done at all, as everyone can see (m14 fixes 2: one done to all of a group with nothing in it can be, [toNone]):
+     * Whether one [effect] can't be done at all by [player], as they can see (m14 fixes 2: one done to all of a group with nothing in it can be, [toNone]):
      * - dtk sweep: a cast, a look ("You may look at each face-down creature …" with none), a move, a destruction, a sacrifice, a tap or untap of what has
      *   left or never was (CR 400.7), damage when nothing would be dealt any (frf chunk 04b; what has left, has phased out or is no longer a creature,
      *   planeswalker or battle, CR 120.1a, 702.26b), a fight without both creatures (CR 701.14b).
@@ -159,12 +178,12 @@ internal object Impossible {
      *   doesn't matter), a discard from an empty hand, a life change of who can't have it (CR 119.7, 119.8), a copy of a spell that can't be copied
      *   (CR 707.10), a change to what has left (CR 400.7).
      *
-     * - avr chunk 03b: putting a card everyone sees onto the battlefield that would stay where it is: an Aura with nothing to enchant (CR 303.4g, 608.2d).
+     * - avr chunk 03b: [player] putting a card they see onto the battlefield that would stay where it is: an Aura with nothing to enchant (CR 303.4g, 608.2d).
      *
      * A card the text names that is there is asked about even when it can't be cast, and so are cards to cast or move looked for in a zone ("a spell from
      * your hand"): skipping those would tell what a hidden card is.
      */
-    fun cantBeDone(scope: Scope, effect: Effect, toNone: Boolean = true): Boolean {
+    fun cantBeDone(scope: Scope, player: PlayerId, effect: Effect, toNone: Boolean = true): Boolean {
         if (toNone && doneToNone(scope, effect)) return false
         val act = scope.act
         val state = act.state
@@ -179,7 +198,7 @@ internal object Impossible {
             is Effect.Cast -> !lookedFor(effect.objects) && scope.objects(effect.objects).none { Casts.canBeOnStack(state, it) }
             is Effect.LookAt -> scope.objects(effect.objects).isEmpty()
             is Effect.Move -> !lookedFor(effect.objects) && scope.affected(effect.objects).filter { state.obj(it) != null || it in state.stackItems }.let { there ->
-                there.all { staysWhereItIs(scope, effect, it) } }
+                there.all { staysWhereItIs(scope, player, effect, it) } }
             is Effect.Destroy -> permanents(effect.objects).isEmpty()
             is Effect.Sacrifice -> {
                 val by = effect.by?.let { scope.players(it).toSet() }
@@ -223,12 +242,12 @@ internal object Impossible {
     // m14 sweep
     /** Those of the option choice [step] that can be done: an option whose own part of the steps [after] the choice ("if you chose …") can't be done isn't
      * offered ("tap or untap target creature": only what it isn't already, CR 701.26a, b); one nothing after it does anything for is. */
-    fun possible(scope: Scope, step: Step.Choose, options: List<String>, after: List<Step>): List<String> {
+    fun possible(scope: Scope, player: PlayerId, step: Step.Choose, options: List<String>, after: List<Step>): List<String> {
         val parts = after.takeWhile { ((it as? Step.If)?.condition as? Condition.Chose)?.name == step.bind }.map { it as Step.If }
         if (parts.isEmpty()) return options
         return options.filterNot { option ->
             val does = parts.flatMap { if ((it.condition as Condition.Chose).option == option) it.then else it.otherwise }
-            does.isNotEmpty() && noneCanBeDone(scope, does)
+            does.isNotEmpty() && noneCanBeDone(scope, player, does)
         }
     }
 }

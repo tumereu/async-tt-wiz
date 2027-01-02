@@ -205,7 +205,7 @@ internal object Resolution {
             val mark = on.changes.size
             val counter = on.state.timestampCounter
             val asking = c.repeating?.let { "${c.step}r${it.times}.${it.step}" } ?: c.step
-            val act = Act(on, Asker(c.answers, "${c.item}/$asking")).also { it.resolving = item; it.searches = c.searches }
+            val act = Act(on, Asker(c.answers, "${c.item}/$asking")).also { it.resolving = item; it.searches = c.searches; it.shownBefore = c.shown }
             try {
                 // dsk gaps: "Do this only once each turn" (CR 603.2h): once its action was taken this turn, it does nothing
                 val once = (item.ability as? Ability.Triggered)?.takeIf { it.actionOncePerTurn } != null

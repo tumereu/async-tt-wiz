@@ -1,0 +1,1 @@
+3: When one of several permanents is destroyed at random, one that is indestructible is no longer picked.

@@ -1,0 +1,1 @@
+3: A creature that can't gain an ability as a spell would give it no longer gets it later the same turn.

@@ -145,7 +145,7 @@ internal object Impossible {
      * - m14 chunk 02, CR 701.3b: an attachment to what none of the objects can be attached to.
      * - m14 sweep: a tap of what isn't untapped or an untap of what isn't tapped (CR 701.26a, b), a sacrifice of what can't be sacrificed or is another's
      *   (CR 701.21a), counters on what can't have them, or taken or moved from what has none (CR 122.5, 122.6), a transformation of what can't transform
-     *   (CR 701.27a), an exchange that can't be completed (CR 701.12a, b), a draw by who can't draw that many (CR 121.2b, 121.3, 121.3a; an empty library
+     *   (CR 701.27a), an exchange that can't be completed (CR 701.12a, b; of life totals, CR 701.12c, g), a draw by who can't draw that many (CR 121.2b, 121.3, 121.3a; an empty library
      *   doesn't matter), a discard from an empty hand, a life change of who can't have it (CR 119.7, 119.8), a copy of a spell that can't be copied
      *   (CR 707.10), a change to what has left (CR 400.7).
      *
@@ -184,6 +184,8 @@ internal object Impossible {
             is Effect.Transform -> permanents(effect.objects).none { Effects.canTransform(scope, it) }
             is Effect.TurnFaceUp -> scope.affected(effect.objects).none { state.obj(it)?.faceDown == true }
             is Effect.ExchangeControl -> Effects.exchanged(scope, effect) == null
+            is Effect.ExchangeLife -> Effects.lifeExchanged(scope, effect) == null
+            is Effect.ExchangeLifeWithStat -> Effects.lifeExchangedWithStat(scope, effect) == null
             is Effect.Draw -> scope.value(effect.count).let { n -> n > 0 && players(effect.players) { Actions.canDraw(act, it, n) } }
             is Effect.Discard -> effect.objects == null && players(effect.players) {
                 state.cardsIn(Zone.Hand, it).isNotEmpty() && !Actions.cantBeMadeToDiscard(act, it, scope.causedBy) }

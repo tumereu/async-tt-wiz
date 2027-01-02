@@ -1,0 +1,1 @@
+3: A permanent that isn't a creature (such as a God without enough devotion) put onto the battlefield attacking no longer counts as attacking for its own enters ability.

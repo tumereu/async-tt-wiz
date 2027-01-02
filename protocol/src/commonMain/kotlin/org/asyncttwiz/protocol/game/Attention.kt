@@ -31,6 +31,9 @@ object Attention {
     fun blocksChosenFor(state: GameState, player: PlayerId): PlayerId? =
         Host.decider(state, player).takeIf { it != player && declarations(state, player).any { d -> d is Input.DeclareBlockers } }
 
+    /** Whether a declaration of attackers or blockers by [player]'s creatures is awaited, whoever makes it. */
+    fun declares(state: GameState, player: PlayerId): Boolean = state.priority.holder == null && declarations(state, player).isNotEmpty()
+
     private fun declarations(state: GameState, player: PlayerId): List<Input> =
         Engine.options(state, player, EnginePreferences.of(state)).filter { it is Input.DeclareAttackers || it is Input.DeclareBlockers }
 }

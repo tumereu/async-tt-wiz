@@ -27,8 +27,8 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * CMB-108 (CR 509.1a): Alice's Ember Drill has her choose how Bob's creatures block this turn: her table declares blockers with his creatures
- * as with her own, his waits, saying so.
+ * CMB-108 (CR 509.1a): Alice's Ember Drill has her choose how Bob's creatures block this turn: her table turns to his side and declares
+ * blockers with his creatures as with her own, his waits, saying so.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -54,15 +54,16 @@ class ChosenBlocksScreenTest {
             val (who, n) = phone
             val game = if (who == k.f.a) k.alice else k.bob
             val routes = if (who == k.f.a) k.routes else k.bobRoutes
-            val toolkit = if (who == k.f.a) k.toolkit else k.bobToolkit
+            val toolkit = if (who == k.f.a) k.drawn else k.bobToolkit
             androidx.compose.runtime.key(who, n) {
                 MaterialTheme {
                     NoRipples {
                         CompositionLocalProvider(LocalEngineRoutes provides routes) {
                             Box(Modifier.fillMaxSize()) {
-                                TableSurface(k.f.game, game.play(), who, false, Modifier.fillMaxSize(), connected = true, onIntent = toolkit::handle,
+                                TableSurface(k.f.game, game.play(), routes.seat, false, Modifier.fillMaxSize(), connected = true, onIntent = toolkit::handle,
                                     toolkit = toolkit, runtime = TableRuntimeHooks(navigation = {}, chat = {}, undo = { routes.undo() }, controlsConnected = true,
-                                        waitingLine = routes.waitingLine(game.play())))
+                                        waitingLine = routes.waitingLine(game.play()),
+                                        controlLine = routes.controlLine(emptyMap()), account = who.takeIf { it != routes.seat }))
                             }
                         }
                     }
@@ -73,7 +74,7 @@ class ChosenBlocksScreenTest {
     }
 
     private fun workOut() {
-        k.toolkit.combat.show(k.alice.play(), AutomatumBoards.combat(k.alice.play()))
+        k.drawn.combat.show(k.alice.play(), AutomatumBoards.combat(k.alice.play()))
         k.bobToolkit.combat.show(k.bob.play(), AutomatumBoards.combat(k.bob.play()))
     }
 
@@ -115,9 +116,17 @@ class ChosenBlocksScreenTest {
         val (elves, goats) = choosing()
         val alices = assertNotNull(AutomatumBoards.combat(k.alice.play())).choices
         assertEquals(k.f.a to k.f.b, alices.declaring to alices.side)
-        assertEquals(CombatDeclaring.Blockers, k.toolkit.declaring(k.alice.play()))
+        assertEquals(k.f.b, k.routes.seat, "her table is drawn from Bob's side")
+        assertEquals("You choose Bob's blocks", k.routes.controlLine(emptyMap()))
+        assertTrue(k.hand(goat, k.other).none { k.alice.play().engine!!.visible(it) }, "his hand stays hidden from her")
+        val his = k.scene().items.filter { it.zone == org.asyncttwiz.protocol.PlayZone.HAND && it.kind == TableItemKind.CARD && it.owner == k.f.b }
+        assertTrue(his.isNotEmpty() && his.all { it.covered && it.value.isEmpty() && "Goat" !in it.label }, "and is drawn face down: $his")
+        val held = k.atw(k.hand(goat, k.other).first())
+        assertEquals("Covered card", TablePresentation.inspection(k.alice.play(), k.f.b, held)?.name, "nor does holding a card show it")
+        assertFalse(CastController.ownHand(k.alice.play(), held, k.f.b))
+        assertEquals(CombatDeclaring.Blockers, k.drawn.declaring(k.alice.play()))
         assertNull(k.bobToolkit.declaring(k.bob.play()), "Bob declares nothing")
-        assertEquals(goats.toSet(), k.toolkit.combat.blockable(k.alice.play(), k.f.a, false))
+        assertEquals(goats.toSet(), k.drawn.combat.blockable(k.alice.play(), k.f.b, false))
         assertTrue(k.bobToolkit.combat.blockable(k.bob.play(), k.f.b, false).isEmpty())
         assertEquals(GameDevice.Status.Waiting(GameDevice.Wait.YourBlocks), k.bob.device.status, "a wait without an Assume")
         val waits = assertNotNull(k.bobRoutes.waitingLine(k.bob.play()))
@@ -125,7 +134,7 @@ class ChosenBlocksScreenTest {
         assertTrue(assertNotNull(k.bobRoutes.quietWait()).endsWith(" is choosing…"))
         show(k.f.a)
         captureShot("$SCREENSHOTS/chosen-blocks/1-choosing-alice.png",
-            "Alice's phone: she cast Ember Drill (\"… you choose how those creatures block\") and attacked with two Elves; now she declares blockers with Bob's two Goats, which glow, a dashed slot over each attacker, her hand dimmed.")
+            "Alice's phone: she cast Ember Drill (\"… you choose how those creatures block\") and attacked with two Elves; now her table has turned to Bob's side, a violet band says she chooses his blocks, and she declares blockers with his two Goats, which glow, a dashed slot over each attacker, his hand face down.")
         show(k.f.b)
         compose.onAllNodes(hasText(waits, substring = true), useUnmergedTree = true).assertCountEquals(1)
         captureShot("$SCREENSHOTS/chosen-blocks/1-waiting-bob.png",
@@ -138,22 +147,22 @@ class ChosenBlocksScreenTest {
         assertNotNull(shown()?.noneRefusal, "no blocks: refused")
         fun pair(attacker: String) = k.alice.play().board.combat!!.pairs.first { p -> p.attackers.any { it.sourceId == attacker } }.id
         k.tap(k.item(goats[0]))
-        assertTrue(k.toolkit.combat.selected in goats, "a Goat of Bob's pile picked: ${k.toolkit.error}")
-        assertTrue(k.toolkit.block(k.alice.play(), goats[0], pair(elves[0])), "${k.toolkit.error}")
+        assertTrue(k.drawn.combat.selected in goats, "a Goat of Bob's pile picked: ${k.drawn.error}")
+        assertTrue(k.drawn.block(k.alice.play(), goats[0], pair(elves[0])), "${k.drawn.error}")
         k.settle()
         workOut()
         assertNotNull(shown()?.draftRefusal, "the other Goat can block too")
-        assertTrue(k.toolkit.block(k.alice.play(), goats[1], pair(elves[0])), "${k.toolkit.error}")
+        assertTrue(k.drawn.block(k.alice.play(), goats[1], pair(elves[0])), "${k.drawn.error}")
         k.settle()
         workOut()
         assertNull(shown()?.draftRefusal)
         show(k.f.a)
         captureShot("$SCREENSHOTS/chosen-blocks/2-placed-alice.png",
-            "Alice's phone: she placed both of Bob's Goats on her first Elf, with their arrows and the damage preview; the main button reads Block (2).")
+            "Alice's phone, still on Bob's side: she placed both of Bob's Goats on her first Elf, with their arrows and the damage preview; the main button reads Block (2).")
         show(k.f.b)
         captureShot("$SCREENSHOTS/chosen-blocks/2-placed-bob.png",
             "Bob's phone at the same moment: he sees the blocks Alice is placing with his Goats, and still waits for her.")
-        assertTrue(k.toolkit.automatumStep(TableActionIntent.Next(k.scope)), "Block (2): ${k.toolkit.error}")
+        assertTrue(k.drawn.automatumStep(TableActionIntent.Next(k.scope)), "Block (2): ${k.drawn.error}")
         k.playOn("the blocks declared") { k.state().combat?.blocksDecided != false }
         val declared = k.alice.shown!!.line.last { e -> e.engine?.steps?.any { it.input is arcanum.engine.input.Input.DeclareBlockers } == true }
         assertEquals(k.f.a, declared.author, "Alice made them")

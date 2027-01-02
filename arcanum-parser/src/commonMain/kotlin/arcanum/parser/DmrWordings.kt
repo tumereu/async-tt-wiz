@@ -78,7 +78,10 @@ internal object Dmr {
     val PREVENT_COMBAT_TO_AND_BY_THIS_TURN = Regex("""Prevent all (combat )?damage that would be dealt to and dealt by (that creature|it|this \w+|target .+?) (this turn|until your next turn)\.""")
     val TAKES_EXTRA_TURNS = Regex("""(?:(Target player|Target opponent) takes|Take) (an|\w+) extra turns? after this one\.""") // m21 chunk 02: Take
     val OTHER_THAN_SELF = Regex("""(\w+) an? (.+?) other than (this \w+)""")
-    val SEARCH_TARGET_PLAYERS_LIBRARY_EXILE = Regex("""Search target (player|opponent)'s library for (\w+) cards? and exile (?:them|it)\.""")
+    // zen chunk 01: "Search target player's library for up to three cards, exile them, then that player shuffles.", "that player's library" (Sadistic
+    // Sacrament)
+    val SEARCH_PLAYERS_LIBRARY_EXILE = Regex("""Search (target player|target opponent|that player)'s library for (up to )?(\w+) cards?""" +
+        """(?: and exile (?:them|it)|(, exile (?:them|it), then that player shuffles))\.""")
     val MAY_PUT_FROM_HAND_SHARING_WITH_EACH_TAPPED = Regex("""You may put an? (.+?) from your hand that shares an? (creature type|color|card type) with each (?:creature|permanent) tapped this way onto the battlefield\.""")
     val EXTRA_TURN_THEN_AT_THAT_TURNS_END_STEP = Regex("""Take an extra turn after this one\. At the beginning of that turn's end step, (.+)""")
     fun property(word: String): arcanum.api.NumericProperty = when (word) {

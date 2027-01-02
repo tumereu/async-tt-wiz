@@ -88,10 +88,11 @@ the brackets (`<wt>` and `<plan>` as absolute paths) and send them exactly.
    `REPEAT`, `SUPPORTED` or `COMES`), `chunks/NN.md`, `digest.md`, `difficult.md` (over-inclusive warnings), `notes.md` and `audit/`.
    `coveredShapes` writes one machine-wide file (`~/projects/atw-cache/set-plans/covered-shapes.tsv`), so sets take turns
    through the lock, and a set started from the same sources as the last run reuses its file.
-   No card is done twice: a card done with an earlier card list (`supported-cards.txt`) is `SUPPORTED`, and one in the chunks
-   or names of another plan without a `DONE` file `COMES` with that plan. Both get no chunk and no audit. `left-out.md` lists
-   them as this set prints them, in case its wording differs; count them in the plan's summary. The set can't close before
-   the plans its `COMES` cards come with have done them (`setSupport` names what is missing).
+   No card is done twice: a card done with an earlier card list (`supported-cards.txt`) or printed in a supported set (every
+   printing has the same oracle text, and `setSupport` checks it there) is `SUPPORTED`, and one in the chunks or names of
+   another plan without a `DONE` file `COMES` with that plan. Both get no chunk and no audit. `left-out.md` lists them as this
+   set prints them; count them in the plan's summary. The set can't close before the plans its `COMES` cards come with have
+   done them (`setSupport` names what is missing).
 3. **Starting point.** In `<wt>`: `bin/base-snapshot.sh <CODE> --from master` (the parser's model of every local card, to
    `<plan>/parser-base.snapshot`; `bin/set-tests.sh <code> --diff` compares against it).
 4. **Worker aids.** `python3 -I bin/chunk-pointers.py <wt> <plan>` adds, per card, the most alike existing parser test and
@@ -116,8 +117,8 @@ the brackets (`<wt>` and `<plan>` as absolute paths) and send them exactly.
    reading `difficult.md`: it prints each chunk's cards, unread, cards in `difficult.md`'s "## Cards", whether it is
    test-only ("mechanical"), its theme and the model by this rule; pass `model: sonnet` for sonnet, nothing for default.
    Each worker starts with `bin/sync-master.sh <CODE> <NN>` (its prompt says so), so it works on current master. It also runs
-   `bin/chunk-recheck.py`, as plans made days apart drift: a card another plan finished since this one was planned, or has in
-   its chunks and has started, leaves the chunk, with a line in the chunk file and the log saying where it went.
+   `bin/chunk-recheck.py`, as plans made days apart drift: a card supported by now, or in the chunks of another plan that has
+   started, leaves the chunk, with a line in the chunk file and the log saying where it went.
    After each reply:
    - `git -C <wt> status --short` must be empty and the reply must name a commit; otherwise send the worker back to finish.
    - If the reply says it skipped or didn't repeat the final `bin/set-tests.sh <code> --diff`, run it yourself in `<wt>`.

@@ -77,12 +77,13 @@ internal object KeywordExpansionsMore {
                 delayedAsEnters(steps(Effect.Sacrifice(Objects.SelfAfter, by = Players.You)), paid, "Sacrifice this permanent at the beginning of the next end step."))
         }
         // CR 702.30a: "At the beginning of your upkeep, if this permanent came under your control since the beginning of your last
-        // upkeep, sacrifice it unless you pay [cost]."
+        // upkeep, sacrifice it unless you pay [cost]."; cr 68: that it did is a past event, which stays true once the permanent has left or another player
+        // controls it, so nothing is checked again as the ability resolves (CR 603.4, 608.2h): its cost may still be paid
         is Keyword.Echo -> listOf(
             Ability.Triggered(yourUpkeep, Instructions(steps = listOf(
                 Step.Pay(keyword.cost, payer = Players.You, bind = "echo"),
                 Step.If(Condition.Not(Condition.Did("echo")), listOf(Step.Do(Effect.Sacrifice(Objects.Self, by = Players.You)))))),
-                interveningIf = Condition.ObjectMatches(Objects.Self, ObjectFilter.And(listOf(ObjectFilter.ControlledBy(PlayerFilter.You),
+                triggersOnlyIf = Condition.ObjectMatches(Objects.Self, ObjectFilter.And(listOf(ObjectFilter.ControlledBy(PlayerFilter.You),
                     ObjectFilter.HasStatus(Status.CameUnderControlSinceLastUpkeep))))))
         // CR 702.24a: "At the beginning of your upkeep, if this permanent is on the battlefield, put an age counter on this permanent. Then
         // you may pay [cost] for each age counter on it. If you don't, sacrifice it."

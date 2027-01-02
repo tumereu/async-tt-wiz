@@ -2541,6 +2541,13 @@ internal object Effects {
     /** Card memory of the source (CR 607.2a): adds up unless replaced. */
     private fun remember(scope: Scope, name: String, ids: List<ObjectId>, replace: Boolean, holder: ObjectId? = null) {
         val act = scope.act
+        // ala chunk 01: as the source enters, kept with the entering object, as a [note] is (CR 614.12, 400.7): "each creature it devoured" (CR 702.82b)
+        val entering = scope.entering
+        if (holder == null && entering != null) {
+            val kept = (entering.memory[name] as? NamedValue.Objects)?.ids.orEmpty()
+            scope.entering = entering.copy(memory = entering.memory.with(name, NamedValue.Objects(if (replace) ids else (kept + ids).distinct())))
+            return
+        }
         val self = holder ?: scope.self ?: return
         val o = act.state.obj(self) ?: return
         val key = if (self == scope.self) arcanum.engine.query.GrantedMemory.ownKey(scope.names, name) else name
@@ -3062,13 +3069,21 @@ internal object Effects {
                 if (graveyard.sumOf { e.property(property, it) } < needed) scope.bind(bind, NamedValue.Objects(emptyList()))
                 else {
                     val chosen = act.chooseReaching(scope.actor, scope.self, graveyard, if (needed > 0) 1 else 0,
-                        arcanum.api.Total(property, arcanum.api.Value.Fixed(needed)), "Exile to collect evidence $needed")
-                    val moved = Actions.moveTo(act, cause, chosen, Zone.Exile)
-                    scope.bind(bind, NamedValue.Objects(chosen.mapNotNull { moved[it] }))
-                    act.record(Change.Happened(GameEvent.KeywordActionDone(KeywordActionKind.CollectEvidence, scope.actor)))
+                        arcanum.api.Total(property, arcanum.api.Value.Fixed(needed)), evidenceText(needed))
+                    collected(scope, chosen, bind)
                 }
             }
         }
+    }
+
+    // cr 68
+    internal fun evidenceText(needed: Int): String = "Exile to collect evidence $needed"
+
+    /** The actor collects evidence by exiling [chosen] (CR 701.59a), named [bind]. */
+    internal fun collected(scope: Scope, chosen: List<ObjectId>, bind: String?) {
+        val moved = Actions.moveTo(scope.act, scope.cause, chosen, Zone.Exile)
+        scope.bind(bind, NamedValue.Objects(chosen.mapNotNull { moved[it] }))
+        scope.act.record(Change.Happened(GameEvent.KeywordActionDone(KeywordActionKind.CollectEvidence, scope.actor)))
     }
 
     /** CR 701.44a: [controller] reveals their top card; a land goes to their hand, otherwise a +1/+1 counter on [explorer] (none if it has left, CR

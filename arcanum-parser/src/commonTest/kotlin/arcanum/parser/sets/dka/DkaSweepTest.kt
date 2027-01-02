@@ -83,6 +83,16 @@ class DkaSweepTest {
         ) parsesTo abilities(triggered(enters(and(another, creature)), counters(Objects.Self), untilEndOfTurn(entered, Mechanic.ControlledBy(Players.You))))
     }
 
+    // CR 608.2c: in a trigger on this creature itself "that creature" is the one exiled before, and so is the exiled card returned later
+    @Test
+    fun thatCreatureInATriggerOnThisOneIsTheOneExiled() {
+        val read = OracleParser.parse(card("Dka Sweep Borrower", "{2}{U}", "Creature — Shapeshifter",
+            "Whenever this creature attacks, you may exile another target nontoken creature. If you do, this creature becomes a copy of that creature until end of turn. " +
+                "Return the exiled card to the battlefield under its owner's control at the beginning of the next end step.", "1/1"))
+        val ability = read.abilities.single()
+        assertTrue(ability is Ability.Triggered && "EventObject" !in ability.instructions.toString(), "$ability")
+    }
+
     // ---- "Other" beside enchanted or equipped creature
 
     private fun sharing(quality: SharedQuality) = ObjectFilter.Shares(quality, enchanted)

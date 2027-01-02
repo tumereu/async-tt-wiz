@@ -85,7 +85,7 @@ class DkaSweepScenariosTest {
             resolveAll()
             // CR 616.1: with both, Bob chooses to regenerate his Ogre
             (pending as? Decision.ChooseReplacement)?.let { d ->
-                answer(Answer.Replacement(d.options.single { it.text.startsWith("Regenerate") }.index))
+                answer(Answer.Replacement(d.options.single { it.text?.startsWith("Regenerate") == true }.index))
                 resolveAll()
             }
             expect {

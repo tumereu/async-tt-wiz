@@ -5360,7 +5360,7 @@ internal class Sentences(
                     if (saysEachOfSeveral(sentence, steps)) return null
                     // dka sweep: "unattach this Equipment. Put a +1/+1 counter on that creature.": after a sentence about this object "that creature" is still the
                     // trigger's, also for the readers that take it from "it" (CR 608.2c), unless the sentence says "it" of this object first
-                    val triggering = context.that?.takeIf { aboutPicked == null && put == null && context.it == Objects.Self && it is Objects.EventObject &&
+                    val triggering = context.that?.takeIf { aboutPicked == null && put == null && context.it == Objects.Self && it is Objects.EventObject && !context.aboutWhatThisDoes() &&
                         THAT_PICKED.find(sentence)?.let { said -> !IT_OR_ITS.containsMatchIn(sentence.substring(0, said.range.first)) } == true }
                     if (triggering != null) context.it = triggering
                     // bng fixes: "Put the exiled card into its owner's hand. You lose life equal to its mana value.": the exiled card's (CR 607.2a, 608.2c)
@@ -14976,15 +14976,20 @@ internal class Sentences(
          * player), the object target named before; else null. */
         fun targetInSelfTrigger(): Objects? {
             targetInSelfZoneChange()?.let { return it }
+            if (!aboutWhatThisDoes()) return null
+            return targets.lastOrNull()?.takeIf { it.what is TargetKind.Objects }?.let { Objects.Target(it.name) }
+        }
+
+        /** Whether the trigger is on this object itself attacking, blocking, becoming blocked or dealing damage to a player. */
+        fun aboutWhatThisDoes(): Boolean {
             val subject = when (val e = event) {
                 is EventPattern.Attack -> e.attacker
                 is EventPattern.Block -> e.blocker.takeIf { !e.perAttacker }
                 is EventPattern.BecomesBlocked -> e.attacker.takeIf { !e.perBlocker }
                 is EventPattern.Damage -> e.source.takeIf { e.to.objects == null && e.to.players != null }
                 else -> null
-            } ?: return null
-            if (((subject as? ObjectFilter.And)?.all?.firstOrNull() ?: subject) != ObjectFilter.Is(Objects.Self)) return null
-            return targets.lastOrNull()?.takeIf { it.what is TargetKind.Objects }?.let { Objects.Target(it.name) }
+            } ?: return false
+            return ((subject as? ObjectFilter.And)?.all?.firstOrNull() ?: subject) == ObjectFilter.Is(Objects.Self)
         }
         // dsk chunk 01: the creature manifested ("that creature" after "manifest dread"); dtk sweep: any creature an earlier step put onto the battlefield,
         // while a sentence naming it so is read ([Sentences.putThere])

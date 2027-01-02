@@ -643,5 +643,4 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - When builds wait long for a slot, write chunks without building, one fresh worker after the other on one branch, and build
   them together: the queued build takes whatever the worktree holds when it starts. Instead of running the parser, compare a
   read card's expected abilities with its model in `<plan>/parser-base.snapshot`, then judge both against the text.
-- Two lanes of one set share the base snapshot and `full-run/`: join their branches before the last run, one `--diff` for both.
 - A scenario's defender with no creature that could block declares nothing: `bob.blocks()` then fails, so give them one.

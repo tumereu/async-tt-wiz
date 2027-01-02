@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Takes a set's starting point: the parser's model of every local card (parserDiff snapshot), written to
 # ~/projects/atw-cache/set-plans/<CODE>/parser-base.snapshot, which `set-tests.sh <code> --diff` compares against. A previous
-# one is kept as parser-base.previous.snapshot. A --from snapshot's commit goes to parser-base.ref (sync-master.sh reads it).
+# one is kept as parser-base.previous.snapshot. A --from snapshot's commit goes to parser-base.ref.
+# A chunk's check (set-tests.sh --diff) takes the one it needs itself.
 #   base-snapshot.sh <CODE>                 snapshot of the current worktree's parser
 #   base-snapshot.sh <CODE> --from <ref>    snapshot of <ref>'s parser (e.g. master), in a temporary detached worktree
 # Run from the repository (or worktree) root.
@@ -48,6 +49,7 @@ rc=$?
 if [ $rc != 0 ] || [ ! -s "$tmp/parser-models.snapshot" ]; then
   grep -E "^e: |error:|What went wrong|BUILD FAILED" -A3 "$log" | head -30
   echo "base-snapshot.sh: the snapshot failed; $plan/parser-base.snapshot is unchanged" >&2
+  [ $rc != 75 ] || exit 75 # no build slot in 3 hours
   exit 1
 fi
 if [ -n "$ref" ]; then

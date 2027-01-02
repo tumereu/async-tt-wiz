@@ -27,6 +27,14 @@ internal object Avr {
     val DEALS_DAMAGE_EQUAL_HAND_TO_THAT_PLAYER = Regex("""(.+?) deals damage equal to the number of cards in target (player|opponent)'s hand to that player\.""")
     // chunk 04a: Terrifying Presence
     val OTHER_THAN_TARGET = Regex("""(.+) other than target (.+)""")
+    // chunk 04b: Descent into Madness
+    val EACH_EXILES_PERMANENTS_AND_OR_HAND = Regex("""[Ee]ach (player|opponent) exiles (X|\w+) (.+?) they control and/or cards from their hand\.""")
+    // chunk 04b: Tyrant of Discord
+    val TARGET_SACRIFICES_AT_RANDOM = Regex("""[Tt]arget (player|opponent) chooses an? (.+?) they control at random and sacrifices it\.""")
+    val IF_SACRIFICED_REPEAT = Regex("""If an? (.+?) is sacrificed this way, repeat this process\.""")
+    // chunk 04b: Rite of Ruin
+    val CHOOSE_ORDER_EACH_SACRIFICES = Regex("""Choose an order for (\w+), (\w+), and (\w+)\. Each player sacrifices one permanent of their choice of the first type, """ +
+        """sacrifices (\w+) of their choice of the second type, then sacrifices (\w+) of their choice of the third type\.""")
     // chunk 03b: Bruna, Light of Alabaster
     val MAY_ATTACH_TO_IT_AND_MAY_PUT_ATTACHED = Regex("""You may attach to it any number of (.+?) on the battlefield and """ +
         """you may put onto the battlefield attached to it any number of (.+?) that could enchant it from your (graveyard and/or hand|hand and/or graveyard|graveyard|hand)\.""")

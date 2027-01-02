@@ -85,10 +85,10 @@ internal class Scope(
         dividedShare = dividedShare, granter = granter,
     ))
 
-    /** The objects [o] means now; "[n] of them at random" is a random pick the host answers (CR 701.20c, D25). */
-    fun objects(o: arcanum.api.Objects): List<ObjectId> {
+    /** The objects [o] means now; "[n] of them at random" is a random pick the host answers (CR 701.20c, D25), made among those that are [able]. */
+    fun objects(o: arcanum.api.Objects, able: (ObjectId) -> Boolean = { true }): List<ObjectId> {
         if (o !is arcanum.api.Objects.Random) return eval().objects(o)
-        val among = objects(o.of)
+        val among = objects(o.of).filter(able)
         val n = value(o.count).coerceAtLeast(0)
         return if (among.size <= n) among else act.randomObjects(actor, self, among, n)
     }
@@ -137,11 +137,11 @@ internal object Steps {
     /** The names steps give what they moved, in their stored form. */
     private val POST_BIND = Regex("\"postBind\":\"([^\"]+)\"")
 
-    /** trk sweep: whether [step] chooses objects a step [after] it sacrifices ("each opponent sacrifices a creature"): one that
-     * can't be sacrificed can't be chosen (CR 701.21a). */
-    private fun sacrificedNext(step: Step.Choose, after: List<Step>): Boolean = after.any { later ->
+    /** trk sweep: whether a step [after] another sacrifices the objects that one chooses, or (avr chunk 04b) picks at random, and names [bind] ("each
+     * opponent sacrifices a creature"): one that can't be sacrificed can't be chosen or picked (CR 608.2d, 701.21a). */
+    private fun sacrificedNext(bind: String, after: List<Step>): Boolean = after.any { later ->
         // cr 22: "Sacrifice a creature, an artifact, and a land.": each choice is one of those sacrificed together
-        ((later as? Step.Do)?.effect as? Effect.Sacrifice)?.objects?.let { of -> val chosen = arcanum.api.Objects.Bound(step.bind)
+        ((later as? Step.Do)?.effect as? Effect.Sacrifice)?.objects?.let { of -> val chosen = arcanum.api.Objects.Bound(bind)
             of == chosen || of is arcanum.api.Objects.Union && chosen in of.parts } == true
     }
 
@@ -161,7 +161,7 @@ internal object Steps {
     /** One step on its own. [Resolution] runs a resolving spell's or ability's own steps one at a time, so the steps after one of them that chooses
      * ("that player sacrifices a creature or planeswalker of their choice. If the player can't, …") are looked up among them ([afterOwnStep]): what
      * can't be done with a choice isn't offered there either (CR 608.2d, 701.21a, 118.12). */
-    fun run(scope: Scope, step: Step) = run(scope, step, after = if (step is Step.Choose) afterOwnStep(scope, step) else emptyList())
+    fun run(scope: Scope, step: Step) = run(scope, step, after = if (step is Step.Choose || step is Step.Bind) afterOwnStep(scope, step) else emptyList())
 
     // avr chunk 03b
     /** The step [at] of [process] on its own, as [Resolution] runs a repeated process; returns where the process goes on, null when it has ended. */
@@ -194,7 +194,11 @@ internal object Steps {
                 // cr 54, CR 702.145c, f: and a daybound or nightbound permanent the instruction before left with the wrong face up transforms
                 arcanum.engine.turn.DayNight.atOnce(scope.act)
             }
-            if (step is Step.Choose) choose(scope, step, after) else runStep(scope, step)
+            when (step) {
+                is Step.Choose -> choose(scope, step, after)
+                is Step.Bind -> name(scope, step, after)
+                else -> runStep(scope, step)
+            }
         } finally {
             recorder.by = outer
         }
@@ -223,7 +227,7 @@ internal object Steps {
             }
             // CR 608.2c: the steps' zone changes happen at once
             is Step.Simultaneously -> act.recorder.atOnce { act.recorder.countersTogether { together(scope) { run(scope, step.steps) } } }
-            is Step.Bind -> scope.bind(step.bind, NamedValue.Objects(scope.objects(step.objects), merged = scope.eval().mergedMoved(step.objects)))
+            is Step.Bind -> name(scope, step, emptyList())
             // CR 107.3i, 608.2h
             is Step.BindValue -> scope.bind(step.bind, NamedValue.Number(scope.value(step.value)))
             is Step.Pay -> pay(scope, step)
@@ -262,6 +266,13 @@ internal object Steps {
             // Text a definition couldn't express: not carried out. CardSupport.manualParts names it, so the card isn't supported
             is Step.Manual -> Unit
         }
+    }
+
+    /** Names the objects [step] does; of a random pick for a sacrifice [after] it, only permanents that can be sacrificed are picked among. */
+    private fun name(scope: Scope, step: Step.Bind, after: List<Step>) {
+        val sacrificing = step.objects is arcanum.api.Objects.Random && sacrificedNext(step.bind, after)
+        val ids = scope.objects(step.objects) { !(sacrificing && arcanum.engine.action.Actions.cantBeSacrificed(scope.act, it, scope.causedBy)) }
+        scope.bind(step.bind, NamedValue.Objects(ids, merged = scope.eval().mergedMoved(step.objects)))
     }
 
     /** [group] with each object and player once. */
@@ -671,7 +682,7 @@ internal object Steps {
                 // owner, 2026-12-27: a wish doesn't offer a conspiracy or dungeon card, which it can't bring into the game; that it is one only the chooser may see
                 val hidden = act.hiddenDecides(chooser, pool) { e.identityDecides(choice.filter, it) || arcanum.engine.dungeon.Dungeons.neverBroughtIn(act.state.obj(it)) }
                 val e2 = scope.eval()
-                val sacrificing = sacrificedNext(step, after)
+                val sacrificing = sacrificedNext(step.bind, after)
                 val putThere = putThereNext(step, after)
                 val marked = markedNext(step, after)
                 val options = pool.filter { isThere(act, it) && e2.matches(choice.filter, it) &&

@@ -14284,6 +14284,14 @@ internal class Sentences(
             return steps.dropLast(1) + Step.RepeatWhile(listOf(Step.Do(mill.copy(postBind = "milled"))) +
                 (if (then.isEmpty()) emptyList() else listOf(Step.If(shared, then = then))), shared)
         }
+        // avr chunk 04b: Tyrant of Discord: "If a nonland permanent is sacrificed this way, repeat this process.": all before it again while what this run
+        // sacrificed was one, as it last was on the battlefield (CR 608.2c, 608.2h)
+        Avr.IF_SACRIFICED_REPEAT.matchEntire(sentence)?.let { m ->
+            val sacrifice = ((steps.lastOrNull() as? Step.Do)?.effect as? Effect.Sacrifice)?.takeIf { it.preBind == null } ?: return@let
+            val kind = Filters.noun(m.groupValues[1]) ?: return@let
+            return listOf(Step.RepeatWhile(steps.dropLast(1) + Step.Do(sacrifice.copy(preBind = SACRIFICED)),
+                arcanum.api.Condition.ObjectMatches(Objects.Bound(SACRIFICED), kind)))
+        }
         // dsk gaps: "Copy them." after exiling cards: copies of those cards (CR 707.12), named for the casting that follows
         // trk chunk 07: also "Copy that card X times, where X is …."
         val times = COPY_THAT_CARD_TIMES.matchEntire(sentence)?.let { m ->
@@ -32035,6 +32043,13 @@ internal class Sentences(
             return listOf(Step.Choose(arcanum.api.Choice.Objects(theirs, Value.Fixed(if (one) 1 else 0), Value.Fixed(max)), bind = "chosen", chooser = player),
                 Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Hand))))
         }
+        // avr chunk 04b: Tyrant of Discord: nobody chooses, one of them is picked as it resolves, each equally likely (CR 608.2c, 701.21a)
+        Avr.TARGET_SACRIFICES_AT_RANDOM.matchEntire(sentence)?.let { m ->
+            val noun = Filters.noun(m.groupValues[2]) ?: return@let
+            val player = if (m.groupValues[1] == "opponent") context.targetOpponent() else context.targetPlayer()
+            return listOf(Step.Bind(Objects.Random(Objects.Each(Filters.all(noun, ObjectFilter.ControlledBy(PlayerFilter.Is(player)))), Value.Fixed(1)), "chosen"),
+                Step.Do(Effect.Sacrifice(Objects.Bound("chosen"), by = player)))
+        }
         // bro chunk 07: "Then they shuffle each nonland permanent they control into its owner's library." (each owner's library shuffled, CR 701.24a)
         Bro.THEN_THEY_SHUFFLE_EACH_THEY_CONTROL.matchEntire(sentence)?.let { m ->
             val player = context.lastPlayer ?: return@let
@@ -34759,6 +34774,18 @@ internal class Sentences(
             return listOf(Step.ForEach(arcanum.api.Each.Players(Players.Each(PlayerFilter.Opponent)), bind = "opponent", together = true, steps = listOf(
                 Step.Choose(arcanum.api.Choice.Objects(theirs, Value.Fixed(1), Value.Fixed(1)), bind = "chosen", chooser = player),
                 Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Exile))))))
+        }
+        // avr chunk 04b: Descent into Madness: "each player exiles X permanents they control and/or cards from their hand, where X is …": that many in
+        // all, chosen together in turn order and exiled at once (CR 101.4, 609.3)
+        Avr.EACH_EXILES_PERMANENTS_AND_OR_HAND.matchEntire(sentence)?.let { m ->
+            val player = Players.Bound(m.groupValues[1])
+            val n = if (m.groupValues[2] == "X") context.definedX ?: return null else Value.Fixed(Numbers.count(m.groupValues[2]) ?: return@let)
+            val theirs = ObjectFilter.Or(listOf(Filters.all(Filters.noun(m.groupValues[3]) ?: return@let, ObjectFilter.ControlledBy(PlayerFilter.Is(player))),
+                Filters.all(ObjectFilter.InZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.Is(player)))))
+            return listOf(Step.ForEach(arcanum.api.Each.Players(Players.Each(if (m.groupValues[1] == "player") PlayerFilter.Any else PlayerFilter.Opponent)),
+                bind = m.groupValues[1], together = true, steps = listOf(
+                    Step.Choose(arcanum.api.Choice.Objects(theirs, n, n), bind = "chosen", chooser = player),
+                    Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Exile))))))
         }
         Rvr.EACH_OPPONENT_WHO_DOESNT_CONTROL_LOSES.matchEntire(sentence)?.let { m ->
             val player = Players.Bound("opponent")
@@ -39829,6 +39856,21 @@ internal class Sentences(
                 Step.Choose(arcanum.api.Choice.Objects(permanents, Value.Half(Value.Count(Objects.Each(permanents)), roundUp = up),
                     Value.Half(Value.Count(Objects.Each(permanents)), roundUp = up)), bind = "sacrificed", chooser = player),
                 Step.Do(Effect.Sacrifice(Objects.Bound("sacrificed")))), together = true))
+        }
+        // avr chunk 04b: Rite of Ruin: the order is one choice of six as it resolves (CR 608.2d); then everybody's sacrifices of the first type at once, of
+        // the second, of the third (CR 608.2e), each a step of its own, so the next choice sees what is left
+        Avr.CHOOSE_ORDER_EACH_SACRIFICES.matchEntire(text)?.let { m ->
+            val types = m.groupValues.subList(1, 4)
+            fun order(types: List<String>) = types.joinToString(", then ")
+            val orders = types.flatMap { a -> (types - a).flatMap { b -> (types - a - b).map { c -> listOf(a, b, c) } } }
+            if (orders.size != 6) return null
+            return listOf(Step.Choose(arcanum.api.Choice.Option(orders.map(::order)), bind = "order", chooser = Players.You)) +
+                listOf("one", m.groupValues[4], m.groupValues[5]).flatMapIndexed { place, n -> types.map { type ->
+                    val sentence = "Each player sacrifices $n ${if (n == "one") type.removeSuffix("s") else type} of their choice."
+                    val sacrifices = (effect(sentence.replace(" one ", " a "), context)?.singleOrNull() as? Step.ForEach ?: return null)
+                        .let { each -> each.copy(steps = each.steps.map { if (it is Step.Choose) it.copy(text = sentence) else it }) }
+                    Step.If(arcanum.api.Condition.Or(orders.filter { it[place] == type }.map { arcanum.api.Condition.Chose("order", order(it)) }), then = listOf(sacrifices))
+                } }
         }
         // sos chunk 13: "Flip five coins. Target opponent skips their next X turns, where X is the number of coins that came up heads."
         // (each heads is one more turn skipped)
@@ -48426,13 +48468,15 @@ internal class Sentences(
             val b = playersIn(m.groupValues[4], context) ?: return null
             return listOf(draw(first, a), draw(second, b))
         }
-        // ltr chunk 04: "Draw a card for each tapped creature target opponent controls."
-        Ltr.DRAW_FOR_EACH_TARGET_OPPONENT_CONTROLS.matchEntire(sentence)?.let { m ->
+        // ltr chunk 04: "Draw a card for each tapped creature target opponent controls."; avr chunk 04b: Tamiyo, the Moon Sage: "… target player controls."
+        // (you too, CR 115.1)
+        Ltr.DRAW_FOR_EACH_TARGET_PLAYER_CONTROLS.matchEntire(sentence)?.let { m ->
             val noun = Filters.noun(m.groupValues[1]) ?: return@let
-            val opponent = ltrNewSlotName(context, "opponent")
-            context.targets += TargetSlot(opponent, TargetKind.Players(PlayerFilter.Opponent), min = Value.Fixed(1), max = Value.Fixed(1))
+            val player = ltrNewSlotName(context, m.groupValues[2])
+            context.targets += TargetSlot(player, TargetKind.Players(if (m.groupValues[2] == "player") PlayerFilter.Any else PlayerFilter.Opponent),
+                min = Value.Fixed(1), max = Value.Fixed(1))
             return listOf(Step.Do(Effect.Draw(Players.You, Value.Count(Objects.Each(Filters.all(noun,
-                ObjectFilter.ControlledBy(PlayerFilter.Is(Players.Target(opponent)))))))))
+                ObjectFilter.ControlledBy(PlayerFilter.Is(Players.Target(player)))))))))
         }
         // ltr chunk 04: "Tap up to X target nonland permanents." (X defined by the ability's "where X is")
         Ltr.TAP_UP_TO_X_TARGET.matchEntire(sentence)?.let { m ->

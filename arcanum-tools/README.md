@@ -55,7 +55,9 @@ Adding a set to Arcanum: follow [set-work/README.md](set-work/README.md).
   keywords count, and modal abilities never do. `./scripts/gradle.sh :arcanum-tools:coveredShapes`
 - `parserExplain`: for an oracle text, which lines, sentences and clauses read alone (in carrier sentences, through the parser's public API), the first unread clause and
   up to 8 nearest rules as `file:line` by the words they share. At most 30 lines. `./scripts/gradle.sh :arcanum-tools:parserExplain --args='"<text>"'`
-- `setPlan`: writes `~/projects/atw-cache/set-plans/CODE/` from the pinned file, as `parserMetrics --set`: `plan.tsv` (each card's verdict `UNREAD`, `TEST` or `REPEAT`,
+- `setPlan`: writes `~/projects/atw-cache/set-plans/CODE/` from the pinned file, as `parserMetrics --set`: `plan.tsv` (each card's verdict `UNREAD`, `TEST`, `REPEAT`,
+  `SUPPORTED`: on `supported-cards.txt` and playing fully, or `COMES`: in the chunks or names of another plan that isn't done; the last two are in no chunk
+  or audit, and `left-out.md` lists them as the set prints them;
   the reason and shape ids; `CardVerdict.kt` has the conditions, and whatever can't be judged is `TEST`), `chunks/NN.md`, `digest.md`, `difficult.md`, `notes.md` and `audit/`
   (`batch-NN.md`, plus `seeded.tsv`: about 8% of entries are deliberately wrong copies, the same for one card list). A rerun keeps `notes.md`, and the audit once it has results.
   Needs `coveredShapes` first. `./scripts/gradle.sh :arcanum-tools:setPlan --args=MOM`
@@ -69,7 +71,8 @@ Every tool here that reads real cards reads one MTGJSON AllPrintings file, the h
 stops with one message: put the pinned file there (its version and checksum named), or move the pin. Nothing else is downloaded.
 
 `supported-cards.txt` beside `supported-sets.txt` lists cards supported one by one, by name (the host's catalog marks a card supported when it
-is in a supported set or on this list, and nothing of it is left to the players); the tools read it only as the cube's stand-in (below).
+is in a supported set or on this list, and nothing of it is left to the players); the tools read it as the cube's stand-in (below) and to leave its cards out of a later
+set's plan (`setPlan`).
 
 `parserDiff` and `parserMetrics` read the pinned file and `~/projects/atw-cache/arcanum-cube-cards.json` (or `-Pcube=`; without that file, as in a fresh
 clone, the names in `supported-cards.txt` are the cube, with no cards read from a list of their own) and write to

@@ -4,7 +4,7 @@
 # unless the current one is already of that commit, so set-tests.sh --diff shows only this branch's changes.
 # Run from the set's worktree root. Exit 0 done or nothing to do; 2 not in the set's worktree or uncommitted changes;
 # 4 conflict with master (merge aborted: `git merge master`, resolve it, a parser VERSION conflict taking the higher
-# number plus one, commit, then run this again); 1 the snapshot failed. A conflict only on the parser's VERSION line
+# number plus one, commit, then run this again); 1 the snapshot or the chunk check failed. A conflict only on the parser's VERSION line
 # (OracleParser.kt, that line its only conflict) is resolved so, without stopping (scripts/lib/version-merge.py), and one
 # only in the parser's rule lists (Sentences.kt, Phrases.kt) where both sides only added lines by keeping both additions
 # (scripts/lib/additions-merge.py), as the merge gate resolves them; also when one merge has both.
@@ -13,9 +13,11 @@
 # VERSION line, is resolved as in the gate too: master's is taken and recorded again from the merge's test cards, unless
 # the branch changed one of its hand-edited sets (scripts/lib/test-card-fixture.py). That is a build, which can wait an
 # hour for a slot ($ATW_GRADLE_SLOT, default gradle-slot.sh); if it fails, 4 as for any other conflict, saying why.
-#   sync-master.sh <CODE>
+# With a chunk's number (03, 03a), a worker's start on it: cards another plan did or is doing leave it (chunk-recheck.py).
+#   sync-master.sh <CODE> [<chunk>]
 set -u
-[ $# = 1 ] || { echo "Usage: sync-master.sh <CODE>" >&2; exit 2; }
+[ $# = 1 ] || [ $# = 2 ] || { echo "Usage: sync-master.sh <CODE> [<chunk>]" >&2; exit 2; }
+chunk=${2:-}
 code=$(echo "$1" | tr 'A-Z' 'a-z'); CODE=$(echo "$1" | tr 'a-z' 'A-Z'); branch=set/$code
 T=$(cd "$(dirname "$0")" && pwd)
 # set/<code>-next: the next chunk's worktree, while set/<code> waits in the merge queue
@@ -79,6 +81,8 @@ else
   how=$(python3 "$T/../../../scripts/lib/version-both.py" .) || echo "Checking the parser's VERSION after the merge failed; check it by hand" >&2
   [ -z "$how" ] || echo "Raised the parser's VERSION, both sides had the same: $how"
 fi
+# After the merge, which brings the newest supported-cards.txt.
+if [ -n "$chunk" ]; then python3 -I "$T/chunk-recheck.py" "$CODE" "$chunk" || exit 1; fi
 # base-snapshot.sh records which commit a --from snapshot is of; retake it only when master differs from that.
 ref=$HOME/projects/atw-cache/set-plans/$CODE/parser-base.ref
 if [ "$(cat "$ref" 2>/dev/null)" = "$(git rev-parse master)" ]; then

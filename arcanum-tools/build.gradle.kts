@@ -34,6 +34,8 @@ tasks.test {
     inputs.dir(rootProject.file("arcanum-engine/src/commonTest")).withPropertyName("engineTests").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.files(File(System.getProperty("user.home"), "projects/atw-cache/all-card-names.txt")).withPropertyName("realCardNames")
         .withPathSensitivity(PathSensitivity.NONE)
+    // ChunkRecheckTest runs it.
+    inputs.file("set-work/bin/chunk-recheck.py").withPropertyName("chunkRecheck").withPathSensitivity(PathSensitivity.NONE)
 }
 
 

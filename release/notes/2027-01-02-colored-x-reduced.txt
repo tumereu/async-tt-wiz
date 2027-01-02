@@ -1,0 +1,1 @@
+3: Rules fix: cost reductions now also lower an X that may be paid only with certain colors of mana.

@@ -6,7 +6,7 @@
 # that plus what the running ones asked for fits $L/build-memory-gb (default 28), and that plus what the build cgroup
 # really uses fits the cgroup's cap ($cap). The first is more than the cap because peaks are short and seldom meet: two
 # large builds side by side, each peaking at 10-12 GB, used 13 GB on average and 20 at most; a small one beside them cost
-# the merge gate its compiler within the hour (2027-01-02), so that no longer fits. It starts in one of 4 slots
+# the merge gate its compiler within the hour (2027-01-02), so that no longer fits. It starts in one of 5 slots
 # ($L/heavy-<n>.lock, held while it runs; $L/heavy-<n>.need says what it asked for).
 # Waiters take turns by their tickets in $L/queue, oldest first; the merge gate (one at a time, under the merge lock) is
 # always first. Every caller gets the same limits: when each brought its own (ARCANUM_GRADLE_SLOTS, now ignored), a
@@ -30,22 +30,27 @@ fi
 L=${ATW_LOCKS:-$HOME/projects/atw-cache/locks}
 Q=$L/queue
 mkdir -p "$Q"
-slots=4
+slots=5
 total=$(cat "$L/build-memory-gb" 2>/dev/null); [[ $total =~ ^[1-9][0-9]*$ ]] || total=28
 cap=24
 poll=${ATW_SLOT_POLL:-5} stall=${ATW_BUILD_STALL:-1800}
 begin=$SECONDS; end=$((SECONDS + 10800))
 
-# What the build asks for, in GB, and its Kotlin daemon's heap. Large: whole suites, and anything that compiles the app,
-# the server or Wasm. Small: the Arcanum and shared modules' compiles, tools (setSupport and parseParity peaked at 6)
-# and chosen test classes.
-need=8 heap=6g suite=0 filtered=0 option=
+# What the build asks for, in GB, and its Kotlin daemon's heap. Large: anything that compiles the app, the server or Wasm,
+# and runs of everything. Small: the Arcanum and shared modules' compiles, whole suites and tools. Compiling the whole
+# parser and engine test suites, the largest small one, takes 4.1 GB for the Kotlin daemon (at most 2.7 GB of its heap in
+# use after a collection) and under 1 for Gradle's; their three test JVMs, which run once the Kotlin daemon has shut
+# itself down (gradle.properties), take less (measured 2027-01-02). With 2800 MB that compile spent its time collecting
+# garbage: when the suites have grown so far that 3500 does too, raise it, and need with it.
+# Gradle's own heap, $own: no build here had more than 430 MB in use in it, but R8 (release builds) needs gradle.properties' 3g.
+need=5 heap=3500m own=1536m suite=0 filtered=0 option=
 for a in "$@"; do
   if [ "$option" = --tests ]; then option=$a; continue; fi
   option=$a
   case $a in
     --tests|--tests=*) filtered=1 ;;
     :androidApp:testDebugUnitTest|androidApp:testDebugUnitTest) suite=1 need=12 heap=7g ;;
+    *Release*|*PersonalTest*) need=12 heap=7g own=3g ;;
     -*) ;;
     *[wW]asm*|*webApp:*|*e2e:*|*androidApp:*|*app-ui:*|*app-engine:*|*server:*|*client-storage:*) need=12 heap=7g ;;
     test|jvmTest|check|build|assemble*) need=12 heap=7g ;;
@@ -54,8 +59,6 @@ done
 ((filtered)) && suite=0
 ((suite)) && need=14 # its four test JVMs: 13.3 GB in the merge gate (2027-01-02)
 case " $* " in *" help "|*" checkFeatureCatalog ") [[ " $* " == *" :"* ]] || need=3 ;; esac # these compile nothing
-args=" $* "
-case ${args//:jvmTest --tests/} in *:arcanum-parser:jvmTest*|*:arcanum-engine:jvmTest*) need=12 heap=7g ;; esac # without a filter of its own
 ((need <= total)) || need=$total
 ((need <= cap)) || need=$cap
 
@@ -160,14 +163,20 @@ exec 5>&-
 ((SECONDS - begin > 0)) && echo "gradle-slot: waited $((SECONDS - begin))s for a build slot" >&2
 
 mkdir -p "$L/kotlin-$slot" "$L/gradle-$slot"
+jvmargs=$(sed -n "s/^org\.gradle\.jvmargs=//p" gradle.properties | sed "s/-Xmx[^ ]*/-Xmx$own/")
+# An idle Gradle daemon with another heap can't be used by this build: it only holds memory.
+for p in $(gradle_daemon "$slot"); do
+  tr '\0' '\n' 2>/dev/null <"/proc/$p/cmdline" | grep -qxF -- "-Xmx$own" || stop "$p"
+done
 # The slot's Gradle daemon is found only through a registry of its own: in the shared one, builds took over each other's
 # daemons, and the Kotlin connections left in them (the Kotlin folder, a -D, doesn't keep daemons apart). The error
 # file's name marks it on its command line, which shows no -D.
+# ATW_KOTLIN_MARK: JVM arguments by which a caller (the merge gate, the full verify) finds its own Kotlin daemon.
 # No fallback: without its daemon Kotlin compiled inside Gradle's smaller heap, which ran out after minutes or hours, or
 # "passed" with no classes and so no tests (2026-12-24); now the build fails at once and runs again below.
 set -- "-Dorg.gradle.daemon.registry.base=$L/gradle-$slot" \
-  "-Dorg.gradle.jvmargs=$(sed -n 's/^org\.gradle\.jvmargs=//p' gradle.properties) -XX:ErrorFile=$L/kotlin-$slot/hs_err_%p.log -Dkotlin.daemon.custom.run.files.path.for.tests=$L/kotlin-$slot" \
-  "-Pkotlin.daemon.jvmargs=-Xmx$heap" -Pkotlin.daemon.useFallbackStrategy=false "$@"
+  "-Dorg.gradle.jvmargs=$jvmargs -XX:ErrorFile=$L/kotlin-$slot/hs_err_%p.log -Dkotlin.daemon.custom.run.files.path.for.tests=$L/kotlin-$slot" \
+  "-Pkotlin.daemon.jvmargs=-Xmx$heap -XX:+UseG1GC${ATW_KOTLIN_MARK:+ $ATW_KOTLIN_MARK}" -Pkotlin.daemon.useFallbackStrategy=false "$@"
 
 working() { # a test JVM, or a tool the build started, is running: silence is no hang
   local g c

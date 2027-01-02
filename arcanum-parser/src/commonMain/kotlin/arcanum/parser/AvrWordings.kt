@@ -17,4 +17,13 @@ internal object Avr {
     val IF_PAIRED_THAT_CREATURE_GETS = Regex("""If it's paired with a creature, that creature (?:also )?gets ([+-]\d+)/([+-]\d+) until end of turn\.""")
     // chunk 03: Flowering Lumberknot
     val PAIRED_WITH_SOULBOND = Regex("""it's paired with an? (.+ with soulbond)""")
+    // chunk 03b: Primal Surge
+    val IF_YOU_DO_REPEAT = Regex("""(.+?\.) (If (?:it|that card)'s an? [^.]+?, you may [^.]+\.) If you do, repeat this process\.""")
+    // chunk 03b: Fettergeist
+    val PAY_MANA_FOR_EACH = Regex("""Pay ((?:\{[^}]+\})+) for each (.+)""")
+    // chunk 03b: Burn at the Stake
+    val TAP_ANY_NUMBER_COST = Regex("""tap any number of untapped (.+?) you control""")
+    // chunk 03b: Bruna, Light of Alabaster
+    val MAY_ATTACH_TO_IT_AND_MAY_PUT_ATTACHED = Regex("""You may attach to it any number of (.+?) on the battlefield and """ +
+        """you may put onto the battlefield attached to it any number of (.+?) that could enchant it from your (graveyard and/or hand|hand and/or graveyard|graveyard|hand)\.""")
 }

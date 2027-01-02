@@ -2358,7 +2358,11 @@ internal class Sentences(
             // dsk chunk 10: an "or" between nouns stays in its option ("sacrifice a creature or enchantment or pay {2}")
             val options = (if (BEHOLD_COST.matches(m.groupValues[1].replaceFirstChar { it.uppercase() })) listOf(m.groupValues[1])
                 else m.groupValues[1].split(LazyRegexes.OR_BEFORE_COST_VERB_LONG)).map { option ->
-                Cost(option.split(" and ").map { costPart(it.replaceFirstChar { c -> c.uppercase() }) ?: return null }.flatten())
+                // avr chunk 03b: "tap any number of untapped creatures you control" ("tapped this way" afterwards: these, CR 608.2h); no cost of other abilities so
+                // far: elsewhere these words are an effect's, or a reduction's
+                Cost(option.split(" and ").map { part -> Avr.TAP_ANY_NUMBER_COST.matchEntire(part)?.let { t ->
+                    listOf(CostPart.TapObjects(CostObjects.Choose(Filters.noun(t.groupValues[1]) ?: return null, count = null), bind = "tapped"))
+                } ?: costPart(part.replaceFirstChar { c -> c.uppercase() }) ?: return null }.flatten())
             }
             val cost = options.singleOrNull() ?: Cost(listOf(CostPart.OneOf(options)))
             // ktk sweep: "remove one or more … counters": X can't be 0 (CR 107.3), as in an activation cost
@@ -4737,6 +4741,10 @@ internal class Sentences(
         }
         // chunk 36: "pay {1}" (in "you may pay {1} and discard a card")
         PAY_MANA.matchEntire(text)?.let { m -> ManaCost.parse(m.groupValues[1])?.let { return listOf(CostPart.Mana(it)) } }
+        // avr chunk 03b: "pay {1} for each other creature you control" (counted once, as it is paid, CR 608.2h)
+        Avr.PAY_MANA_FOR_EACH.matchEntire(text)?.let { m ->
+            return listOf(CostPart.Mana(ManaCost.parse(m.groupValues[1]) ?: return null, times = perEach(m.groupValues[2]) ?: return null))
+        }
         // chunk 14: "Flashback—{R}{R}, Discard X cards.": X in a cost of the card's own keyword is the X chosen as the
         // spell is cast (CR 107.3a, Value.CastX). Keyword costs are read with only "this card" as the self name; an
         // activated ability's X stays unread here.
@@ -7732,7 +7740,36 @@ internal class Sentences(
             return listOf(Step.Do(Effect.Move(card, Destination(Zone.Battlefield, tapped = true, controller = Players.You, attacking = arcanum.api.AttackTarget.Chosen),
                 postBind = "returned")))
         }
-        return frfEffect(sentence, context)
+        return avrEffect(sentence, context) ?: frfEffect(sentence, context)
+    }
+
+    /** avr: single-sentence effects; regexes in [Avr]. */
+    private fun avrEffect(sentence: String, context: Context): List<Step>? {
+        // chunk 03b: Bruna, Light of Alabaster: two choices, each made or not without the other, in this order (CR 608.2c): an Aura attached by the first
+        // may change what can enchant it. Only what can be attached to it is offered (CR 303.4i, 701.3b); nothing is targeted (CR 115.10a)
+        Avr.MAY_ATTACH_TO_IT_AND_MAY_PUT_ATTACHED.matchEntire(sentence)?.let { m ->
+            val it = triggerIt?.first ?: context.it ?: Objects.Self
+            val zones = m.groupValues[3].split(" and/or ").map { zone -> ObjectFilter.InZone(if (zone == "hand") Zone.Hand else Zone.Graveyard) }
+            val cards = Filters.all(Filters.noun(m.groupValues[2]) ?: return null, zones.singleOrNull() ?: ObjectFilter.Or(zones), ObjectFilter.OwnedBy(PlayerFilter.You))
+            fun choose(from: ObjectFilter, bind: String) =
+                Step.Choose(arcanum.api.Choice.Objects(attachableTo(from, it), min = Value.Fixed(0), max = null), bind = bind, chooser = Players.You)
+            return listOf(choose(Filters.noun(m.groupValues[1]) ?: return null, "attached"), Step.Do(Effect.Attach(Objects.Bound("attached"), Recipients(objects = it))),
+                choose(cards, "put"), Step.Do(Effect.Move(Objects.Bound("put"), Destination(Zone.Battlefield, attachedTo = Recipients(objects = it)))))
+        }
+        return null
+    }
+
+    /** avr: wordings of several sentences read as a whole; regexes in [Avr]. */
+    private fun avrWhole(text: String, context: Context): List<Step>? {
+        // chunk 03b: Primal Surge: the whole process again while this run's card was of that kind and the player did it (CR 608.2c, 118.12): whether
+        // they did is known by name from the run before, too, when this run didn't ask
+        Avr.IF_YOU_DO_REPEAT.matchEntire(text)?.let { m ->
+            val first = effect(m.groupValues[1], context) ?: return null
+            val may = effect(m.groupValues[2], context)?.singleOrNull() as? Step.If ?: return null
+            val did = (may.then.singleOrNull() as? Step.Pay)?.bind?.takeIf { may.otherwise.isEmpty() } ?: return null
+            return listOf(Step.RepeatWhile(first + may, arcanum.api.Condition.And(listOf(may.condition, arcanum.api.Condition.Did(did)))))
+        }
+        return null
     }
 
     /** frf: single-sentence effects; regexes in [Frf]. */
@@ -21579,6 +21616,7 @@ internal class Sentences(
             ?: tryWhole(::houWhole) /* hou */
             ?: tryWhole(::jouWhole) /* jou */
             ?: tryWhole(::oriWhole) /* ori */
+            ?: tryWhole(::avrWhole) /* avr */
             else null
         if (whole == null) while (context.targets.size > wholeFrom) context.targets.removeAt(context.targets.lastIndex)
         return whole
@@ -45191,7 +45229,8 @@ internal class Sentences(
         // tdm chunk 11: "During your turn, spells you cast cost {1} less to cast for each creature you control with power 4 or greater." (CR 601.2f)
         // one chunk 09: without "During your turn", and "for each oil counter on this artifact"
         Tdm.DURING_YOUR_TURN_SPELLS_COST_LESS_FOR_EACH.matchEntire(line)?.let { m ->
-            val spells = Filters.noun(m.groupValues[2].replaceFirstChar { it.lowercase() }) ?: return null
+            // avr chunk 03b: a creature type keeps its capital ("Angel spells and Human spells you cast")
+            val spells = Filters.noun(m.groupValues[2].replaceFirstChar { it.lowercase() }) ?: Filters.noun(m.groupValues[2]) ?: return null
             val each = perEach(m.groupValues[4]) ?: MomPhrases.value(m.groupValues[4]) ?: vowTypesSharedWithExiled(m.groupValues[4]) /* vow */ ?: return null
             return Ability.Static(listOf(Mechanic.CostChange(spells, arcanum.api.CostChange.Less(ManaCost.parse(m.groupValues[3]) ?: return null, each))),
                 affects = Affected.Objects(Objects.Self), condition = arcanum.api.Condition.YourTurn.takeIf { m.groupValues[1].isNotEmpty() })

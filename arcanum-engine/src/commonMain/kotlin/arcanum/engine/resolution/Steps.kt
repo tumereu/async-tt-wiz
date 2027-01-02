@@ -163,6 +163,14 @@ internal object Steps {
      * can't be done with a choice isn't offered there either (CR 608.2d, 701.21a, 118.12). */
     fun run(scope: Scope, step: Step) = run(scope, step, after = if (step is Step.Choose) afterOwnStep(scope, step) else emptyList())
 
+    // avr chunk 03b
+    /** The step [at] of [process] on its own, as [Resolution] runs a repeated process; returns where the process goes on, null when it has ended. */
+    fun runOf(scope: Scope, process: Step.RepeatWhile, at: arcanum.engine.decision.Continuation.Repeating): arcanum.engine.decision.Continuation.Repeating? {
+        run(scope, process.steps[at.step], after = process.steps.drop(at.step + 1))
+        if (at.step < process.steps.lastIndex) return at.copy(step = at.step + 1)
+        return at.copy(times = at.times + 1, step = 0).takeIf { it.times < REPEAT_LIMIT && scope.holds(process.condition) }
+    }
+
     /** akh chunk 05: when [step] is one of the resolving item's own steps ([Resolution.stepsOf], the same step objects), those after it. */
     private fun afterOwnStep(scope: Scope, step: Step): List<Step> {
         val steps = scope.cause.item?.let { Resolution.stepsOf(it) } ?: return emptyList()
@@ -298,7 +306,7 @@ internal object Steps {
     private const val CHOSEN_NAMES = "\$chosen-names:"
 
     /** The most times a [Step.RepeatWhile] repeats in one resolution. */
-    private const val REPEAT_LIMIT = 1000
+    const val REPEAT_LIMIT = 1000
 
     /** The prompt of an optional step (API review 3): its sentence of the resolving ability's printed text. */
     private fun mayText(scope: Scope, step: Step): String {

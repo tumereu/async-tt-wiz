@@ -1956,6 +1956,8 @@ internal object Actions {
             redirected += d.copy(recipient = to, amount = moved) to used.toSet()
             return if (d.amount > moved) d.copy(amount = d.amount - moved) else null
         }
+        // avr chunk 03b: worked out once, for what it prevents and for its additional effect (CR 615.5): [ofThis] counts this damage as met each time
+        val ofEach = if (p is Prevention.Amount && !cantBePrevented) p.each?.let(::ofThis) else null
         if (p is Prevention.Amount && p.additional != null) {
             val steps = p.additional.steps
             val once = "EventObject(" !in steps.toString()
@@ -1963,7 +1965,7 @@ internal object Actions {
             prevented[r.key] = (prevented[r.key] ?: 0) + d.amount
             // iko chunk 04: the damage it actually prevents, none of damage that can't be prevented (CR 615.5, 615.12), named for "for each 1
             // damage prevented this way"
-            val actually = if (cantBePrevented) 0 else p.each?.let(::ofThis) ?: d.amount
+            val actually = if (cantBePrevented) 0 else ofEach ?: d.amount
             val preventedKey = "${r.key}:prevented"
             prevented[preventedKey] = (prevented[preventedKey] ?: 0) + actually
             // reaudit cr 07, CR 615.13, 603.12: "When damage is prevented this way, …" triggers only when the effect prevented some damage, none
@@ -1991,7 +1993,7 @@ internal object Actions {
         val left = when (p) {
             is Prevention.Protection -> 0
             is Prevention.ShieldCounter -> 0
-            is Prevention.Amount -> p.each?.let { each -> d.amount - ofThis(each) } ?: 0
+            is Prevention.Amount -> ofEach?.let { d.amount - it } ?: 0
             is Prevention.Shield -> {
                 val shield = act.state.effects[p.effect] ?: return d
                 val has = shield.amountLeft ?: return d

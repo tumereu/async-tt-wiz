@@ -407,6 +407,8 @@ class M12Chunk03aUnreadScenariosTest {
             // the turn first: a summoning-sick creature came under its controller's control in the turn under way
             turn(number = 2, active = bob, priority = alice)
             bob.battlefield(boar, tapped = tapped, sick = !tapped)
+            // able to attack, so that Bob is asked; nothing requires it to
+            bob.battlefield(ox)
             alice.activates(singer, target = boar)
             playOut()
             advanceTo(TurnStep.DeclareAttackers)

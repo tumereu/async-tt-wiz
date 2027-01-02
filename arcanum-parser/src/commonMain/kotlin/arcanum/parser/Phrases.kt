@@ -2719,11 +2719,12 @@ internal object Tokens {
             return (Numbers.count(m.groupValues[1]) ?: return null) to TokenSpec.Predefined(m.groupValues[2])
         }
         // war chunk 02: "a 2/2 Citizen creature token that's all colors", "a 3/3 Kavu creature token with trample that's all colors": the
-        // colours follow the token, none precede its type (CR 105.1, 111.3)
-        val allColors = ALL_COLORS.find(text)
-        val m = COUNTED.matchEntire(allColors?.let { text.removeRange(it.range) } ?: text) ?: return null
+        // colours follow the token, none precede its type (CR 105.1, 111.3); ala chunk 03: "an 8/8 Beast creature token that's red, green, and white"
+        val after = COLORS_AFTER.find(text)
+        val colorsAfter = after?.let { a -> if (a.groupValues[1] == "all colors") Color.all else COLOR_WORD.findAll(a.groupValues[1]).map { COLORS.getValue(it.value) }.toList() }
+        val m = COUNTED.matchEntire(after?.let { text.removeRange(it.range) } ?: text) ?: return null
         val count = Numbers.count(m.groupValues[1]) ?: return null
-        val token = defined("a " + m.groupValues[2] + " token", allColors = allColors != null) ?: return null
+        val token = defined("a " + m.groupValues[2] + " token", colorsAfter) ?: return null
         // znr chunk 06: 'with "This token can't block" and "At the beginning of your upkeep, this token deals 1 damage to you."' (each its own
         // ability, CR 111.4)
         val quotedList = QUOTED_LIST.matchEntire(m.groupValues[3])?.let {
@@ -2746,12 +2747,12 @@ internal object Tokens {
         return count to token.copy(face = token.face.copy(abilities = keywords))
     }
 
-    /** [allColors]: the token is "all colors" and no colour word precedes its type (CR 105.1). */
-    fun defined(text: String, allColors: Boolean = false): TokenSpec.Defined? {
-        val m = (if (allColors) UNCOLORED_TOKEN else TOKEN).matchEntire(text) ?: return null
+    /** [colorsAfter]: the colours that words after the token give it ("that's all colors"); no colour word precedes its type then (CR 105.1). */
+    fun defined(text: String, colorsAfter: List<Color>? = null): TokenSpec.Defined? {
+        val m = (if (colorsAfter != null) UNCOLORED_TOKEN else TOKEN).matchEntire(text) ?: return null
         // chunk 26: "colorless" has no colour indicator colours (CR 105.2c)
         val colors = when {
-            allColors -> Color.all
+            colorsAfter != null -> colorsAfter
             m.groupValues[2] == "colorless" -> emptyList()
             else -> m.groupValues[2].split(" and ").map { COLORS[it] ?: return null }
         }
@@ -2785,7 +2786,10 @@ internal object Tokens {
     private val TOKEN = Regex("""an? (\d+/\d+|X/X|X/\d+|\d+/X) (\w+(?: and \w+)?) ([A-Z][A-Za-z ]+? creature) token""")
     // war chunk 02: [TOKEN] with no colour word (the empty second group keeps its groups' numbers)
     private val UNCOLORED_TOKEN = Regex("""an? (\d+/\d+|X/X|X/\d+|\d+/X) ()([A-Z][A-Za-z ]+? creature) token""")
-    private val ALL_COLORS = Regex(""" that(?:'s| are) all colors$""")
+    private val COLOR_WORD = Regex("white|blue|black|red|green")
+    /** What a token's colours are when they follow it: all of them, or two or more by name ("red, green, and white"). */
+    const val COLORS_NAMED_AFTER: String = """all colors|(?:white|blue|black|red|green)(?:(?:, and|,| and) (?:white|blue|black|red|green))+"""
+    private val COLORS_AFTER = Regex(""" that(?:'s| are) ($COLORS_NAMED_AFTER)$""")
     private val COLORS = mapOf("white" to Color.White, "blue" to Color.Blue, "black" to Color.Black, "red" to Color.Red, "green" to Color.Green)
 
     /** dsk chunk 13: a colour word ("red"). */

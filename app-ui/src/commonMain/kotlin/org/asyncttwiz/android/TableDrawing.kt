@@ -40,6 +40,8 @@ fun TableScene.combatBandBounds(): TableBounds? {
 fun DrawScope.drawTable(scene: TableScene, viewer: String, turnPlayer: String, preview: TableGesturePreview,
     alphas: Map<String, Float> = emptyMap(), artwork: Map<String, ImageBitmap> = emptyMap(),
     cache: TableDrawCache, presenceDot: PresenceDot? = null,
+    /** TRN-172: the player at the device when the table is drawn from another one's side ([TableRuntimeHooks.account]). */
+    account: String? = null,
     /** Automatum cast (I-D6): legal targets glow violet: cards by card id (and their Stack entries and combat copies),
      * players by their life square's id. */
     glow: Set<String> = emptySet(),
@@ -270,7 +272,7 @@ fun DrawScope.drawTable(scene: TableScene, viewer: String, turnPlayer: String, p
                 // WEB-016: a desktop seat header's larger life square has a number as much larger (the phone's square is 48)
                 centeredText(i.value, b, 24f * b.height / TablePresentation.Landscape.LIFE)
                 paint.color = NativeColors.DKGRAY; paint.textSize = 11 * density; paint.isFakeBoldText = false
-                if (presenceDot != null && i.owner != viewer) {
+                if (presenceDot != null && i.owner != (account ?: viewer)) {
                     // Opponent presence: inside the top-right corner, clear of the status dot/bubble below the square.
                     val center = xy(b.right - 7f, b.y + 7f)
                     drawCircle(Color.White, 4.5f * density, center)

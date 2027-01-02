@@ -3,9 +3,9 @@
 # takes it, on a throwaway repository. Gradle's slot command is a stub (it notes each stage: the lanes in the merge it runs
 # on and its tasks; it fails while the merge holds a FAIL file or the lane that $BREAKS names, and sleeps while $SLOW holds
 # seconds), and so is pgrep (it finds only the pids in $DAEMONS, the case daemon's stand-ins, so no real Kotlin daemon is
-# ever stopped); HOME, the locks, the logs and the verify worktree are the test's own, so the real gate, its lock and the build slots are never touched. A stage takes about 10 s (the gate looks
-# at a running build every 10 s), about 6 minutes in all; runs of different cases can go side by side. A failed run keeps
-# its folder (named at the end) for a look.
+# ever stopped); HOME, the locks, the logs and the verify worktree are the test's own, so the real gate, its lock and the build slots are
+# never touched. Runs of different cases can go side by side: all of them in about a minute. A failed run keeps its folder
+# (named at the end) for a look.
 # The cases version to sync test how the parser's conflicts are resolved (its VERSION, rules both sides added to a list),
 # in the gate and in set work's sync-master.sh (a set branch's worktree; its base snapshot is already master's, so no
 # snapshot is taken). The cases fixture and sync_fixture test how the generated test-card fixture is recorded again, in both

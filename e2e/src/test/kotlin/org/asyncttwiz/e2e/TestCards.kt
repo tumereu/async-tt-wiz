@@ -478,6 +478,8 @@ object TestCards {
     /** CMB-108 (CR 509.1a): a free sorcery whose caster chooses the other player's blocks this turn, each creature if able. */
     val drill = card("Ember Drill", "Sorcery", "{0}",
         "Creatures your opponents control block this turn if able, and you choose how those creatures block.")
+    /** TRN-172 (CR 724.1): a free sorcery whose caster controls the other player during their next turn. */
+    val sway = card("Ember Sway", "Sorcery", "{0}", "You control target opponent during their next turn.")
     /** A free Aura (D1: an enchanted creature beside an identical one, told apart on the table). */
     val mantle = card("Ember Mantle", "Enchantment — Aura", "{0}", "Enchant creature\nEnchanted creature gets +1/+1.")
     /** A free edict (D1: the other player picks their creature to sacrifice on the table). */

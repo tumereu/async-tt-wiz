@@ -66,8 +66,10 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
     val automatumWork = LocalAutomatumWork.current
     val shortNote = rememberShortNote()
     val playId = live.playId
-    val toolkit = remember(controller, game.id, playId, accountId) {
-        TableToolkitController(accountId, { controller.table.value.board?.takeIf { it.playId == playId && it.gameId == game.id } },
+    // TRN-172, CMB-108: the side the table is drawn from: another player's while this one makes their decisions
+    val seat = live.engine?.viewer?.value ?: accountId
+    val toolkit = remember(controller, game.id, playId, accountId, seat) {
+        TableToolkitController(seat, { controller.table.value.board?.takeIf { it.playId == playId && it.gameId == game.id } },
             { game.id !in controller.table.value.reconnectingGames && routes.canAct() && routes.review == null },
             { action, _ -> routes.local(listOf(action)) },
             ending = { intent -> engineEnding(routes, intent) },
@@ -75,7 +77,7 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
             playBatch = { actions, requestId -> routes.local(actions, requestId) },
             automatumWork = automatumWork, tokenArt = tokenArt, engine = routes,
             // TRN-064: Concede whenever the player is at the table, their move or not
-            atTable = { game.id !in controller.table.value.reconnectingGames && routes.review == null })
+            atTable = { game.id !in controller.table.value.reconnectingGames && routes.review == null }, account = accountId)
     }
     // I-D43: problem and crash reports carry this game's device bundle while it is the latest open
     DisposableEffect(controller, game.id) {
@@ -97,6 +99,7 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
     LaunchedEffect(locked) { if (locked) { toolkit.dismiss(); toolkit.peek(null) } }
     val names = remember(game) { mapOf(game.inviter.accountId to game.inviter.username, game.recipient.accountId to game.recipient.username) }
     routes.opponentName = org.asyncttwiz.automatum.PlayerNames.of(names, shown.opponent.value, "The other player", "EngineTableScreen")
+    routes.ownName = org.asyncttwiz.automatum.PlayerNames.of(names, accountId, "The other player", "EngineTableScreen")
     val playbackPreferences = rememberHistoryPlaybackPreferences(accountId)
     val playbackPause by playbackPreferences.pauseState()
     // HIS-075: the event chip
@@ -452,6 +455,8 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
         // A held key repeats only the timeline's steps
         if (key.repeat && action != HotkeyAction.Previous && action != HotkeyAction.Next) return@Listen true
         val opponent = shown.opponent.value
+        val side = play.engine?.viewer?.value ?: accountId
+        val across = if (side == opponent) accountId else opponent
         fun pile(owner: String, zone: PlayZone) = play.board.containers.firstOrNull { it.zone == zone && it.accountId == owner }?.id
             ?.let { toolkit.openPublicPile(it); true } ?: false
         val events = timeline
@@ -462,10 +467,10 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
             HotkeyAction.Undo -> did("Undo", hotkeys.undo.tap?.invoke() != null)
             HotkeyAction.Fit -> did("zoom to fit", toolkit.fitTable?.invoke() != null)
             HotkeyAction.Stack -> did("Stack list", CombatStackRules.stack(play.board).cards.isNotEmpty().also { if (it) toolkit.stackContents() })
-            HotkeyAction.Graveyard -> did("own graveyard", pile(accountId, PlayZone.GRAVEYARD))
-            HotkeyAction.Exile -> did("own exile", pile(accountId, PlayZone.EXILE))
-            HotkeyAction.OpponentGraveyard -> did("the other player's graveyard", pile(opponent, PlayZone.GRAVEYARD))
-            HotkeyAction.OpponentExile -> did("the other player's exile", pile(opponent, PlayZone.EXILE))
+            HotkeyAction.Graveyard -> did("own graveyard", pile(side, PlayZone.GRAVEYARD))
+            HotkeyAction.Exile -> did("own exile", pile(side, PlayZone.EXILE))
+            HotkeyAction.OpponentGraveyard -> did("the other player's graveyard", pile(across, PlayZone.GRAVEYARD))
+            HotkeyAction.OpponentExile -> did("the other player's exile", pile(across, PlayZone.EXILE))
             HotkeyAction.Mode -> did("next response mode", !takingBack && routes.nextResponseMode())
             HotkeyAction.Chat -> did("write in chat", (game.lifecycle == GameLifecycle.ACTIVE).also { if (it) controller.writeChat("the chat key") })
             HotkeyAction.Timeline -> when {
@@ -555,6 +560,8 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
                 // Stack animation step 4's settle, made anew with each board, as one lambda that runs the latest (steadyNodeHook)
                 val settle = steadyNodeHook(stackAnimation.settleHook(scope, play, moveMultiplier, routes.viewPause, gameWaits, motion::key, motion::settled))
                 val gameId = game.id
+                // The side of the board drawn (timeline mode's is always the player's own)
+                val drawnFrom = play.engine?.viewer?.value ?: accountId
                 val hooks = key("table hooks") { TableRuntimeHooks(chat = chatOpener,
                         navigation = hamburger.takeIf { !takingBack }, chatUnread = ChatTabs.buttonUnread(state.chatUnread, podUnread),
                         undo = { routes.undo() }, undoHold = { routes.holdUndo() }, undoShakes = routes.undoShake, undoShakeReason = routes.undoShakeReason,
@@ -575,6 +582,8 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
                         takenBack = reviewPlay == null && shown.transition?.undone != null,
                         sceneVersion = if (reviewPlay != null) null else motion.key(),
                         waitingLine = routes.waitingLine(play).also { line -> if (waitLogged.getAndSet(line) != line) AppLog.info("game", "Wait: $line") },
+                        controlLine = if (reviewPlay == null) routes.controlLine(names) else null,
+                        account = accountId.takeIf { it != drawnFrom },
                         timelinePlayback = when {
                             rewindingBranch -> TimelinePlaybackStatus.REWINDING
                             reviewPlay != null -> if (routes.reviewPlaying) TimelinePlaybackStatus.PLAYING else TimelinePlaybackStatus.PAUSED
@@ -631,7 +640,7 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
                 val steadyHooks = hooksShown[0]?.takeIf { it == hooks } ?: hooks
                 SideEffect { hooksShown[0] = steadyHooks }
                 key(game.id) {
-                    TableSurface(steadyGame, play, accountId, landscape || desktopLayout,
+                    TableSurface(steadyGame, play, drawnFrom, landscape || desktopLayout,
                         if (desktopLayout) dockFocus.table(Modifier.fillMaxSize()) else Modifier.fillMaxSize(), connected = interactive && !locked && reviewPlay == null,
                         onIntent = toolkit::handle, toolkit = toolkit, runtime = steadyHooks)
                 }

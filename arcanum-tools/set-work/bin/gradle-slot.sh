@@ -51,7 +51,8 @@ case " $* " in *" help "|*" checkFeatureCatalog ") [[ " $* " == *" :"* ]] || nee
 ((filtered)) || case " $* " in *:arcanum-parser:jvmTest*|*:arcanum-engine:jvmTest*) need=12 heap=7g ;; esac
 ((need <= total)) || need=$total
 
-daemons() { pgrep -f -- "^[^ ]*/java .*$L/kotlin-$1( |\$)"; } # daemons <slot>: its Gradle and Kotlin daemons
+gradle_daemon() { pgrep -f -- "^[^ ]*/java .*-XX:ErrorFile=$L/kotlin-$1/.*GradleDaemon"; }
+daemons() { gradle_daemon "$1"; kotlin_daemon "$1"; } # daemons <slot>: its Gradle and Kotlin daemons
 kotlin_daemon() { pgrep -f -- "^[^ ]*/java .*KotlinCompileDaemon.*$L/kotlin-$1( |\$)"; }
 stop() { # stop <pids...>: waits until they're gone
   local i
@@ -151,16 +152,19 @@ exec 5>&-
 ((SECONDS - begin > 60)) && echo "$(date -Is) waited $((SECONDS - begin))s for slot $slot ($need GB): $PWD" >>"$L/slot-wait.log"
 ((SECONDS - begin > 0)) && echo "gradle-slot: waited $((SECONDS - begin))s for a build slot" >&2
 
-mkdir -p "$L/kotlin-$slot"
-# The run files' folder is a JVM argument of the Gradle daemon, not a -D of the build: Kotlin reads it once per daemon.
+mkdir -p "$L/kotlin-$slot" "$L/gradle-$slot"
+# The slot's Gradle daemon is found only through a registry of its own: in the shared one, builds took over each other's
+# daemons, and the Kotlin connections left in them (the Kotlin folder, a -D, doesn't keep daemons apart). The error
+# file's name marks it on its command line, which shows no -D.
 # No fallback: without its daemon Kotlin compiled inside Gradle's smaller heap, which ran out after minutes or hours, or
 # "passed" with no classes and so no tests (2026-12-24); now the build fails at once and runs again below.
-set -- "-Dorg.gradle.jvmargs=$(sed -n 's/^org\.gradle\.jvmargs=//p' gradle.properties) -Dkotlin.daemon.custom.run.files.path.for.tests=$L/kotlin-$slot" \
+set -- "-Dorg.gradle.daemon.registry.base=$L/gradle-$slot" \
+  "-Dorg.gradle.jvmargs=$(sed -n 's/^org\.gradle\.jvmargs=//p' gradle.properties) -XX:ErrorFile=$L/kotlin-$slot/hs_err_%p.log -Dkotlin.daemon.custom.run.files.path.for.tests=$L/kotlin-$slot" \
   "-Pkotlin.daemon.jvmargs=-Xmx$heap" -Pkotlin.daemon.useFallbackStrategy=false "$@"
 
 working() { # a test JVM, or a tool the build started, is running: silence is no hang
   local g c
-  for g in $(daemons "$slot"); do
+  for g in $(gradle_daemon "$slot"); do
     for c in $(pgrep -P "$g"); do
       ps -o args= -p "$c" | grep -qvE 'KotlinCompileDaemon|Gradle Worker Daemon|aapt2' && return 0
     done

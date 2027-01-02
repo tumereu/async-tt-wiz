@@ -324,16 +324,20 @@ private sealed interface Op {
 
 private class Started(val effect: ContinuousEffect, val affected: Set<ObjectId>)
 
-internal class LayerRun(private val state: GameState, private val traced: Set<ObjectId> = emptySet()) {
+internal class LayerRun(
+    private val state: GameState, private val traced: Set<ObjectId> = emptySet(),
     /** What this run read beyond objects and characteristics (kept with the view, [ViewCache]). */
-    val reads = ViewReads()
+    val reads: ViewReads = ViewReads(),
+    /** cr 77: whether copy effects are taken as lasting, whatever their durations say ([controllers]). */
+    copiesLast: Boolean = false,
+) {
     /** For [Layers.explain]: each [traced] object's characteristics after layer 1, and each effect that changed them. */
     var base: Map<ObjectId, Characteristics> = emptyMap()
         private set
     val trace = HashMap<ObjectId, MutableList<ExplainedEffect>>()
     /** Every object's characteristics after layer 1 ([ObjectView.base]). */
     private var initial: Map<ObjectId, Characteristics> = emptyMap()
-    private val copiable = Copiable(state, reads)
+    private val copiable = Copiable(state, reads, copiesLast)
 
     /** For [Layers.explain]: the copy effects that apply to [id] (layer 1). */
     fun copies(id: ObjectId): List<AppliedCopy> = copiable.copiesOn(id)
@@ -345,6 +349,14 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
             val o = state.obj(id)?.takeIf { !it.phasedOut } ?: return@flatMap emptyList()
             o.marks.map { arcanum.api.MarkRules.of(it) }.filter { it.abilities.isNotEmpty() }.map { id to it }
         }
+    }
+
+    // cr 77
+    /** Who controls each permanent and spell once layer 2 is done (CR 613.1b), without the layers after it. */
+    fun controllers(): Map<ObjectId, PlayerId> {
+        val board = WorkBoard(state, initialWork(), reads) { copiable.values(it)?.createdBy }
+        runLayer(board, Layer.Control)
+        return board.work.entries.mapNotNull { (id, partial) -> partial.controller?.let { id to it } }.toMap()
     }
 
     fun run(): View {

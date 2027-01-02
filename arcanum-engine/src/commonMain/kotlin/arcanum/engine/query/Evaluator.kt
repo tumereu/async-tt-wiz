@@ -618,6 +618,9 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             // combat (CR 802.2a)
             attackers.mapNotNull { id -> state.combat?.attackers?.firstOrNull { it.id == id } ?: attackedBefore(id) }
                 .mapNotNull { it.defender ?: arcanum.engine.combat.Battles.defender(state, board, it.target) }.distinct()
+                // cr 77, CR 508.5a: one defending player, whom the ability's controller chose ([arcanum.engine.resolution.Resolution.chooseDefending])
+                .let { among -> if (among.size < 2 || players != DEFENDING_ATTACKERS) among
+                    else (ctx.names[DEFENDING_PLAYER] as? arcanum.engine.state.NamedValue.Players)?.ids?.filter { it in among }?.ifEmpty { null } ?: among }
         }
         // mom: the player protecting each battle (CR 310.8)
         is Players.ProtectorOf -> objects(players.battles).mapNotNull { state.obj(it)?.protector }.distinct()
@@ -1731,6 +1734,11 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         const val EXCESS_PREFIX = "\$excess:"
         const val TARGETS_LEGAL_PREFIX = "\$targets-legal:"
         const val SEARCHED_PREFIX = "\$searched:"
+        // cr 77
+        /** The defending player an ability with several to mean was given by its controller as it resolves (CR 508.5a): what [DEFENDING_ATTACKERS]'s is then. */
+        const val DEFENDING_PLAYER = "\$defending-player"
+        /** "Defending player" in an ability triggered by several creatures attacking at once. */
+        val DEFENDING_ATTACKERS = Players.DefendingPlayerOf(Objects.EventObject(arcanum.api.EventRole.Object))
         /** sos: the player ledger key counting resolutions of spells named [name] that player controlled (CR 702.192a). */
         fun resolvedKey(name: String): String = "resolved:$name"
         /** The ledger key counting the extra turns a player has begun (CR 500.7). */

@@ -122,6 +122,10 @@ sealed interface Value {
         /** Rounded up instead ("loses a third of their life, rounded up": the life total divided by three, rounded up, CR 107.1a). */
         val roundUp: Boolean = false,
     ) : Value
+    // m12
+    /** [value] divided by another value [by], rounded down ("X damage divided evenly, rounded down, among any number of targets": X divided by
+     * how many targets there are, CR 107.1a); 0 when [by] is 0 or less. [Quotient] divides by a number the card names. */
+    @Serializable @SerialName("divided-by") data class DividedBy(val value: Value, val by: Value) : Value
     // sos
     /** [base] raised to the power [exponent] ("draws 2ˣ cards": 2⁰ = 1); a negative exponent counts as 0. */
     @Serializable @SerialName("exponential") data class Exponential(val base: Int, val exponent: Value) : Value

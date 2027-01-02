@@ -131,25 +131,27 @@ you update the catalog to match; everywhere else the catalog wins.
   `:app-engine:wasmJsNodeTest` on Kotlin/Wasm in Node, and `:app-ui:wasmJsBrowserTest` in headless Chrome (Compose's Skia
   doesn't load in Node), with the browser-only code's own tests (`app-ui/src/wasmJsTest`: the game socket, storage,
   engine worker, sound) beside them.
-  `wasmJsNodeTest` of `:core`, `:protocol`, `:automatum`, `:arcanum-api`, `:arcanum-parser` and `:arcanum-engine` runs their common tests on Kotlin/Wasm (Node); the engine's skips its three long random-game classes unless `-Parcanum.wasmLongGames=true` (about 8 more minutes): a release's final check always includes them (`scripts/full-verify.sh` does so on a `release/<version>` branch; owner, 2026-12-01).
-  `:arcanum-tools:setSupport` checks every card of the supported sets (`supported-sets.txt`); it runs in the full-suite batch and in set work's fix and close steps, and reads the pinned MTGJSON file (`catalog/pin.properties`; `scripts/catalog-pin.sh verify`), never committed: without it, it stops and says how to get it.
-  `:arcanum-tools:parseParity` parses the same cards (and `supported-cards.txt`) on the JVM and on Kotlin/Wasm (Node) and fails listing each card that parses differently (the browser parses on the device); about 3 minutes, run wherever setSupport runs.
-  `:androidApp:compileDebugAndroidTestKotlin` compiles the on-device tests (androidApp/src/androidTest), which nothing else builds; it runs in the full-suite batch.
+  `wasmJsNodeTest` of `:core`, `:protocol`, `:automatum`, `:arcanum-api`, `:arcanum-parser` and `:arcanum-engine` runs their common tests on Kotlin/Wasm (Node); the engine's skips its three long random-game classes unless `-Parcanum.wasmLongGames=true` (about 8 more minutes). The Kotlin/Wasm test runs and `parseParity` belong to a release's final check only, which always includes them, the long games too (`scripts/full-verify.sh` on a `release/<version>` branch; owner, 2026-12-01 and 2027-01-02): no gate, set lane or master run has them.
+  `:arcanum-tools:setSupport` checks every card of the supported sets (`supported-sets.txt`); it runs in master's rotating run, a release's final check and, for its one set, a set's close, and reads the pinned MTGJSON file (`catalog/pin.properties`; `scripts/catalog-pin.sh verify`), never committed: without it, it stops and says how to get it.
+  `:arcanum-tools:parseParity` parses the same cards (and `supported-cards.txt`) on the JVM and on Kotlin/Wasm (Node) and fails listing each card that parses differently (the browser parses on the device); about 3 minutes; a release's final check only.
+  `:androidApp:compileDebugAndroidTestKotlin` compiles the on-device tests (androidApp/src/androidTest), which nothing else builds; the merge gate runs it.
   After changing dependencies, write the locks twice: plain, and with the Firebase identifiers (`source scripts/lib/fcm.sh; atw_fcm_args ~/.config/atw-firebase/google-services-test.json org.asyncttwiz.android.test; ./scripts/gradle.sh resolveAndLockAll --write-locks "${fcm_args[@]}"`), or the Firebase test and release builds fail their locks.
   `AndroidRegexCheckTest` (in `:androidApp:testDebugUnitTest`) fails on regex braces Android's ICU rejects but the JVM accepts.
-  While implementing, run the tasks relevant to what you changed. After a batch
-  of implementations is merged, all the tasks above run together on the merged
-  result, and failures are fixed before the batch is done:
-  `scripts/full-verify.sh <log folder>` runs them all plus the full e2e on master
-  in its own worktree; the coordinator runs it whenever the machine is idle.
+  While implementing, run the tasks relevant to what you changed. Master is checked by a rotating run while merges go
+  on (owner, 2027-01-02): the coordinator keeps `scripts/master-verify.sh` running (one on the machine), which after
+  every 4 merges of `set/*` branches runs the whole parser and engine suites with the long random games, setSupport, the
+  automatum, app-engine and androidApp suites and the e2e smoke set on the newest master, in its own worktree, and writes
+  what failed, and since which merge, to `~/projects/atw-cache/master-verify/`; the failures are fixed like any other.
+  `scripts/full-verify.sh <log folder> release/<version>`, a release's final check, runs all the tasks above plus the
+  full e2e.
 - **Merging to master:** master moves only through `scripts/merge-gate.sh <branch>`
   (set work: `arcanum-tools/set-work/bin/merge-to-master.sh`, which uses it). It
   merges the branch into master in a separate worktree, runs the JVM suites of the
   changed modules and their dependents, `:androidApp:testDebugUnitTest`, the
   on-device tests' compile, the web build and an e2e smoke set there, and moves
   master to exactly that tested merge only if all pass (documentation-only merges:
-  the catalog check; a set's chunk merges, `--light`: only the set's own suites, the set's close runs the full
-  gate), then pushes master to origin. Workers never merge to master. A git hook refuses every other
+  the catalog check; set work's merges, chunks, rules fixes and a set's close, `--light`: only the set's own tests, the
+  rotating run covers the rest, and a set is done once a green one covers its close), then pushes master to origin. Workers never merge to master. A git hook refuses every other
   update of master (a plain merge, fast-forward or commit on master); enable it once
   per clone with `git config core.hooksPath "$(git rev-parse --show-toplevel)/.githooks"`
   in the main checkout. Emergency override, coordinator only:

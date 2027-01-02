@@ -64,7 +64,7 @@ internal object Rvr {
     val TOKEN_AT_NEXT_END_STEP = Regex("""(Exile|Sacrifice) (it|them|that token|those tokens) at the beginning of (the next end step|your next upkeep)\.""")
     // rvr chunk 05: Ghostway
     // dmu chunk 06: Golden Argosy, "Return them to the battlefield tapped …"
-    val EXILE_EACH_RETURN_AT_NEXT_END = Regex("""Exile (each|all) (.+?)\. Return (?:those cards|them) to the battlefield( tapped)? under their owners?'s? control at the beginning of the next end step\.""")
+    val EXILE_EACH_RETURN_AT_NEXT_END = Regex("""Exile (each|all) (.+?)\. Return (?:those cards|the exiled cards|them) to the battlefield( tapped)? under their owners?'s? control at the beginning of the next end step\.""")
     // rvr chunk 05: Loaming Shaman
     val TARGET_PLAYER_SHUFFLES_TARGET_CARDS = Regex("""[Tt]arget player shuffles (any number of|up to (\w+)) target cards from their graveyard into their library\.""")
     // rvr chunk 05: Crackling Drake

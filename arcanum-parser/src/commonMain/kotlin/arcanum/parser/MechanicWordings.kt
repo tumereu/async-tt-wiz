@@ -25,6 +25,9 @@ internal object MechanicWordings {
     /** "your Ring-bearer" (CR 701.54e): a creature you control with the Ring-bearer designation. */
     val yourRingBearer: ObjectFilter = ObjectFilter.And(listOf(ObjectFilter.HasStatus(Status.Marked(ObjectMark.RingBearer)),
         ObjectFilter.ControlledBy(PlayerFilter.You)))
+    // cr 66
+    /** "[This creature] is your Ring-bearer" (CR 701.54e): it is also on the battlefield, never as it last existed there. */
+    val isYourRingBearer: ObjectFilter = ObjectFilter.And(listOf(ObjectFilter.InZone(arcanum.api.Zone.Battlefield)) + (yourRingBearer as ObjectFilter.And).all)
 
     private val IS_YOUR_RING_BEARER = Regex("""(.+) is your Ring-bearer""")
     private val WAS_BARGAINED = Regex("""(.+?)(?: was|'s) bargained""") // woe chunk 04: "if it's bargained"
@@ -88,7 +91,7 @@ internal object MechanicWordings {
      * Ring-bearer" in a "whenever the Ring tempts you" trigger). */
     fun condition(text: String, self: Set<String>): Condition? {
         IS_YOUR_RING_BEARER.matchEntire(text)?.takeIf { isSelf(it.groupValues[1], self) }?.let {
-            return Condition.ObjectMatches(Objects.Self, yourRingBearer)
+            return Condition.ObjectMatches(Objects.Self, isYourRingBearer)
         }
         // CR 701.54d: the creature chosen is the event's object; none was chosen when the player controlled no creature
         CHOSE_OTHER_RING_BEARER.matchEntire(text)?.takeIf { isSelf(it.groupValues[1], self) }?.let {

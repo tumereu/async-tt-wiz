@@ -96,8 +96,9 @@ sealed interface Change {
      * Counters put on or removed from several objects or players by one instruction, at once (CR 608.2c, 122.6): one event made of
      * [parts]. The recorder keeps and logs the parts themselves; this whole is what their triggers are looked for in
      * ([Recorder.countersTogether]), so "one or more counters are put on one or more creatures" triggers once (CR 603.2c). cr 63: permanents phasing in
-     * together are one too (CR 502.1, [Recorder.atOnce]), and so are permanents becoming tapped or untapped together (CR 502.3, 508.1f, [Recorder.tapsTogether])
-     * and attachments moving together (CR 701.3a, [Recorder.attachedTogether]).
+     * together are one too (CR 502.1, [Recorder.atOnce]), and so are permanents becoming tapped or untapped together (CR 502.3, 508.1f, [Recorder.tapsTogether]),
+     * attachments moving together (CR 701.3a, [Recorder.attachedTogether])
+     * and permanents turned over together (CR 701.27a, [Recorder.turnedTogether]).
      */
     @Serializable @SerialName("simultaneous")
     data class Simultaneous(val parts: List<Change>) : Change {

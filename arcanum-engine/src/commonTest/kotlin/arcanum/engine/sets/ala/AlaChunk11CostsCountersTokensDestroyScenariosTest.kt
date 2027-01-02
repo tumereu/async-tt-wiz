@@ -417,6 +417,9 @@ class AlaChunk11CostsCountersTokensDestroyScenariosTest {
             bob.castsWithoutCosts(drake)
             bob.castsWithoutCosts(hex, target = ogre)
             alice.casts(brightgrove, modes = listOf(2))
+            assertEquals(listOf(target(hex)), decision<Decision.Targets>().options)
+            targets(hex)
+            paySuggested()
             playOut()
             expect {
                 alice.battlefield has ogre

@@ -1124,7 +1124,8 @@ private inline fun <K, V> MutableMap<K, V>.replaceEach(f: (K, V) -> V) {
     for (entry in entries) entry.setValue(f(entry.key, entry.value))
 }
 
-/** What [mechanic] gives of [abilities], those of the object [from], controlled by [controller]: each as its new object has it, with the origin it has on [from]. */
+/** What [mechanic] gives of [abilities], those of the object [from], controlled by [controller]: each as its new object has it, with the origin it has on [from].
+ * dka: an ability a keyword stands for has no words of its own, and its new object doesn't have the keyword: it says the keyword's ("Equip {2}", CR 702.6a). */
 internal fun lentAbilities(
     mechanic: Mechanic.GainAbilitiesOf, ev: Evaluator, from: ObjectId, abilities: List<AbilityInstance>, controller: () -> PlayerId?,
 ): List<AbilityInstance> = abilities
@@ -1141,7 +1142,15 @@ internal fun lentAbilities(
     .filter { inst -> arcanum.api.KeywordExpansions.labelGrant(inst.ability)?.let { grant ->
         ev.with(ev.ctx.copy(self = from, you = controller() ?: ev.ctx.you)).holds(grant) } ?: true }
     // lci: "You may activate each of those abilities only once each turn" (CR 602.5b)
-    .map { it.copy(ability = limited(arcanum.api.KeywordExpansions.withoutLabelGrant(it.ability), mechanic.perTurn)) }
+    .map { it.copy(ability = worded(limited(arcanum.api.KeywordExpansions.withoutLabelGrant(it.ability), mechanic.perTurn)) {
+        arcanum.engine.decision.Texts.lent(it.origin, abilities) }) }
+
+/** dka: [ability] with [text] as its words when it has none. */
+private fun worded(ability: Ability, text: () -> String?): Ability = when {
+    ability is Ability.Activated && ability.text == null -> ability.copy(text = text())
+    ability is Ability.Triggered && ability.text == null -> ability.copy(text = text())
+    else -> ability
+}
 
 /** lci: [ability] activated at most [perTurn] times each turn (its own limit too, if lower; CR 602.5b). */
 private fun limited(ability: arcanum.api.Ability, perTurn: Int?): arcanum.api.Ability =

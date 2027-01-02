@@ -6,6 +6,7 @@ import arcanum.api.Effect
 import arcanum.api.Instructions
 import arcanum.api.Keyword
 import arcanum.api.Step
+import arcanum.engine.view.AbilityInstance
 import arcanum.engine.view.AbilityOrigin
 import arcanum.engine.view.Characteristics
 
@@ -143,6 +144,19 @@ internal object Texts {
 
     val MAY = Regex("""\bmay\b""", RegexOption.IGNORE_CASE)
 
+    // dka
+    /** The words of an ability with [origin] among [abilities] that a keyword stands for, on an object that doesn't have the keyword: the keyword with its
+     * mana cost or number, which tell it from another of its kind ("Equip {2}", "Crew 3"). */
+    fun lent(origin: AbilityOrigin, abilities: List<AbilityInstance>): String? {
+        val keyword = (origin as? AbilityOrigin.Expansion)?.let { o -> abilities.firstOrNull { it.origin == o.keyword }?.ability as? Keyword } ?: return null
+        val name = if ((keyword as? Keyword.Equip)?.planeswalker == true) "Equip planeswalker" else keyword.text
+        val mana = ((keyword as? arcanum.api.HasCost)?.cost?.parts?.singleOrNull() as? CostPart.Mana)?.cost
+        return listOfNotNull(name, mana?.toString() ?: (keyword as? arcanum.api.HasAmount)?.amount?.toString()).joinToString(" ")
+    }
+
+    /** What [ability]'s text tells to do; null without text and for a keyword's line ("Myriad", of a trigger another object lent), which doesn't say it. */
+    fun sentencesOf(ability: Ability?): String? = of(ability)?.takeIf { '.' in it || MAY.containsMatchIn(it) }
+
     /** Whether [step] is one of [ability]'s own optional steps, not one a keyword action expands into (discover's cast, CR 701.57a). */
     fun printedMay(ability: Ability?, step: Step): Boolean {
         val optional = instructionsOf(ability)?.let { optionalSteps(it) }.orEmpty()
@@ -155,7 +169,7 @@ internal object Texts {
      * whole text; plain words for what it does when there is no text.
      */
     fun may(ability: Ability?, step: Step): String {
-        val text = of(ability) ?: return "You may: ${describe(maySteps(step))}"
+        val text = sentencesOf(ability) ?: return "You may: ${describe(maySteps(step))}"
         val mays = sentences(text).filter { MAY.containsMatchIn(it) }
         val optional = instructionsOf(ability)?.let { optionalSteps(it) }.orEmpty()
         val index = optional.indexOfFirst { it === step }.takeIf { it >= 0 } ?: optional.indexOf(step)

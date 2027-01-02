@@ -39,6 +39,10 @@ internal object GrantedMemory {
      * keeps which one the ability at [index] of its mechanic [mechanic] is from: linked only to the others that effect gave from it (CR 607.5). */
     fun lentAs(mechanic: Int, index: Int): String = "\$lent-by:$mechanic.$index"
 
+    /** dka: the name by which such an effect object keeps the keyword whose ability the one at [index] of its mechanic [mechanic] is, if it is one's (equip, CR
+     * 702.6a): the ability alone is gained, and it stays that keyword's ability ([arcanum.engine.view.keywordOf]). */
+    fun lentKeyword(mechanic: Int, index: Int): String = "\$lent-keyword:$mechanic.$index"
+
     /** The name holding what gave the ability, for what it keeps on the object that has it. */
     private const val OWN = "\$memory-given"
 

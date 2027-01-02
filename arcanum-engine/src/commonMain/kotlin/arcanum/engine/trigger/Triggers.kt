@@ -333,10 +333,9 @@ internal object Triggers {
             // Emblems' abilities work in the command zone (CR 114.4)
             if (o.zone != Zone.Command && o.zone !in Functioning.zones(ability, c.isInstantOrSorcery())) return@mapNotNull null
             // CR 702.21a: a ward ability of an object whose ward "doesn't trigger"
-            val expansion = instance.origin as? AbilityOrigin.Expansion
-            if (expansion != null && o.mechanics.any { it.mechanic == arcanum.api.Mechanic.WardDoesntTrigger } &&
-                c.abilities.any { it.origin == expansion.keyword && it.ability is arcanum.api.Keyword.Ward }) return@mapNotNull null
-            Source(o.id, o.controller ?: o.owner, ability, instance.origin, view.keywordOf(state, instance.origin, c.abilities))
+            val keyword = view.keywordOf(state, instance.origin, c.abilities)
+            if (keyword is arcanum.api.Keyword.Ward && o.mechanics.any { it.mechanic == arcanum.api.Mechanic.WardDoesntTrigger }) return@mapNotNull null
+            Source(o.id, o.controller ?: o.owner, ability, instance.origin, keyword)
         }
     }
 

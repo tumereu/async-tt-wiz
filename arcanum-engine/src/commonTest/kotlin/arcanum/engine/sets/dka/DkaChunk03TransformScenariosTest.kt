@@ -64,6 +64,8 @@ class DkaChunk03TransformScenariosTest {
     private val relic = Cards.invent("Dka03 Relic", "{3}", "Artifact")
     private val idol = Cards.invent("Dka03 Idol", "{4}", "Artifact", "Indestructible")
     private val minter = Cards.invent("Dka03 Minter", "{1}{R}", "Creature — Dwarf", "{T}: Create a Treasure token.", "1/1")
+    private val welder = Cards.invent("Dka03 Welder", "{2}{R}", "Creature — Dwarf", "{T}: Create a 1/1 colorless Thopter artifact creature token with flying.", "1/2")
+    private val banishment = Cards.invent("Dka03 Banishment", "{2}{W}", "Enchantment", "If a creature an opponent controls would die, exile it instead.")
     private val quiet = Cards.invent("Dka03 Quiet Earth", "{1}{W}", "Enchantment", "If a card would be put into a graveyard from anywhere, exile it instead.")
     private val bear = Cards.invent("Dka03 Bear", "{1}{G}", "Creature — Bear", "", "2/2")
     private val vampire = Cards.invent("Dka03 Vampire", "{1}{B}", "Creature — Vampire", "", "2/1")
@@ -170,6 +172,25 @@ class DkaChunk03TransformScenariosTest {
         resolveAll()
         assertEquals(0, tokens("Treasure Token").size)
         expect { lives() shouldBe listOf(20, 17) }
+    }
+
+    // CR 614.6, 111.7: a token that is exiled instead of dying was never put into a graveyard; the same token dying was
+    @Test
+    fun renderDealsNothingForATokenExiledInstead() {
+        for ((enchantment, exiled) in listOf(banishment to true, "Plains" to false)) scenario {
+            alice.battlefield(runaway, enchantment)
+            bob.battlefield(welder)
+            alice.passes()
+            bob.activates(welder)
+            allPass()
+            assertEquals(1, tokens("Thopter Token").size)
+            runawayTransforms()
+            allPass()
+            may(true)
+            resolveAll()
+            assertEquals(0, tokens("Thopter Token").size)
+            expect { lives() shouldBe listOf(20, if (exiled) 20 else 17) }
+        }
     }
 
     // CR 608.2h: Bob controlled Alice's artifact: he is dealt the damage though the card is in her graveyard

@@ -13,6 +13,8 @@ internal object War {
     val SPELLS_YOU_CAST_THIS_TURN_CANT_BE_COUNTERED = Regex("""(.+? spells) you cast this turn can't be countered\.""")
     // war chunk 03: Ashiok, Dream Render: "Spells and abilities your opponents control can't cause their controller to search their library."
     val OPPONENTS_CANT_CAUSE_OWN_SEARCH = Regex("""Spells and abilities your opponents control can't cause their controller to search their library\.""")
+    /** ala chunk 03: Mindlock Orb: whoever controls the spell or ability, and whoever's library (CR 701.23a, 101.2). */
+    val CANT_SEARCH_LIBRARIES = Regex("""(Players|Your opponents) can't search libraries\.""")
     // war chunk 03: Bolas's Citadel: "You may play lands and cast spells from the top of your library. If you cast a spell this way, pay life
     // equal to its mana value rather than pay its mana cost."
     val CAST_THIS_WAY_PAY_LIFE = Regex("""(.+?\.) If you cast a spell this way, pay life equal to its mana value rather than pay its mana cost\.""")

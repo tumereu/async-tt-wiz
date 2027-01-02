@@ -2,6 +2,7 @@ package arcanum.engine.sets.dka
 
 import arcanum.api.TurnStep
 import arcanum.engine.cards.Cards
+import arcanum.engine.change.Change
 import arcanum.engine.decision.Answer
 import arcanum.engine.decision.Decision
 import arcanum.engine.input.Attack
@@ -44,6 +45,12 @@ class DkaChunk02aCursesScenariosTest {
 
     private val hex = Cards.invent("Dka02a Hex", "{B}", "Enchantment — Aura Curse", "Enchant player")
     private val jinx = Cards.invent("Dka02a Jinx", "{B}", "Enchantment — Aura Curse", "Enchant player")
+    private val ember = Cards.invent("Dka02a Ember", "{R}", "Enchantment — Aura Curse", "Enchant player")
+    private val spite = Cards.invent("Dka02a Spite", "{B}", "Enchantment — Aura Curse", "Enchant opponent")
+    private val sigil = Cards.invent("Dka02a Sigil", "{W}{W}", "Enchantment", """
+        As this enchantment enters, choose a card name.
+        You have protection from the chosen card name.
+    """)
     private val veil = Cards.invent("Dka02a Veil", "{W}", "Enchantment — Aura", "Enchant player")
     private val jolt = Cards.invent("Dka02a Jolt", "{R}", "Instant", "Dka02a Jolt deals 3 damage to any target.")
     private val hush = Cards.invent("Dka02a Hush", "{U}", "Instant", "Counter target spell.")
@@ -264,6 +271,82 @@ class DkaChunk02aCursesScenariosTest {
         answer(Answer.Objects(decision<Decision.ChooseObjects>().options))
         resolveAll()
         assertEquals(listOf(woes to alice.id), cursesOn(carol))
+    }
+
+    /** Alice's Curse of Compounding Woes is on [player] in Carol's turn; in Alice's upkeep, after what [before] does, its trigger resolves and she is asked
+     * whether to search [library]. */
+    private fun Scenario.woesAsks(player: ScenarioPlayer, vararg library: String, before: Scenario.() -> Unit = {}) {
+        alice.battlefield(woes)
+        attach(woes, player.id.value)
+        alice.library(*library)
+        turn(number = 3, active = carol)
+        before()
+        advanceTo(TurnStep.Upkeep, turn = 4)
+        allPass()
+        assertEquals(alice.id, asked())
+    }
+    private fun Scenario.shuffles() = applied.filterIsInstance<Change.Shuffle>().map { it.player }
+
+    // CR 608.2d: not searched, so not shuffled either
+    @Test
+    fun woesMayNotSearch() = scenario(players = 3) {
+        woesAsks(carol, "Swamp", jinx, "Island")
+        may(false)
+        assertTrue(pending == null && state.stack.isEmpty())
+        assertEquals(listOf(woes to alice.id), cursesOn(carol))
+        expect { alice.library.names shouldBe listOf("Swamp", jinx, "Island") }
+        assertTrue(shuffles().isEmpty())
+    }
+
+    // CR 701.23b: the Curse that is there needn't be found; CR 701.24d: the library is shuffled all the same
+    @Test
+    fun woesMayFindNothing() = scenario(players = 3) {
+        woesAsks(carol, "Swamp", jinx, "Island")
+        may(true)
+        alice.chooses()
+        assertTrue(pending == null && state.stack.isEmpty())
+        assertEquals(listOf(woes to alice.id), cursesOn(carol))
+        expect { alice.library.names.toSet() shouldBe setOf("Swamp", jinx, "Island") }
+        assertEquals(listOf(alice.id), shuffles())
+    }
+
+    // CR 303.4i: on Alice herself, who is not her own opponent: a Curse with "Enchant opponent" can't be attached to her, and it isn't put on anyone else: it
+    // stays in the library, never in a graveyard; CR 701.23g: it may still be the card found
+    @Test
+    fun aCurseThatCantEnchantThatPlayerStaysInTheLibrary() = scenario(players = 3) {
+        woesAsks(alice, "Swamp", spite, "Island")
+        may(true)
+        alice.chooses(spite)
+        assertTrue(pending == null && state.stack.isEmpty())
+        assertEquals(listOf(woes to alice.id), cursesOn(alice))
+        assertTrue(cursesOn(bob).isEmpty() && cursesOn(carol).isEmpty())
+        expect {
+            alice.library.names.toSet() shouldBe setOf("Swamp", spite, "Island")
+            alice.graveyard.names shouldBe emptyList<String>()
+        }
+        assertEquals(listOf(alice.id), shuffles())
+    }
+
+    // CR 702.16c, 303.4i: Carol has protection from one Curse by its name: it stays in the library, the other enters
+    @Test
+    fun aCurseThePlayerIsProtectedFromStaysInTheLibrary() {
+        for ((found, enters) in listOf(ember to false, jinx to true)) scenario(players = 3) {
+            carol.hand(sigil)
+            woesAsks(carol, "Swamp", ember, jinx) {
+                carol.castsWithoutCosts(sigil)
+                allPass()
+                answer(Answer.CardName(ember))
+            }
+            may(true)
+            alice.chooses(found)
+            assertTrue(pending == null && state.stack.isEmpty())
+            assertEquals(listOfNotNull(woes to alice.id, (found to alice.id).takeIf { enters }), cursesOn(carol))
+            expect {
+                alice.library.names.toSet() shouldBe setOf("Swamp", ember, jinx) - setOfNotNull(found.takeIf { enters })
+                alice.graveyard.names shouldBe emptyList<String>()
+            }
+            assertEquals(listOf(alice.id), shuffles())
+        }
     }
 
     // ---- Damage for each Curse

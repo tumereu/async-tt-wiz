@@ -1,13 +1,25 @@
 package org.asyncttwiz.automatum
 
 import arcanum.api.Ability
+import arcanum.api.ActivationRules
+import arcanum.api.Cost
+import arcanum.api.EventPattern
+import arcanum.api.Instructions
+import arcanum.api.Keyword
+import arcanum.api.ManaCost
+import arcanum.api.ObjectFilter
+import arcanum.api.PlayerFilter
+import arcanum.api.Timing
+import arcanum.api.Trigger
 import arcanum.engine.cards.Cards
 import arcanum.engine.state.CardId
+import arcanum.engine.state.EffectId
 import arcanum.engine.state.ObjectId
 import arcanum.engine.state.PlayerId
 import arcanum.engine.state.StackItem
 import arcanum.engine.state.StackItemKind
 import arcanum.engine.state.TargetRef
+import arcanum.engine.view.AbilityOrigin
 import org.asyncttwiz.protocol.MtgRef
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -70,6 +82,21 @@ class StackAbilityTextTest {
         // A one-letter article still starts lower-case
         assertEquals("a creature you control gets +1/+1 until end of turn",
             StackAbilityText.short("A creature you control gets +1/+1 until end of turn."))
+    }
+
+    // STK-046, STK-050, STK-285 (CR 113.10, 702.6a): an ability of a keyword that another object lent is named by that keyword, which the engine keeps with the
+    // item: its source doesn't have the keyword
+    @Test fun aKeywordsAbilityAnotherObjectLentIsNamedByTheKeyword() {
+        fun item(kind: StackItemKind, ability: Ability, keyword: Keyword) = StackItem(ObjectId.StackItem("S1"), kind, PlayerId("alice"), ObjectId.Card(CardId("c1"), 0),
+            ability, origin = AbilityOrigin.FromEffect(EffectId("E1"), 0, 0), timestamp = 1, keyword = keyword)
+        val equip = Keyword.Equip(Cost.mana(ManaCost.parse("{2}")!!))
+        val equipping = item(StackItemKind.Activated, Ability.Activated(equip.cost, Instructions(), ActivationRules(Timing.Sorcery, PlayerFilter.You), text = "Equip {2}"), equip)
+        assertEquals("Equip ability", StackAbilityText.kind(equipping))
+        assertEquals("Equip {2}", StackAbilityText.of(equipping))
+        val ward = Keyword.Ward(Cost.mana(ManaCost.parse("{2}")!!))
+        val warding = item(StackItemKind.Triggered, Ability.Triggered(Trigger.On(EventPattern.Attack(ObjectFilter.Any)), Instructions(), text = "Ward {2}"), ward)
+        assertEquals("Ward trigger", StackAbilityText.kind(warding))
+        assertEquals("Ward", StackAbilityText.keywordName(warding))
     }
 
     // STK-046, STK-050, HIS-091, HIS-121 (owner playtest 2026-11-07, CR 702.29a, CR 702.29c): cycling a card with a "when you cycle"

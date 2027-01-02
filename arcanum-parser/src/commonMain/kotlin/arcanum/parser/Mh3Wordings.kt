@@ -255,7 +255,7 @@ internal object Mh3 {
 
     // mh3 fixes
     /** "Reveal any number of cards with {X} in their mana cost in your hand.": the cards chosen from your hand, then revealed (CR 701.20a). */
-    val REVEAL_ANY_NUMBER_IN_HAND = Regex("""Reveal any number of (.+?) in your hand\.""")
+    val REVEAL_ANY_NUMBER_IN_HAND = Regex("""Reveal any number of (.+?) (?:in|from) your hand\.""") // ala chunk 03: from
     /** "Add {C}{C} for each card revealed this way." after [REVEAL_ANY_NUMBER_IN_HAND] (CR 106.1). */
     val ADD_FOR_EACH_REVEALED = Regex("""Add ((?:\{[WUBRGC]\})+) for each card revealed this way\.""")
     /** "… Spend this mana only on costs that contain {X}." (CR 106.6, 107.3) */

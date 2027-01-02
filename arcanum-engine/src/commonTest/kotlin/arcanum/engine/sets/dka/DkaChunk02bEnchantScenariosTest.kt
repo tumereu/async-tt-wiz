@@ -387,7 +387,8 @@ class DkaChunk02bEnchantScenariosTest {
         expect { trespasser.types shouldBe listOf(CardType.Creature) }
     }
 
-    // CR 608.2c, 701.27a: gone from the battlefield, it can't transform, so nothing is attached and Carol keeps the Ogre
+    // CR 608.2d, 701.27a: its target still there, the ability resolves, but only a permanent can transform and the Trespasser is none any more: what is
+    // impossible can't be chosen, so she isn't asked; nothing is attached and Carol keeps the Ogre
     @Test
     fun trespasserThatDiedTakesNothing() = scenario(players = 3) {
         trespass()
@@ -396,7 +397,6 @@ class DkaChunk02bEnchantScenariosTest {
         carol.casts(slay, target = trespasser)
         allPass()
         allPass()
-        if (pending is Decision.May) may(true)
         assertTrue(pending == null && state.stack.isEmpty())
         expect {
             alice.graveyard has trespasser
@@ -404,7 +404,8 @@ class DkaChunk02bEnchantScenariosTest {
         }
     }
 
-    // CR 701.27d: a copy that isn't a double-faced card can't transform, so "if you do" isn't met and it isn't attached
+    // CR 608.2d, 701.27a, 701.27d: a copy that isn't a double-faced card can't transform, so she can't choose that it does and isn't asked; "if you do" isn't
+    // met and it isn't attached
     @Test
     fun aSingleFacedCopyOfTheTrespasserTakesNothing() = scenario(players = 3) {
         trespass("Island", elf, attacker = elf) {
@@ -413,7 +414,6 @@ class DkaChunk02bEnchantScenariosTest {
             allPass()
         }
         allPass()
-        if (pending is Decision.May) may(true)
         assertTrue(pending == null && state.stack.isEmpty())
         assertEquals(null, hostOf(elf))
         expect {

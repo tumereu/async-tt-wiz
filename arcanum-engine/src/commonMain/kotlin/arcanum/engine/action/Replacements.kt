@@ -225,7 +225,7 @@ internal object Replacements {
         used: MutableSet<String>, keep: (Replacement, T) -> Boolean, hold: (Pair<Replacement, TriggerEvent>, List<Pair<Replacement, TriggerEvent>>) -> Boolean,
         token: ObjectId?,
     ): T? {
-        val all = candidates(act, cause) + extra
+        var all = candidates(act, cause) + extra
         if (all.isEmpty() && more(initial).isEmpty()) return initial
         // CR 616.1f, 702.82a: a static ability whose permanent one of the replacements applied since took away (devour sacrificed it) no longer applies
         val there = all.filter { r -> !r.own && r.effect == null && r.source != null && act.state.obj(r.source) != null }.map { it.key }.toSet()
@@ -262,7 +262,10 @@ internal object Replacements {
                 instead(r, instance)
                 return null
             }
+            val before = act.recorder.changes.size
             current = modify(current, r, instance) ?: return null
+            // cr 70, CR 616.1f: where applying it did something (devour's sacrifices), those that would be applicable now: "if a creature died this turn" holds
+            if (r.prevention == null && act.recorder.changes.size != before) all = candidates(act, cause) + extra
         }
     }
 
@@ -385,7 +388,9 @@ internal object Replacements {
     /**
      * CR 616.1e, 702.82a (owner, 2026-12-27): with a devour among [matching], ways to enter that would otherwise commute: another permanent's ability whose
      * permanent the devour could sacrifice, after which it no longer applies. The order is [affected]'s to choose where that ability is a [drawback] for
-     * them; any other goes first unasked, so they keep what it gives and may still sacrifice its permanent. Null: nothing here depends on the order.
+     * them; any other goes first unasked, so they keep what it gives and may still sacrifice its permanent. cr 70: counters whose number the sacrifices
+     * change ("for each creature that died this turn", "for each other creature you control") go unasked on the side of the devour that gives their player
+     * the better of it, before or after (an ability whose permanent may be devoured always before). Null: nothing here depends on the order.
      */
     private fun devouring(act: Act, matching: List<Pair<Replacement, TriggerEvent>>, affected: PlayerId, about: ObjectId?, token: ObjectId?): Pair<Replacement, TriggerEvent>? {
         if (!commute(matching.map { it.first })) return null
@@ -394,9 +399,31 @@ internal object Replacements {
         fun edible(r: Replacement) = r.effect == null && r.source != null && act.state.obj(r.source)?.zone == arcanum.api.Zone.Battlefield && devours.any { (d, _) ->
             Evaluator(act.board(), Context(you = affected, self = d.source, names = d.names)).matches(devoured(d)!!, r.source) } &&
             !Actions.cantBeSacrificed(act, r.source, null)
-        val asked = matching.filter { (r, _) -> devoured(r) == null && drawback(r) && edible(r) }
-        if (asked.isEmpty()) return null
-        return matching.firstOrNull { it !in asked && it !in devours } ?: choose(act, matching, affected, about, token)
+        val others = matching - devours.toSet()
+        val better = others.associateWith { (r, _) -> afterDevouring(act, r, devours.map { it.first }, affected) }
+        val asked = others.filter { (r, _) -> drawback(r) && edible(r) }
+        val after = others.filter { m -> !edible(m.first) && better.getValue(m) > 0 }
+        others.firstOrNull { m -> m !in asked && m !in after && (edible(m.first) || better.getValue(m) < 0) }?.let { return it }
+        if (asked.isNotEmpty()) return others.firstOrNull { it !in asked && it !in after } ?: choose(act, matching - after.toSet(), affected, about, token)
+        return if (after.isEmpty()) null else devours.first()
+    }
+
+    // cr 70
+    /** How much better for its player the counters [r] has a creature enter with are once the [devours] have sacrificed all they may than before (CR 616.1e): tried on
+     * a copy of the game; negative: worse, 0: the same, or not known. */
+    private fun afterDevouring(act: Act, r: Replacement, devours: List<Replacement>, player: PlayerId): Int {
+        val counters = r.mechanic.modify.filterIsInstance<Modification.EntersWithCounters>().filter { it.amount !is arcanum.api.Value.Fixed }
+        if (counters.isEmpty()) return 0
+        fun worth(board: Board) = Evaluator(board, Context(you = r.controller, self = r.source, names = r.names)).let { e ->
+            counters.sumOf { c -> if (harmful(c.kind)) -e.value(c.amount) else e.value(c.amount) } }
+        val here = Evaluator(act.board(), Context(you = player))
+        val eaten = act.state.battlefield.filter { id -> id !in act.changingZones && devours.any { d ->
+            here.with(Context(you = player, self = d.source, names = d.names)).matches(devoured(d)!!, id) } && !Actions.cantBeSacrificed(act, id, null) }
+        if (eaten.isEmpty()) return 0
+        val alone = Act(arcanum.engine.change.Recorder(act.state.deepCopy(), act.view(), act.recorder.prefs), Asker(emptyList(), "devour"))
+        alone.replacing += act.replacing
+        alone.changingZones = act.changingZones
+        return try { Actions.sacrifice(alone, null, eaten, player); worth(alone.board()) - worth(act.board()) } catch (_: NeedDecision) { 0 }
     }
 
     /** What the devour ability [r] is of lets its player sacrifice (CR 702.82a, c); null for any other replacement. */

@@ -590,13 +590,9 @@ internal object Effects {
             // CR 701.10f… exchanging life totals: each gains or loses the difference (CR 119.5)
             is Effect.ExchangeLife -> {
                 scope.bind(effect.lostBind, NamedValue.Number(0))
-                val a = scope.players(effect.first).firstOrNull() ?: return
-                val b = scope.players(effect.second).firstOrNull() ?: return
+                val (a, b) = lifeExchanged(scope, effect) ?: return
                 val la = act.state.player(a).life
                 val lb = act.state.player(b).life
-                // mh3 sweep: a player who can't gain (or lose) life can't make an exchange that would raise (or lower) their life total: it
-                // doesn't happen for either player (CR 119.7, 119.8)
-                if (!canExchangeLife(act, a, lb - la) || !canExchangeLife(act, b, la - lb)) return
                 act.recorder.atOnce { // cr 45, CR 701.12, 603.8
                     val before = act.recorder.changes.size
                     setLife(scope, a, lb)
@@ -608,12 +604,9 @@ internal object Effects {
             }
             // inr chunk 08: "Exchange target opponent's life total with this creature's toughness." (CR 701.12g; nothing without both, 701.12a)
             is Effect.ExchangeLifeWithStat -> {
-                val p = scope.players(effect.player).firstOrNull() ?: return
-                // cr 31, CR 208.3, 701.12a: a permanent that is no longer a creature has no power or toughness to exchange
-                val id = onBattlefield(scope, effect.creature).firstOrNull()?.takeIf { creatureOnBattlefield(scope, it) } ?: return
+                val (p, id) = lifeExchangedWithStat(scope, effect) ?: return
                 val life = act.state.player(p).life
                 val stat = scope.value(Value.Of(effect.property, effect.creature, arcanum.api.Combine.Single))
-                if (!canExchangeLife(act, p, stat - life)) return // mh3 sweep: CR 119.7, 119.8
                 act.recorder.atOnce { // cr 45, CR 701.12, 603.8
                     setLife(scope, p, stat)
                     val set = if (effect.property == arcanum.api.NumericProperty.Power) Mechanic.SetPowerToughness(Value.Fixed(life), null)
@@ -877,6 +870,24 @@ internal object Effects {
         }
         val moved = Actions.move(scope.act, scope.cause, moves)
         scope.bind(postBind, moved.named(moves.map { it.id }))
+    }
+
+    /** The two players whose life totals [effect] would exchange now; null when the whole exchange can't be completed, so that nothing of it happens
+     * (CR 701.12a): one of them isn't there, or (mh3 sweep) can't gain or lose the life it takes (CR 119.7, 119.8, 701.12c). */
+    fun lifeExchanged(scope: Scope, effect: Effect.ExchangeLife): Pair<PlayerId, PlayerId>? {
+        val a = scope.players(effect.first).firstOrNull() ?: return null
+        val b = scope.players(effect.second).firstOrNull() ?: return null
+        val diff = scope.act.state.player(b).life - scope.act.state.player(a).life
+        return (a to b).takeIf { canExchangeLife(scope.act, a, diff) && canExchangeLife(scope.act, b, -diff) }
+    }
+
+    /** The player and the creature [effect] would exchange a life total and a power or toughness of; null when that can't be completed (CR 701.12a, g),
+     * as for [lifeExchanged]. cr 31, CR 208.3: a permanent that is no longer a creature has no power or toughness to exchange. */
+    fun lifeExchangedWithStat(scope: Scope, effect: Effect.ExchangeLifeWithStat): Pair<PlayerId, ObjectId>? {
+        val player = scope.players(effect.player).firstOrNull() ?: return null
+        val creature = onBattlefield(scope, effect.creature).firstOrNull()?.takeIf { creatureOnBattlefield(scope, it) } ?: return null
+        val stat = scope.value(Value.Of(effect.property, effect.creature, arcanum.api.Combine.Single))
+        return (player to creature).takeIf { canExchangeLife(scope.act, player, stat - scope.act.state.player(player).life) }
     }
 
     /** mh3 sweep: whether [player]'s life total may change by [diff] in an exchange: not up when they can't gain life, not down when they
@@ -2105,14 +2116,32 @@ internal object Effects {
         val copiedValues = fixed.filterIsInstance<Mechanic.CopyOf>().firstOrNull()?.let { copy ->
             arcanum.engine.view.Copiable(act.state).forCopyEffect(copy, scope.you, scope.self, names)
         }
-        act.record(Changes.effect(act.state) { ts ->
+        val made = Changes.effect(act.state) { ts ->
             EffectObject(
                 id = EffectId("E$ts"), mechanics = fixed, affects = affected, locked = lockedObjects, lockedPlayers = lockedPlayers,
                 source = scope.self, controller = scope.you, timestamp = ts, createdTurn = act.state.turn.number, duration = duration,
                 usesLeft = uses, amountLeft = amountLeft, names = names, copiedValues = copiedValues, usesPerEvent = perEvent && uses != null,
                 text = if (fixed.any { it is Mechanic.Replacement || it is Mechanic.Prevention }) arcanum.engine.decision.Texts.replacement(scope.cause) else null,
             )
-        })
+        }
+        act.record(made)
+        leaveOutNotGained(act, listOf(made.effect.id))
+    }
+
+    // bng sweep
+    /** CR 113.11: what the effects [made], just created by a spell, an ability or an entering, would add to an object that can't have it is no part of them
+     * for that object, so it doesn't get it later either; what else they do applies. Judged on the game with them in force: a creature they give another
+     * player, or make of a land, is that player's creature as they begin. */
+    fun leaveOutNotGained(act: arcanum.engine.action.Act, made: List<EffectId>) {
+        fun gives(m: Mechanic, kind: arcanum.api.KeywordKind) =
+            m is Mechanic.GainAbilitiesOf || m is Mechanic.GainAbilities && m.abilities.any { (it as? arcanum.api.Keyword)?.kind == kind }
+        made.mapNotNull { act.state.effects[it] }.filter { e -> e.mechanics.any { it is Mechanic.GainAbilities || it is Mechanic.GainAbilitiesOf } }.forEach { e ->
+            val not = e.locked.orEmpty().mapNotNull { id ->
+                val kinds = act.view()[id]?.cantHave.orEmpty().filter { kind -> e.mechanics.any { gives(it, kind) } }
+                if (kinds.isEmpty()) null else arcanum.engine.state.NotGained(id, kinds)
+            }
+            if (not.isNotEmpty()) act.record(Change.EffectUpdated(e, e.copy(notGained = not)))
+        }
     }
 
     /** m21: an effect says [id] can't phase in ([Mechanic.CantPhaseIn]): the permanents it names, phased out as they are (CR 702.26a,
@@ -2297,6 +2326,8 @@ internal object Effects {
     }
 
     private fun shield(scope: Scope, effect: Effect.PreventDamage, targets: List<TargetRef>, amount: Int) {
+        // bng, CR 608.2b, 615.7: nothing to shield (its only target illegal by now), or a shield of 0, does nothing
+        if (targets.isEmpty() || amount <= 0) return
         val objects = targets.filterIsInstance<TargetRef.Object>().map { it.id }
         val players = targets.filterIsInstance<TargetRef.Player>().map { it.id }
         val saved = scope.names

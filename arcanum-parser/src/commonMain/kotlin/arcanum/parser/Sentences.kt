@@ -2183,7 +2183,7 @@ internal class Sentences(
         // many cards.": a prevention effect with an additional effect (CR 615.5; dsk gaps: not a replacement)
         if (line == "If a source you control would deal damage to an opponent, prevent that damage and each opponent mills that many cards.") {
             return Ability.Static(listOf(Mechanic.Prevention(EventPattern.Damage(ObjectFilter.ControlledBy(PlayerFilter.You), RecipientFilter(players = PlayerFilter.Opponent)),
-                additional = Instructions(steps = listOf(Step.Do(Effect.Mill(Players.Each(PlayerFilter.Opponent), Value.EventAmount)))))), affects = Affected.Objects(Objects.Self))
+                additional = Instructions(steps = listOf(Step.Do(Effect.Mill(Players.Each(PlayerFilter.Opponent), Value.EventAmount)))), perSource = true)), affects = Affected.Objects(Objects.Self))
         }
         // dsk chunk 08: "If this card is in your opening hand, you may begin the game with it on the battlefield." (CR 103.6a)
         if (line == "If this card is in your opening hand, you may begin the game with it on the battlefield.")
@@ -5325,6 +5325,7 @@ internal class Sentences(
         context.itZone = itZone
         context.itAtStart = context.it // m19 fixes
         val steps = mutableListOf<Step>()
+        var exiledCardUnread = false // bng fixes
         // dsk chunk 12: an X that "where X is" defines is read as that value, not as the X its permanent was cast with
         val outerX = announcedX
         if (whereX != null) announcedX = true
@@ -5365,7 +5366,19 @@ internal class Sentences(
                     val aboutPut = context.it to context.that
                     context.manifested = put
                     if (put != null) { context.that = put; context.it = put }
+                    // bng fixes: "Put the exiled card into its owner's hand. You lose life equal to its mana value.": the exiled card's (CR 607.2a, 608.2c)
+                    val exiledMoved = if (context.it == null || context.it == Objects.Self || context.it is Objects.EventObject) looksBackAtExiledCard(all, index) else null
+                    // put onto the battlefield it is a permanent by now (CR 400.7j), which nothing here names: unread rather than misread
+                    if (exiledMoved?.groupValues?.get(1)?.isNotEmpty() == true) return null
+                    val aboutExiled = exiledMoved != null
+                    val namedBefore = if (aboutExiled) timesNamingTheExiledCard(steps) else 0
+                    if (aboutExiled) context.it = THE_EXILED_CARD
                     fun restore() {
+                        if (aboutExiled) {
+                            if (context.it == THE_EXILED_CARD) context.it = itBefore
+                            // read as something else's: unread rather than misread
+                            if (timesNamingTheExiledCard(steps) <= namedBefore) exiledCardUnread = true
+                        }
                         if (aboutPicked != null) {
                             if (context.it == PICKED) context.it = aboutPicked.first
                             if (context.that == PICKED) context.that = aboutPicked.second
@@ -5444,7 +5457,8 @@ internal class Sentences(
                 }
             }
         } finally { announcedX = outerX }
-        if (!namePicked(steps)) return null
+        if (exiledCardUnread || !namePicked(steps)) return null
+        exiledCard?.let { card -> ofTheExiledCard(steps, card)?.let { named -> steps.clear(); steps += named } } // bng fixes
         val base = Instructions(targets = context.targets, steps = takenBackFromBattlefield(asTheyLastWere(playableWhileExiled(notPutThere(arrivedThisWay(delayedEventReferences(dropUnreadPutNames(localExileReturns(followTargetsToBattlefield(steps))),
             context.targets), text), text), text))), replacements = context.replacements, announcedChoices = context.announcedChoices.toList())
         val result = if (itNumber != null) base.withXCountedOnce(itX ?: return null) else if (x == null) base else base.withXCountedOnce(x).announcedAsCast(x)
@@ -5482,6 +5496,47 @@ internal class Sentences(
         val before = sentence.substring(0, found.range.first)
         return !IT_WORD.containsMatchIn(before) && !TARGET_WORD.containsMatchIn(sentence) && !Soi.OTHER_SUBJECT.containsMatchIn(before) &&
             self.none { before.contains(it, ignoreCase = true) }
+    }
+
+    /** bng fixes: the instruction that moved "the exiled card" when the sentence at [index] of [sentences] looks back at that card, which it or a
+     * sentence before it put somewhere, as "it" ("its mana value", "if it's a creature card"), with nothing else named since that "it" may be (CR 608.2c). */
+    private fun looksBackAtExiledCard(sentences: List<String>, index: Int): MatchResult? {
+        if (exiledCard == null) return null
+        val before = sentences.take(index).joinToString("") { "$it " }
+        val text = (before + sentences[index]).replace(Vcube.QUOTED, "")
+        val from = text.length - sentences[index].replace(Vcube.QUOTED, "").length
+        val moved = Bng.MOVES_THE_EXILED_CARD.findAll(text).lastOrNull() ?: return null
+        val start = maxOf(from, moved.range.last + 1)
+        val looks = Soi.LOOKS_BACK_AT_IT.find(text, start)?.range?.first
+            ?: start.takeIf { start == from && Soi.IF_IT_IS_A_CARD.containsMatchIn(text.substring(from)) } ?: return null
+        val between = text.substring(moved.range.last + 1, looks)
+        return moved.takeIf { !IT_WORD.containsMatchIn(between) && !TARGET_WORD.containsMatchIn(between) && !Bng.OTHER_OBJECT.containsMatchIn(between) &&
+            self.none { name -> between.contains(name, ignoreCase = true) } }
+    }
+
+    private fun timesNamingTheExiledCard(steps: List<Step>): Int = kotlinx.serialization.json.Json
+        .encodeToString(kotlinx.serialization.builtins.ListSerializer(Step.serializer()), steps).split("\"name\":\"${THE_EXILED_CARD.name}\"").size - 1
+
+    /** bng fixes: [steps] with [card], what "the exiled card" means here, where they name [THE_EXILED_CARD]; null when they don't. Were several cards
+     * exiled, a number of it is their sum, as in "the exiled card's mana value" (CR 607.3); one only compared stays one object's. */
+    private fun ofTheExiledCard(steps: List<Step>, card: Objects): List<Step>? {
+        if (timesNamingTheExiledCard(steps) == 0) return null
+        val json = kotlinx.serialization.json.Json
+        val serializer = kotlinx.serialization.builtins.ListSerializer(Step.serializer())
+        val name = json.encodeToJsonElement(Objects.serializer(), THE_EXILED_CARD)
+        val named = json.encodeToJsonElement(Objects.serializer(), card)
+        val single = json.encodeToJsonElement(arcanum.api.Combine.serializer(), arcanum.api.Combine.Single)
+        val total = json.encodeToJsonElement(arcanum.api.Combine.serializer(), arcanum.api.Combine.Total)
+        fun walk(e: JsonElement, compared: Boolean): JsonElement = when {
+            e == name -> named
+            e is JsonArray -> JsonArray(e.map { walk(it, compared) })
+            e is JsonObject -> {
+                val sums = !compared && e["objects"] == name && e["how"] == single
+                JsonObject(e.mapValues { (k, v) -> if (sums && k == "how") total else walk(v, e["type"].string() == "compare") })
+            }
+            else -> e
+        }
+        return json.decodeFromJsonElement(serializer, walk(json.encodeToJsonElement(serializer, steps), compared = false))
     }
 
     /** soi sweep: names the one card the steps from [stepsFrom] on found, milled or discarded as "it" for the next sentence ("If it's a land card, …", CR 109.2,
@@ -6506,6 +6561,16 @@ internal class Sentences(
             val create = (effect("${m.groupValues[1]}.", context)?.singleOrNull() as? Step.Do)?.effect as? Effect.CreateToken ?: return null
             return listOf(Step.Do(create.copy(blocking = Objects.EventObject(EventRole.OtherCombatant))))
         }
+        // chunk 05c: "Target creature and all other creatures with the same name as that creature get -3/-3 until end of turn." (every player's; which ones is
+        // fixed as this resolves, CR 611.2c; a nameless creature shares its name with none, CR 201.2a)
+        Bng.TARGET_AND_SAME_NAME_GET.matchEntire(sentence)?.let { m ->
+            val filter = Filters.noun(m.groupValues[1]) ?: return null
+            val others = Filters.noun(m.groupValues[2]) ?: return null
+            val change = Mechanic.ModifyPowerToughness(ptChange(m.groupValues[3]) ?: return null, ptChange(m.groupValues[4]) ?: return null)
+            val target = context.target(Filters.slotName(m.groupValues[1]), filter)
+            val all = Objects.Union(listOf(target, Objects.Each(Filters.all(ObjectFilter.Not(ObjectFilter.Is(target)), others, ObjectFilter.SameNameAs(target)))))
+            return listOf(Step.Do(Effect.ApplyMechanics(listOf(change), Affected.Objects(all), arcanum.api.Duration.EndOfTurn)))
+        }
         // chunk 05a: "Put this creature and each creature blocking or blocked by it on top of their owners' libraries, then those players shuffle."
         // ("it" is this creature; the creatures are found before any moves, so that their owners are known afterwards, CR 400.3)
         Bng.PUT_SELF_AND_COMBATANTS_ON_LIBRARIES.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
@@ -6610,6 +6675,38 @@ internal class Sentences(
         Ths.CONTROLLER_OF_TARGET_COPIES_IT.matchEntire(text)?.let { m ->
             val spell = context.target("spell", Filters.noun(m.groupValues[1]) ?: return null)
             return listOf(Step.Do(Effect.CopySpell(spell, controller = Players.ControllerOf(spell), newTargets = true)))
+        }
+        return bngWhole(text)
+    }
+
+    /** bng: wordings of several sentences read as one; regexes in [Bng]. */
+    private fun bngWhole(text: String): List<Step>? {
+        // chunk 05c: Whims of the Fates: you, then each other player in turn order, separate all your permanents (CR 101.4 set aside by "starting with you"),
+        // each seeing the piles made before; the third pile is what the first two leave, and any pile may be empty (CR 700.3). Then one pile of each
+        // player's is picked at random, and they are all sacrificed as one event (CR 608.2f). After the first loop a pile's name holds every player's, so
+        // each player's own is what they control of it
+        Bng.EACH_SEPARATES_INTO_THREE_PILES_SACRIFICES_ONE.matchEntire(text)?.let { m ->
+            val kind = Filters.noun(m.groupValues[1]) ?: return null
+            val player = Players.Bound("player")
+            val theirs = ObjectFilter.ControlledBy(PlayerFilter.Is(player))
+            val first = ObjectFilter.Is(Objects.Bound("first pile"))
+            val second = ObjectFilter.Is(Objects.Bound("second pile"))
+            fun pile(vararg which: ObjectFilter) = Filters.all(kind, theirs, *which)
+            fun makes(number: Int, name: String, text: String, vararg among: ObjectFilter) =
+                Step.Choose(arcanum.api.Choice.Objects(pile(*among), Value.Fixed(0), null, pile = arcanum.api.Choice.Pile(number, of = 3)), bind = name,
+                    chooser = player, text = text)
+            fun lost(vararg which: ObjectFilter) = listOf(Step.Bind(Objects.Each(pile(*which)), "lost"))
+            val everyone = arcanum.api.Each.Players(Players.Each(PlayerFilter.Any))
+            return listOf(
+                Step.ForEach(everyone, "player", startingWith = Players.You, steps = listOf(
+                    makes(1, "first pile", "First of three piles"), makes(2, "second pile", "Second of three piles", ObjectFilter.Not(first)))),
+                Step.ForEach(everyone, "player", together = true, steps = listOf(
+                    Step.Choose(arcanum.api.Choice.Option(listOf("first", "second", "third"), piles = listOf(Objects.Each(pile(first)),
+                        Objects.Each(pile(second)), Objects.Each(pile(ObjectFilter.Not(first), ObjectFilter.Not(second))))),
+                        bind = "pile", chooser = player, atRandom = true),
+                    Step.If(arcanum.api.Condition.Chose("pile", "first"), then = lost(first), otherwise = listOf(
+                        Step.If(arcanum.api.Condition.Chose("pile", "second"), then = lost(second), otherwise = lost(ObjectFilter.Not(first), ObjectFilter.Not(second))))))),
+                Step.Do(Effect.Sacrifice(Objects.Bound("lost"))))
         }
         return null
     }
@@ -26267,6 +26364,8 @@ internal class Sentences(
         val LOOKED_AT = listOf("of", "count-distinct", "object-is", "controller-of", "copy").map { JsonPrimitive(it) }
         /** The picked object of [saysPicked], until [namePicked] names it. */
         val PICKED = Objects.Bound("\$picked")
+        /** bng fixes: what "it" is while a sentence looking back at "the exiled card" is read ([ofTheExiledCard] puts that card in its place). */
+        val THE_EXILED_CARD = Objects.Bound("\$the exiled card")
         val ABOUT_THE_RETURNED = Regex("""^(?:It|That (?:creature|permanent)) """)
         val THAT_PUT = Regex("""\b[Tt]hat (?:creature|permanent)\b""")
         val THAT_PICKED = Regex("""\bthat (creature|permanent|artifact|enchantment|land|card)\b""")
@@ -34110,7 +34209,9 @@ internal class Sentences(
             val hasKind = m.groupValues[5].takeIf { it.isNotEmpty() }?.let { Counters.kind(it) }
             if (m.groupValues[5].isNotEmpty() && hasKind == null) return@let
             val has = hasKind?.let { arcanum.api.Condition.ObjectMatches(Objects.Self, ObjectFilter.HasCounter(it, atLeast = 1)) }
-            return Ability.Static(listOf(Mechanic.Prevention(event, additional = Instructions(steps = rest), bind = forEachPrevented?.let { preventedBind })),
+            return Ability.Static(listOf(Mechanic.Prevention(event, additional = Instructions(steps = rest), bind = forEachPrevented?.let { preventedBind },
+                // bng sweep, CR 615.10: "a source (creature) would deal damage": each one's damage is an event of its own, also at once with others'
+                perSource = m.groupValues[2].isNotEmpty())),
                 condition = has, affects = Affected.Objects(Objects.Self))
         }
         // isd chunk 06: "Creatures you control enter as a copy of this creature." (a replacement on how they enter, CR 614.1c, 707.9; not optional)
@@ -42558,7 +42659,8 @@ internal class Sentences(
                 Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.You)), Affected.Objects(Objects.Bound("chosen")),
                     arcanum.api.Duration.UntilEndOfYourNextTurn))))
         }
-        return instructions(eclCap(text), event = dies)
+        // bng chunk 05c: Searing Blood, "deals 3 damage to the creature's controller": the creature that died, the only one there is
+        return instructions(eclCap(text).replace(" to the creature's controller", " to that creature's controller"), event = dies)
     }
 
     // ---- fin: Final Fantasy wordings (the set's parser tests, sets/fin/FinChunk*Test.kt); regexes in [Fin], phrases in [FinPhrases]

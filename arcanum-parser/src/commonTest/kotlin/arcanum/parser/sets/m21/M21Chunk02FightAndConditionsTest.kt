@@ -74,7 +74,7 @@ class M21Chunk02FightAndConditionsTest {
     ) parsesTo abilities(
         Keyword.Hexproof,
         static(Mechanic.Prevention(EventPattern.Damage(ObjectFilter.Any, RecipientFilter(players = PlayerFilter.You)),
-            additional = Instructions(steps = listOf(counters(Objects.Self, 1, CounterKind.Named("incarnation")))))),
+            additional = Instructions(steps = listOf(counters(Objects.Self, 1, CounterKind.Named("incarnation")))), perSource = true)),
         Ability.Triggered(Trigger.State(Condition.ObjectMatches(Objects.Self, ObjectFilter.HasCounter(CounterKind.Named("incarnation"), atLeast = 9))),
             Instructions(steps = listOf(move(Objects.Self, Zone.Exile, postBind = "exiled")))),
         triggered(on(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), from = Zone.Battlefield)), doing(Effect.LoseGame(Players.You))),

@@ -17,8 +17,15 @@ sealed interface Objects {
     @Serializable @SerialName("bound") data class Bound(val name: String) : Objects
     /** Card memory kept on the source under [key] ("the exiled card" of an O-Ring, CR 607). [ofCreator]: the memory of the object whose
      * ability created this emblem or token instead, as it last existed if it has left (khm: the emblem's "cards exiled with Tibalt, Cosmic
-     * Impostor" are the cards that Tibalt's abilities exiled, CR 607.1d, 607.2a). */
-    @Serializable @SerialName("remembered") data class Remembered(val key: String, val ofCreator: Boolean = false) : Objects
+     * Impostor" are the cards that Tibalt's abilities exiled, CR 607.1d, 607.2a). bng sweep: under [EXILED] and [IMPRINTED] only the cards still in
+     * exile: one that left isn't an exiled card any more (CR 400.7), so there is no power, name or owner of it to read. Only the resolution that
+     * took it out of exile itself still reads it, as it last was there (CR 608.2h), and [ObjectFilter.Is] still knows it in an event it left in. */
+    @Serializable @SerialName("remembered") data class Remembered(val key: String, val ofCreator: Boolean = false) : Objects {
+        companion object {
+            const val EXILED = "exiled"
+            const val IMPRINTED = "imprinted"
+        }
+    }
     /** An object of the triggering or replaced event ("it", "that creature"); [role] picks which one. In a trigger that
      * fires once for a batch ([Trigger.On.oneOrMore]) it is every object of the batch in that role ("those creatures"). */
     @Serializable @SerialName("event") data class EventObject(val role: EventRole) : Objects

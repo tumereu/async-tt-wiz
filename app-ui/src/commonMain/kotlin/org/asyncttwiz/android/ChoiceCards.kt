@@ -555,12 +555,25 @@ class TwoAreas(first: List<String>, second: List<String> = emptyList(), inOrder:
  * one card, a tap on another swaps them (STK-231). Reused for every choice of this shape: scry, surveil, piles, discarding,
  * a mulligan's bottom.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TwoAreaChoice(state: TwoAreas, cards: Map<String, ChoiceCardData>, first: ChoiceArea, second: ChoiceArea?,
-    inspector: ChoiceInspector, modifier: Modifier = Modifier, one: Boolean = false) {
+    inspector: ChoiceInspector, modifier: Modifier = Modifier, one: Boolean = false) =
+    AreasChoice(listOfNotNull(first, second), { if (it == 0) state.first else state.second }, cards, inspector, modifier,
+        tap = { state.tap(it, single = second == null, one = one) }, place = { key, area, index -> state.place(key, area == 1, index) },
+        allTo = { state.allTo(it == 1) }, note = { if (second == null) ", ${state.inOrder} in order" else "" })
+
+/**
+ * [TwoAreaChoice]'s screen for any number of [areas] (STK-296: three piles), [cardsIn] each its cards' keys: [tap] and [place] move a card,
+ * [allTo] every card into one area. [note]: what the log adds after a tap.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun AreasChoice(areas: List<ChoiceArea>, cardsIn: (Int) -> List<String>, cards: Map<String, ChoiceCardData>, inspector: ChoiceInspector,
+    modifier: Modifier = Modifier, tap: (String) -> Unit, place: (key: String, area: Int, index: Int) -> Unit, allTo: (Int) -> Unit, note: () -> String = { "" }) {
     val bounds = remember { mutableStateMapOf<String, Rect>() }
-    val areas = remember { mutableStateMapOf<Boolean, Rect>() }
+    val areaBounds = remember { mutableStateMapOf<Int, Rect>() }
+    fun placesSaid() = areas.indices.joinToString(" | ") { a -> "${cardsIn(a).map { cards[it]?.name }}" }
+    val labels = areas.joinToString(" / ") { it.label }
     var dragged by remember { mutableStateOf<String?>(null) }
     var pointer by remember { mutableStateOf(Offset.Zero) }
     var origin by remember { mutableStateOf(Offset.Zero) }
@@ -588,32 +601,31 @@ fun TwoAreaChoice(state: TwoAreas, cards: Map<String, ChoiceCardData>, first: Ch
         // The dropped card slides from under the finger
         placed[key] = at - origin - Offset(width.value * density / 2, height.value * density / 2)
         slides[key]?.let { scope.launch { it.snapTo(Offset.Zero) } }
-        val toSecond = second != null && (areas[true]?.contains(at) == true ||
-            areas[false]?.contains(at) != true && areas[true]?.let { abs(it.center.y - at.y) } ?: Float.MAX_VALUE <
-                (areas[false]?.let { abs(it.center.y - at.y) } ?: Float.MAX_VALUE))
-        val others = (if (toSecond) state.second else state.first) - key
+        // The area it is dropped in, else the nearest
+        val to = areas.indices.lastOrNull { areaBounds[it]?.contains(at) == true }
+            ?: areas.indices.minBy { a -> areaBounds[a]?.let { abs(it.center.y - at.y) } ?: Float.MAX_VALUE }
+        val others = cardsIn(to) - key
         val index = others.count { other ->
             val b = bounds[other] ?: return@count false
             b.center.y < at.y - half || abs(b.center.y - at.y) <= half && b.center.x < at.x
         }
-        state.place(key, toSecond, index)
-        AppLog.info("decision", "Card dropped in ${listOfNotNull(first.label, second?.label).joinToString(" / ")}: ${cards[key]?.name} ($key); now " +
-            "${state.first.map { cards[it]?.name }} | ${state.second.map { cards[it]?.name }}")
+        place(key, to, index)
+        AppLog.info("decision", "Card dropped in $labels: ${cards[key]?.name} ($key); now ${placesSaid()}")
     }
     Box(modifier.onGloballyPositioned { origin = it.boundsInRoot().topLeft; box = it }) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            for ((isSecond, area) in listOfNotNull(false to first, second?.let { true to it })) {
-                val keys = if (isSecond) state.second else state.first
+            for ((at, area) in areas.withIndex()) {
+                val keys = cardsIn(at)
                 Column(Modifier.fillMaxWidth().border(1.dp, AutomatumViolet.copy(alpha = .35f), RoundedCornerShape(6.dp))
                     .background(AutomatumViolet.copy(alpha = .05f), RoundedCornerShape(6.dp))
-                    .onGloballyPositioned { areas[isSecond] = it.boundsInRoot() }
+                    .onGloballyPositioned { areaBounds[at] = it.boundsInRoot() }
                     .padding(6.dp).semantics { contentDescription = "${area.label} area" }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(area.icon, null, Modifier.size(16.dp), tint = AutomatumViolet)
                         Text("${area.label} · ${keys.size}", Modifier.weight(1f).padding(start = 4.dp), fontSize = 12.sp,
                             fontWeight = FontWeight.Bold, color = AutomatumViolet)
-                        if (second != null) TipIconButton(area.icon, "All to ${area.label}", enabled = (if (isSecond) state.first else state.second).isNotEmpty(),
-                            modifier = Modifier.size(32.dp)) { state.allTo(isSecond) }
+                        if (areas.size > 1) TipIconButton(area.icon, "All to ${area.label}", enabled = areas.indices.any { it != at && cardsIn(it).isNotEmpty() },
+                            modifier = Modifier.size(32.dp)) { allTo(at) }
                     }
                     FlowRow(Modifier.fillMaxWidth().heightIn(min = height + 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -629,22 +641,20 @@ fun TwoAreaChoice(state: TwoAreas, cards: Map<String, ChoiceCardData>, first: Ch
                                 .zIndex(if (slides[key]?.isRunning == true) 1f else 0f)
                                 .alpha(if (dragged == key) .3f else 1f)
                                 .choiceCardGestures(key, tap = {
-                                        state.tap(key, single = second == null, one = one)
-                                        AppLog.info("decision", "Card tapped in ${listOfNotNull(first.label, second?.label).joinToString(" / ")}: " +
-                                            "${card.name} ($key); now ${state.first.map { cards[it]?.name }}" +
-                                            if (second == null) ", ${state.inOrder} in order" else " | ${state.second.map { cards[it]?.name }}")
+                                        tap(key)
+                                        AppLog.info("decision", "Card tapped in $labels: ${card.name} ($key); now ${placesSaid()}${note()}")
                                     },
-                                    hold = { inspector.hold(card, it) }, keyHold = { inspector.keyHold(card, it) }, moved = inspector::moved, drag = { phase, at ->
+                                    hold = { inspector.hold(card, it) }, keyHold = { inspector.keyHold(card, it) }, moved = inspector::moved, drag = { phase, point ->
                                         when (phase) {
-                                            DragPhase.Start -> { dragged = key; pointer = at }
-                                            DragPhase.Move -> pointer = at
-                                            DragPhase.End -> { drop(key, at); dragged = null }
+                                            DragPhase.Start -> { dragged = key; pointer = point }
+                                            DragPhase.Move -> pointer = point
+                                            DragPhase.End -> { drop(key, point); dragged = null }
                                             DragPhase.Cancel -> dragged = null
                                         }
                                     }),
                                 badge = if (area.ordered && keys.size > 1) "${index + 1}" else null)
                         } }
-                        if (keys.isEmpty()) Text(if (second == null) "" else "${PointerWords.tap(desktopLayout())} a card to move it here", Modifier.align(Alignment.CenterVertically),
+                        if (keys.isEmpty()) Text(when (areas.size) { 1 -> ""; 2 -> "${PointerWords.tap(desktopLayout())} a card to move it here"; else -> "Drag a card here" }, Modifier.align(Alignment.CenterVertically),
                             fontSize = 11.sp, color = Color(0xff4b5a5f))
                     }
                 }

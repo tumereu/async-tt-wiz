@@ -500,6 +500,7 @@ class DskChunk09WhiteBlueTest {
             mechanics = listOf(Mechanic.Prevention(
                 EventPattern.Damage(youControl, RecipientFilter(players = PlayerFilter.Opponent)),
                 additional = Instructions(steps = listOf(Step.Do(Effect.Mill(Players.Each(PlayerFilter.Opponent), Value.EventAmount)))),
+                perSource = true,
             )),
             affects = Affected.Objects(Objects.Self),
         ),

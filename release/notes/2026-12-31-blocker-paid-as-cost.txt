@@ -1,1 +1,1 @@
-3: A creature you sacrifice or return to pay for a block no longer blocks, and the attacker it was chosen for isn't blocked by it.
+3: An attacker is no longer blocked by a creature that was sacrificed or returned to hand to pay for that block.

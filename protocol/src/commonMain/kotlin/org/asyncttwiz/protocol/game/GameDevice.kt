@@ -908,7 +908,10 @@ class GameDevice(
          * first voter), shown to each player but the one who voted last; null otherwise. */
         val votes: VoteResult? = null,
         /** Owner, 2026-12-29: [by]'s companion revealed as the game started (CR 103.2b), shown to the other player only. */
-        val companion: Boolean = false) {
+        val companion: Boolean = false,
+        /** STK-297: not a reveal but every player's piles and which one of each was picked at random (CR 700.3; [cards]: the piles', [by]: the
+         * first of the players), shown to every player; null otherwise. */
+        val piles: PilePicks? = null) {
         /** HIS-110 (E9UCDK): what tells this panel apart from every other: its [event] and [index] in it. */
         val key: String get() = "$event#$index"
 
@@ -1255,6 +1258,13 @@ class GameDevice(
                 val source = item?.let { it.source?.takeIf { _ -> it.id is ObjectId.StackItem } ?: it.id }
                 openPanel(Reveal(e.id, result.votes.first().voter, result.cards, (source as? ObjectId.Card)?.card, null, item = item, votes = result))
                 remember("votes panel open (panel $opened of the event) by ${result.item}: $votes")
+            }
+            // STK-297: piles picked at random: everyone sees each player's piles and the pick
+            for (picks in PilePicks.madeIn(e)) {
+                val item = picks.item?.let { stackItemOf(it, e, line) }
+                val source = item?.let { it.source?.takeIf { _ -> it.id is ObjectId.StackItem } ?: it.id }
+                openPanel(Reveal(e.id, picks.picks.first().separated.player, picks.cards, (source as? ObjectId.Card)?.card, null, item = item, piles = picks))
+                remember("piles panel open (panel $opened of the event) by ${picks.item}: ${picks.said}")
             }
             // Macros: this player's own repeat holds no view of theirs; the other player's shows its plays as in normal play
             if (showPlays && (e.macro == null || e.author != me.value)) momentsIn(e, me).let { all ->

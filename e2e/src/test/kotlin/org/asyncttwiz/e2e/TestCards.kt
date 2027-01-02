@@ -161,6 +161,9 @@ object TestCards {
         "you don't control. Exile each permanent with the most votes or tied for most votes.")
     val goatGift = card("Goat for You", "Sorcery", "{0}", "Target opponent creates a 1/1 white Goat creature token.")
     val bearGift = card("Bear for You", "Sorcery", "{0}", "Target opponent creates a 2/2 green Bear creature token.")
+    /** STK-296 (Whims of the Fates' wording): free; each player's permanents into three piles, one of each sacrificed at random. */
+    val caprice = card("Ember Caprice", "Sorcery", "{0}", "Starting with you, each player separates all permanents they control into three piles. " +
+        "Then each player chooses one of their piles at random and sacrifices those permanents. (Piles can be empty.)")
     /** STK-254 (owner, 2026-12-15; Remembered Ancient's wording on an enters trigger): a free creature entering with three +1/+1 counters
      * that may move any number of them onto other creatures, how many asked once per creature. */
     val hoarder = card("Ember Hoarder", "Creature — Elemental", "{0}", "This creature enters with three +1/+1 counters on it.\nWhen this " +

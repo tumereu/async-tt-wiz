@@ -392,8 +392,8 @@ sealed interface Change {
     @Serializable @SerialName("happened")
     data class Happened(val event: GameEvent, val by: CausedBy? = null) : Change {
         override fun inverse() = this
-        /** A choice made without asking is a host's record, no event: nothing was done (CR 608.2c) and nothing triggers on it. */
-        override val isEvent: Boolean get() = event !is GameEvent.ChosenWithoutAsking
+        /** A choice made without asking, or a pile picked, is a host's record, no event: nothing was done (CR 608.2c) and nothing triggers on it. */
+        override val isEvent: Boolean get() = !event.onlyRecorded
     }
 
     /** Takes [change] back: applying it reverts [change] (and its logged event), reverting it applies [change] again.
@@ -519,6 +519,8 @@ data class SeenThen(val id: ObjectId, val controller: PlayerId?, val characteris
 /** Events without state of their own ([Change.Happened]). */
 @Serializable
 sealed interface GameEvent {
+    /** Whether it is only a record for the hosts, no event: nothing was done, so nothing triggers on it and it isn't one of the turn's events. */
+    val onlyRecorded: Boolean get() = false
     // ltr chunk 13
     /** The final chapter ability of the Saga [saga] resolved (CR 715.2c). */
     @Serializable @SerialName("final-chapter-resolved")
@@ -555,7 +557,22 @@ sealed interface GameEvent {
      */
     @Serializable @SerialName("chosen-without-asking") data class ChosenWithoutAsking(
         val player: PlayerId, val chosen: List<ObjectId>, val options: List<ObjectId>, val others: List<ObjectId>, val text: String,
-    ) : GameEvent
+    ) : GameEvent {
+        override val onlyRecorded: Boolean get() = true
+    }
+    /**
+     * One of the piles a player made was picked at random (CR 700.3): [separated], theirs, and [picked], the picked one's place among them
+     * from 0. [names]: what each of the piles' objects was called then, pile after pile, as it may be gone right after (a token); null for one
+     * without a name (a face-down permanent). Changes nothing and triggers nothing: it tells a host what the randomness led to.
+     */
+    @Serializable @SerialName("pile-picked") data class PilePicked(val separated: arcanum.engine.decision.SeparatedPiles, val picked: Int,
+        val names: List<String?>) : GameEvent {
+        override val onlyRecorded: Boolean get() = true
+        /** The picked pile's objects. */
+        val pile: List<ObjectId> get() = separated.piles[picked]
+        /** What [id], an object of the piles, was called; null without a name. */
+        fun nameOf(id: ObjectId): String? = separated.piles.flatten().indexOf(id).takeIf { it >= 0 }?.let(names::getOrNull)
+    }
     /** [player] flipped a coin (CR 705). dom chunk 03: [called] false: a flip that cares only whether the coin came up heads ([won]) or
      * tails, which nobody wins or loses (CR 705.2). */
     @Serializable @SerialName("coin") data class CoinFlipped(val player: PlayerId, val won: Boolean, val called: Boolean = true) : GameEvent

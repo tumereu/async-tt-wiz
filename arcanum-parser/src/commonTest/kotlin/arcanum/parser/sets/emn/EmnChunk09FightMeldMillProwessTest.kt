@@ -22,7 +22,7 @@ class EmnChunk09FightMeldMillProwessTest {
     private fun partner(name: String) = and(creature, ObjectFilter.Named(name), you, ObjectFilter.OwnedBy(PlayerFilter.You))
     /** "you both own and control" this permanent and [partner]. */
     private fun ownsBoth(partner: ObjectFilter) = Condition.And(listOf(
-        Condition.ObjectMatches(Objects.Self, and(you, ObjectFilter.OwnedBy(PlayerFilter.You))), Condition.Exists(partner, atLeast = 1)))
+        Condition.ObjectMatches(Objects.Self, and(inZone(Zone.Battlefield), you, ObjectFilter.OwnedBy(PlayerFilter.You))), Condition.Exists(partner, atLeast = 1)))
     /** "exile them, then meld them into [into]" (CR 713.1a). */
     private fun meldSteps(partner: ObjectFilter, into: String) = arrayOf(
         Step.Choose(Choice.Objects(partner, n(1), n(1)), bind = "partner", chooser = Players.You),

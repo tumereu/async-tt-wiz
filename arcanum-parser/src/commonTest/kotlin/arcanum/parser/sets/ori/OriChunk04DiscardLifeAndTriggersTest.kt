@@ -4,6 +4,7 @@ import arcanum.api.*
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /** Magic Origins chunk 04: discards and life lost by a number, choices made for every player, names chosen from revealed hands, and triggers on
@@ -109,7 +110,7 @@ class OriChunk04DiscardLifeAndTriggersTest {
     ) parsesTo abilities(
         spell(
             Step.ForEach(eachPlayer, "player", together = true, steps = listOf(
-                move(Objects.Each(and(or(inZone(Zone.Hand), permanentFilter), ownedByThem)), Zone.Library, postBind = "shuffled"),
+                move(Objects.Each(and(or(inZone(Zone.Hand), permanentFilter), ownedByThem)), Zone.Library, postBind = "shuffled").thisWay(),
                 doing(Effect.Shuffle(thePlayer)),
                 doing(Effect.Draw(thePlayer, Value.Count(Objects.Bound("shuffled")))))),
             Step.ForEach(eachPlayer, "player", together = true, steps = listOf(

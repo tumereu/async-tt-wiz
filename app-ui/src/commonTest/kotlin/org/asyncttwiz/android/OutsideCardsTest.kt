@@ -1,9 +1,12 @@
 package org.asyncttwiz.android
 
 import arcanum.api.Zone
+import arcanum.engine.Engine
 import arcanum.engine.decision.Answer
 import arcanum.engine.decision.Decision
+import arcanum.engine.input.Input
 import arcanum.engine.state.ObjectId
+import arcanum.engine.state.PlayerId
 import org.asyncttwiz.android.EngineScene.Card
 import org.asyncttwiz.android.EngineScene.Companion.ALICE
 import org.asyncttwiz.android.EngineScene.Companion.BOB
@@ -17,6 +20,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import org.asyncttwiz.protocol.game.EnginePreferences
 
 /**
  * Cards outside the game (LOB-141) on the table: one cast from there is drawn on the Stack as any other spell (STK-298), and a wish's
@@ -61,6 +65,7 @@ class OutsideCardsTest {
         val play = scene.board(BOB)
         val field = play.board.containers.single { it.zone == PlayZone.BATTLEFIELD && it.accountId == ALICE }
         assertEquals(listOf(dog.card.value), field.cards)
+        assertEquals(hound.data.digest, play.board.cards.single { it.id == dog.card.value }.definition, "still its own card data")
     }
 
     // STK-299, STK-030: the cards a wish offers are the board's, so the panel draws them with their art and values and a hold inspects them
@@ -90,6 +95,38 @@ class OutsideCardsTest {
         scene.answer(Answer.Objects(listOf(dog)))
         val after = scene.board(ALICE)
         assertTrue(after.board.containers.single { it.zone == PlayZone.HAND && it.accountId == ALICE }.cards.contains(dog.card.value), "in her hand")
+        assertEquals(hound.data.digest, after.board.cards.single { it.id == dog.card.value }.definition, "with its own card data")
+        assertEquals(emptyList(), faults.map { it.line() })
+    }
+
+    // SYS-074, STK-299, CR 731.2a: a card wished for and mutated on top of a creature: the creature shows that card with its own card data, as a
+    // card under it does, not one made from the rules' data
+    @Test fun aWishedCardMergedWithACreatureKeepsItsCardData() {
+        val scene = EngineScene(active = ALICE)
+        val bear = Card("Stout Bear", type = "Creature — Bear", power = "2", toughness = "2")
+        val otter = Card("Ember Otter", type = "Creature — Otter", text = "Mutate {0}", power = "3", toughness = "1")
+        val (host) = scene.put(ALICE, Zone.Battlefield, bear)
+        val (wishing) = scene.put(ALICE, Zone.Hand, wish)
+        val (swimmer) = scene.put(ALICE, Zone.Outside, otter)
+        scene.cast(ALICE, wishing)
+        scene.resolve()
+        scene.answer(Answer.Objects(listOf(swimmer)))
+        val held = scene.state.player(PlayerId(ALICE)).hand.single()
+        scene.perform(Engine.options(scene.state, PlayerId(ALICE), EnginePreferences.of(scene.state)).filterIsInstance<Input.Cast>()
+            .first { it.card == held && it.way.alternative != null })
+        while (true) {
+            scene.resolve()
+            scene.answer(when (val asked = scene.state.pending?.decision) {
+                is Decision.Targets -> Answer.Targets(listOf(asked.options.first()))
+                is Decision.ChooseOption -> Answer.Option("on top")
+                null -> break
+                else -> error("Not expected here: $asked")
+            })
+        }
+        assertEquals(listOf<ObjectId>(host), scene.state.battlefield, "one creature")
+        val cards = scene.board(ALICE).board.cards
+        assertEquals(otter.data.digest, cards.single { it.id == host.card.value }.definition, "the creature shows the card on top")
+        assertEquals(bear.data.digest, cards.single { it.id == swimmer.card.value }.definition)
         assertEquals(emptyList(), faults.map { it.line() })
     }
 

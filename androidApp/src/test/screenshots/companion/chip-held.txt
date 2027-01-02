@@ -1,0 +1,1 @@
+Alice holds the greyed chip "Companion {3}" of her companion, which has flash itself: the popup above it says only the card's companion line with its reminder text, then "Not enough mana."

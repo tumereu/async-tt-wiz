@@ -45,12 +45,12 @@ internal class ShownObjects(
 
     /** The card data [obj] is drawn with, by digest (added to [definitions]). */
     fun digestOf(obj: GameObject): String = digests.getOrPut(obj.id) {
-        val prepared = byCard[obj.card.value]
-        if (prepared != null && !obj.token && !obj.isCopyOfCard) {
+        val prepared = if (obj.token || obj.isCopyOfCard) null else byCard[obj.card.value]?.definition ?: fromOutside(obj)
+        if (prepared != null) {
             // D8 (owner 2026-11-19): a permanent that became a copy (Clone) is the copied card: its picture, name and text (CR 707.2)
             val copied = view?.get(obj.id)?.copiable?.takeIf { values -> !obj.faceDown && !obj.merged &&
                 values.faces.map { it.identity } != obj.definition.faces.map { it.identity } }
-                ?: return@getOrPut prepared.definition
+                ?: return@getOrPut prepared
             return@getOrPut made(copied.definition, token = false, gained = copied.gained, "copy ${obj.card.value}").digest
         }
         // A double-faced token whose faces are multi-part (CR 707.8a) is drawn as its face up, layout and parts
@@ -65,10 +65,23 @@ internal class ShownObjects(
         shown.also { definitions[it.digest] = it }.digest
     }
 
-    /** The game's card data that the card [definition] was parsed from, by its identity: what a card
-     * outside the game (LOB-141), which isn't among the play's prepared cards, is drawn with. */
+    /**
+     * The card data of [obj], a card that started outside the game (Side, Maybe, a companion), wherever it is now: the play begins with the
+     * cards of the main decks only, so it isn't among them, but its card data is the game's ([cardData]). Null when that isn't there: the card
+     * is then drawn from the engine's definition, which hasn't all it prints (a companion's line was lost so), logged.
+     */
+    private fun fromOutside(obj: GameObject): String? {
+        val own = cardData(obj.definition)
+        val line = "${obj.definition.faces.joinToString(" // ") { it.name }} (${obj.card.value}), not among the play's cards: " +
+            (own?.let { "drawn from its own card data ${it.digest}" } ?: "no card data of its own in the game, drawn from the engine's definition")
+        if (firstLine(line)) if (own == null) AutomatumLog.mismatch("", "card data", line) else AutomatumLog.flow("", "card data", line)
+        return own?.digest
+    }
+
+    /** The game's card data of the card [definition] was parsed from, by the identity its faces carry ([GameCards.identified]); null when they
+     * name none of the game's. */
     fun cardData(definition: arcanum.api.CardDefinition): SubmittedDefinition? =
-        definition.faces.firstNotNullOfOrNull { GameCards.of(it.identity) }?.first?.let { byDigest[it] }
+        definition.faces.firstNotNullOfOrNull { GameCards.of(it.identity) }?.let { (digest) -> byDigest[digest] }
 
     /** Card data made from engine [definition] (a copy's values), drawn with the pictures of the faces its identities name. */
     private fun made(definition: arcanum.api.CardDefinition, token: Boolean, gained: List<arcanum.api.Ability>, what: String): SubmittedDefinition {
@@ -243,7 +256,7 @@ internal class ShownObjects(
     private fun noteToken(name: String, pictures: List<TokenPicture?>) {
         val line = "$name: ${pictures.size} faces, pictures ${pictures.map { p -> p?.let { "${it.scryfallId} side ${it.side.ifEmpty { "a" }}" +
             (if (it.turned) " turned 180°" else "") } ?: "none" }}"
-        if (!firstTokenLine(line)) return
+        if (!firstLine(line)) return
         AutomatumLog.flow("", "token picture", line)
     }
 
@@ -255,16 +268,16 @@ internal class ShownObjects(
     }
 
     companion object {
-        /** The token picture lines logged lately ([noteToken]): a projection runs for every board. */
+        /** The lines logged lately ([noteToken], [fromOutside]): a projection runs for every board. */
         @OptIn(kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
-        private val loggedTokens = kotlin.concurrent.atomics.AtomicReference(emptyList<String>())
+        private val loggedLines = kotlin.concurrent.atomics.AtomicReference(emptyList<String>())
 
         @OptIn(kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
-        private fun firstTokenLine(line: String): Boolean {
+        private fun firstLine(line: String): Boolean {
             while (true) {
-                val logged = loggedTokens.load()
+                val logged = loggedLines.load()
                 if (line in logged) return false
-                if (loggedTokens.compareAndSet(logged, (logged + line).takeLast(64))) return true
+                if (loggedLines.compareAndSet(logged, (logged + line).takeLast(64))) return true
             }
         }
 

@@ -138,7 +138,7 @@ object EngineProjection {
         for (obj in state.objects.values) {
             val cast = obj.zone == Zone.Stack && castFrom[obj.id] == Zone.Outside
             if (obj.zone != Zone.Outside && !cast || isDungeon(obj)) continue
-            val digest = (if (OffZoneCards.companion(obj)) null else shownObjects.cardData(obj.definition)?.digest) ?: digestOf(obj)
+            val digest = digestOf(obj)
             val covered = obj.id !in visible || obj.faceDown
             cards += PlayCard(id = obj.card.value, definition = digest, owner = obj.owner.value, containerId = stackContainer.id,
                 faceId = faceIdOf(obj, digest), covered = covered, explicitlyCovered = obj.faceDown, zoneChanges = obj.id.zoneChanges, timestamp = obj.timestamp)

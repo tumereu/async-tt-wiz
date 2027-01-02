@@ -207,7 +207,7 @@ class LtrChunk06BlackTest {
                 CopyException.Types(addSubtypes = listOf(SubtypeRef.Literal(Subtype("Wraith"))), replaceSubtypes = true),
                 CopyException.AddAbilities(listOf(Keyword.Menace)))), n(1), Players.You, tapped = true, attacking = arcanum.api.AttackTarget.Chosen, bind = "token")),
             doing(Effect.CreateDelayedTrigger(Trigger.On(EventPattern.StepBegins(TurnStep.End, PlayerFilter.Any)), Instructions(steps = listOf(
-                Step.If(Condition.Not(Condition.ObjectMatches(Objects.Self, yourRingBearer)), then = listOf(move(Objects.Bound("token"), Zone.Exile))))))),
+                Step.If(Condition.Not(Condition.ObjectMatches(Objects.Self, isYourRingBearer)), then = listOf(move(Objects.Bound("token"), Zone.Exile))))))),
             targets = listOf(slot("card", inYourGraveyard(creature)))),
     )
 

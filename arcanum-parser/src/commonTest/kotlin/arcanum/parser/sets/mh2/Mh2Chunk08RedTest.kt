@@ -30,6 +30,7 @@ import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /**
@@ -54,7 +55,7 @@ class Mh2Chunk08RedTest {
     ) parsesTo abilities(
         Keyword.Suspend(3, manaCost("{R}{R}")),
         spell(
-            move(Objects.Each(and(permanentFilter, ObjectFilter.OwnedBy(PlayerFilter.You))), Zone.Library, postBind = "shuffled"),
+            move(Objects.Each(and(permanentFilter, ObjectFilter.OwnedBy(PlayerFilter.You))), Zone.Library, postBind = "shuffled").thisWay(),
             shuffle,
             doing(Effect.Reveal(Objects.LibraryCards(Players.You, Value.Count(Objects.Bound("shuffled")), fromTop = true), bind = "revealed")),
             move(Objects.Where(Objects.Bound("revealed"), and(permanentCard, not(sub("Aura")))), Zone.Battlefield),

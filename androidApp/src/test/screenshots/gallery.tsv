@@ -767,3 +767,10 @@ number	item	screenshot	catalog	decisions	sequence
 1191	One of them held: its large card	outside-cards/wish-inspect.png	STK-299 TBL-104	ChooseObjects	Cards from outside the game
 1192	Cards you may play from outside the game at the end of your hand row, one raised	outside-cards/hand-row.png	ZON-149 ZON-107		Cards from outside the game
 1193	That card cast: on the Stack	outside-cards/stack.png	STK-298		Cards from outside the game
+1194	A turn of the other player's that the viewer controls, from that player's side: both hands face up, the violet band	controlled-turn/1-controls-alice.png	TRN-172 TRN-173		Controlling a turn
+1195	The same moment for the controlled player: the table as the turn began, waiting	controlled-turn/1-waits-bob.png	TRN-174 TRN-151		Controlling a turn
+1196	Declaring the controlled player's attackers, against the viewer	controlled-turn/2-attack-alice.png	TRN-172 CMB-028		Controlling a turn
+1197	A decision of the viewer's own in that turn, their blocks: the table turned to their side	controlled-turn/3-own-blocks-alice.png	TRN-173 CMB-034		Controlling a turn
+1198	Only the other player's combat controlled: declaring their attackers	controlled-turn/4-combat-alice.png	TRN-172 TRN-173		Controlling a turn
+1199	The same moment for the player whose combat it is	controlled-turn/4-combat-bob.png	TRN-174		Controlling a turn
+1200	A choice of the controlled player's, the discard at their cleanup step, asked of the viewer	controlled-turn/5-discard-alice.png	TRN-172		Controlling a turn

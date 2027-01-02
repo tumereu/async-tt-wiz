@@ -173,7 +173,8 @@ object Authority {
 
     private fun allowed(change: TableChange, author: PlayerId, model: GameModel, rules: Rules) {
         val own: PlayerId? = when (change) {
-            is TableChange.EarlyAnswered -> (change.after ?: change.before)?.player
+            // CR 724.5: a controlled player's are their controller's to give
+            is TableChange.EarlyAnswered -> (change.after ?: change.before)?.player?.let { Host.decider(model.engine, it) }
             // Anyone may take a suggestion back or decline it; only its author makes it
             is TableChange.Suggestion -> change.after?.by
             // TRN-065 (owner, 2026-11-09): whenever the result is there, however far the other player has seen; only your own

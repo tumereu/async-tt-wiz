@@ -111,7 +111,7 @@ fun CombatAreaOverlay(combat: CombatController?, play: TableBoard, scene: TableS
     // CMB-036–CMB-038: the attacker's choices with the staged attackers, which only the attacking player changes
     val staged = area?.pairs.orEmpty().flatMap { it.attackers }.map { it.sourceId }.toSet()
     val attackChoices = if (staging) CombatFlow.attackChoices(play.board).filterKeys { it in staged } else emptyMap()
-    val choosing = staging && writable && combat != null && viewer == choices.declaring
+    val choosing = staging && writable && combat != null && play.declares(choices, viewer)
     val picking = if (choosing) combat?.picked else null
     val bands = attackChoices.values.mapNotNull { c -> c.band?.let { it to c.cardId } }.groupBy({ it.first }, { it.second })
         .filterValues { it.size >= 2 }
@@ -120,7 +120,7 @@ fun CombatAreaOverlay(combat: CombatController?, play: TableBoard, scene: TableS
     // CMB-034, CMB-040: the viewer places blockers: their own, or the defender's to assume them
     val routes = LocalEngineRoutes.current
     val placing = blocking && writable && area != null &&
-        (routes?.assuming() != null || (viewer == choices.declaring && routes?.mayAct() != false))
+        (routes?.assuming() != null || (play.declares(choices, viewer) && routes?.mayAct() != false))
     if (area != null && port != null) Canvas(Modifier.fillMaxSize()) {
         val d = density
         fun Offset(x: Float, y: Float) = androidx.compose.ui.geometry.Offset(x * d, y * d)
@@ -318,7 +318,7 @@ fun CombatAreaOverlay(combat: CombatController?, play: TableBoard, scene: TableS
         lane.cardId to if (preview == null || lane.value.toIntOrNull() == null) 0 else if (lane.cardId == null)
             CombatStackRules.defendingPlayer(play.board)?.let { preview.life[it] } ?: 0 else -(damage[lane.cardId] ?: 0)
     }
-    TargetChips(scene, play, viewer, active, chooser = if (staging && writable && combat != null && viewer == choices.declaring)
+    TargetChips(scene, play, viewer, active, chooser = if (staging && writable && combat != null && play.declares(choices, viewer))
         ({ target -> combat.chooseTarget(play, target) }) else null, bounds, changes, dealt?.targets.orEmpty(),
         gain = dealt?.gained?.get(attacking)?.takeIf { it > 0 }, leaving = leaving, shift = bandShift)
     if (area == null || port == null || scene.combatLabels.isEmpty()) return

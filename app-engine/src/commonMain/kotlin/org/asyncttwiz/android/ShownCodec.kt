@@ -172,9 +172,12 @@ class ShownEncoder(val gameId: String, private val codec: EngineJson) {
         val visibleDelta = seen?.let { ListDelta.of(visible, it).also { _ -> visible = it } }
         if (number != null) remember(number, b)
         return TableBoardWire(number, TableBoardWire.FRESH, b.gameId, b.playId, b.nodeId, states.wire(b.board), definitions.ref(b.definitions),
-            state, values?.viewer ?: engine?.viewer?.value, visibleDelta, values?.computed?.wire(), values?.handPlays, values?.cardPlays,
+            state, values?.viewer ?: engine?.viewer?.value, actorOf(engine), visibleDelta, values?.computed?.wire(), values?.handPlays, values?.cardPlays,
             values?.openingBottom ?: 0, b.damageDealt)
     }
+
+    /** [TableBoardWire.actor] of a board's [view]. */
+    private fun actorOf(view: EngineView?): String? = view?.takeIf { it.actor != it.viewer }?.actor?.value
 
     private fun remember(number: Long, board: TableBoard) {
         boards.remove(number)
@@ -190,7 +193,7 @@ class ShownEncoder(val gameId: String, private val codec: EngineJson) {
         val state = engine?.let { e -> shadow.whole(e.state, values?.shownTable ?: e.table) }
         val seen = values?.shownVisible?.toList()
         val wire = TableBoardWire(null, TableBoardWire.FRESH, b.gameId, b.playId, b.nodeId, states.wire(b.board), definitions.ref(b.definitions),
-            state, values?.viewer ?: engine?.viewer?.value, seen?.let { ListDelta.of(emptyList(), it) }, values?.computed?.wire(),
+            state, values?.viewer ?: engine?.viewer?.value, actorOf(engine), seen?.let { ListDelta.of(emptyList(), it) }, values?.computed?.wire(),
             values?.handPlays, values?.cardPlays, values?.openingBottom ?: 0, b.damageDealt)
         return org.asyncttwiz.automatum.boundary.LooseBoard(events.take(), definitions.take(), wire)
     }
@@ -314,7 +317,7 @@ class ShownDecoder(private val gameId: String, private val codec: EngineJson, pr
         mirror.move(ref, events::get)
         val (state, table) = state(ref)
         val seen = checkNotNull(w.visible) { "A board without what its viewer sees" }.applied(visible).also { visible = it }.toSet()
-        val view = EngineView(state, table, PlayerId(viewer), seen)
+        val view = EngineView(state, table, PlayerId(viewer), seen, actor = PlayerId(w.actor ?: viewer))
         val computed = w.computed?.let { ComputedBoard.restored(it, view.state) } ?: ComputedBoard.NONE
         val values = EngineBoardValues(viewer, computed, EngineProjection.Board(board, defs), game, view.state, null, seen, engine, table,
             lines, number = number, bottom = w.openingBottom, device = plays).also { it.restoredPlays(w.handPlays, w.cardPlays) }
@@ -334,7 +337,7 @@ class ShownDecoder(private val gameId: String, private val codec: EngineJson, pr
         if (ref == null || viewer == null) return TableBoard(game, checkNotNull(w.playId), checkNotNull(w.nodeId), board, defs, null, null, w.damageDealt)
         val (state, table) = mirror.state(ref as StateRef.Whole, events::get)
         val seen = (w.visible?.applied(emptyList()) ?: emptyList()).toSet()
-        val view = EngineView(state, table, PlayerId(viewer), seen)
+        val view = EngineView(state, table, PlayerId(viewer), seen, actor = PlayerId(w.actor ?: viewer))
         val computed = w.computed?.let { ComputedBoard.restored(it, view.state) } ?: ComputedBoard.NONE
         val values = EngineBoardValues(viewer, computed, EngineProjection.Board(board, defs), game, view.state, null, seen, engine, table,
             null, bottom = w.openingBottom).also { it.restoredPlays(w.handPlays, w.cardPlays) }

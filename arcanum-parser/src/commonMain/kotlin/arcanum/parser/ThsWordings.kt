@@ -19,7 +19,8 @@ internal object Ths {
     val TARGET_FIGHTS_THAT_CREATURE = Regex("""Target (.+?) fights that creature\.""")
     val RETURN_THAT_AND_SACRIFICED_AT_NEXT_UPKEEP = Regex("""Return that card and the sacrificed card to the battlefield under your control at the beginning of your next upkeep\.""")
     // ths chunk 06b
-    val EACH_PLAYER_RETURNS_ALL_TO_HAND = Regex("""Each player returns all (.+?) from their graveyard to their hand\.""")
+    // cubes4 chunk 07: "to the battlefield" (Bloodbond March)
+    val EACH_PLAYER_RETURNS_ALL = Regex("""Each player returns all (.+?) from their graveyard to (their hand|the battlefield)\.""")
     val EACH_PLAYER_TURNS_UP_THEN_PUTS = Regex("""Each player turns face up all cards they own exiled with (.+?), then puts all (.+? cards) among them onto the battlefield\.""")
     // m13 chunk 03a: also "from all hands and graveyards"
     val EXILE_ALL_HANDS_AND_GRAVEYARDS = Regex("""Exile all cards from all (opponents' )?hands and graveyards\.""")

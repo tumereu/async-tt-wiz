@@ -357,6 +357,12 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   holding only `Choose` steps (`DefinitionChecks` allows just that); a name bound in it then holds every player's objects.
 - "If a source/creature would deal damage ..., prevent that damage and [effect]": `Prevention.perSource` (once for each source);
   "If damage would be dealt ..." stays once per event. A shield's "If damage is prevented this way": `PreventDamage.additional`.
+- `InZone(Graveyard)` matches cards, never tokens: "if that [permanent] is put into a graveyard this way" is
+  `Effect.Destroy(preBind, arrivedOnly = true)` and a count of that name. "Return each card put into a graveyard this way" does
+  mean cards: `Where(Bound, InZone(Graveyard))`.
+- An ability lent by another object (borrowed, granted, gained as an effect resolved) stays its keyword's and says the whole keyword
+  line: ask `View.keywordOf` and `Texts.lent`, never the ability's own keyword field; costs paid for the object don't count
+  for it (`GrantedMemory.fromAnother`, CR 607.5).
 - An intervening "if" that matches an object (`Condition.ObjectMatches` on `Self` or the event's object) reads last known
   information once it has left: add `ObjectFilter.InZone(Zone.Battlefield)` where it must still be there (CR 603.4).
 
@@ -588,9 +594,12 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - What was chosen before costs are paid is judged again after: an attacker or blocker that left to pay never attacked or blocked
   (CR 508.1k, 509.1g), while a target sacrificed to pay did become the target (CR 601.2c). Probe costs that take the chosen object.
 - What a permanent enters as (attacking, blocking, prepared, tribute paid) is part of entering: its own enters "if" must see it.
+- Whether something can be targeted: cast without a target, then look at `decision<Decision.Targets>().options`. A player
+  without creatures is never asked to block. Setup (`battlefield`, `library`, `turn`) comes before the first move.
+- A reveal made with an open decision is in the log only once that decision is answered: check what is visible meanwhile.
 - `castsWithoutCosts` doesn't reset the count of passes (CR 117.4): after others have passed, one more pass resolves the
   spell. Where priority goes round above the new spell, use `casts` with lands.
-- With 3 players every defending player declares blockers in APNAP order, `carol.blocks()` with none too; who may block whom
+- With 3 players each defending player with creatures declares blockers in APNAP order (`carol.blocks()` for none); who may block whom
   in one line: `attacksToBlocks(alice, a, b)`, then `pairsOf(bob)` (sets/bng). The legend rule asks `Decision.LegendRule`.
 
 ## Test conventions
@@ -636,3 +645,8 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - A change to how a shared phrase is modelled moves many sets' tests at once: have a fresh reader check the changed
   expectations against the card texts before merging; bent expectations are where a real break hides.
 - After a global replace in a rule file read `git diff | grep "^-"`: a stray one breaks other sets' rules, which only the full run shows.
+- When builds wait long for a slot, write chunks without building, one fresh worker after the other on one branch, and build
+  them together: the queued build takes whatever the worktree holds when it starts. Instead of running the parser, compare a
+  read card's expected abilities with its model in `<plan>/parser-base.snapshot`, then judge both against the text.
+- Two lanes of one set share the base snapshot and `full-run/`: join their branches before the last run, one `--diff` for both.
+- A scenario's defender with no creature that could block declares nothing: `bob.blocks()` then fails, so give them one.

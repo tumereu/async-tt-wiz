@@ -115,16 +115,13 @@ internal data class Cause(
 // ogw fixes
 /** The mana an ability of [source] has made so far, held back until all of it is known, for what replaces it as [source] is tapped for mana (CR 106.12b). */
 internal class Producing(val source: ObjectId) {
-    val units = mutableListOf<arcanum.engine.state.ManaUnit>()
-    /** Who gets it. */
-    var player: PlayerId? = null
-        private set
+    /** By who gets it (CR 106.4: "each player adds {R}"). */
+    val units = LinkedHashMap<PlayerId, MutableList<arcanum.engine.state.ManaUnit>>()
 
     /** Takes [made] when it is [from]'s, for [to]; false when it isn't its mana. */
     fun add(from: ObjectId?, to: PlayerId, made: List<arcanum.engine.state.ManaUnit>): Boolean {
         if (from != source) return false
-        if (player == null) player = to
-        units += made
+        units.getOrPut(to) { mutableListOf() } += made
         return true
     }
 }

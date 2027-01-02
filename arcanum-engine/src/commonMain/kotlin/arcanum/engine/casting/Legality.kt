@@ -603,7 +603,7 @@ internal object Legality {
         s.turn.active == plan.player && s.stack.all { it == plan.itemId } && (s.turn.step == TurnStep.PrecombatMain || s.turn.step == TurnStep.PostcombatMain) }
 
     // vcube sweep
-    /** Whether an effect gives card [o], seen as [seen], other types, subtypes, supertypes or colors than any of its faces, or all of them
+    /** Whether card [o], seen as [seen], is every creature type, or an effect gives it other types, subtypes, supertypes or colors than any of its faces, or all of them
      * together (a split card off the Stack, CR 709.4), has printed. */
     private fun alteredFromPrint(o: arcanum.engine.state.GameObject, seen: arcanum.engine.view.ObjectView?): Boolean {
         val c = seen?.characteristics ?: return false
@@ -611,7 +611,8 @@ internal object Legality {
             val faces = o.definition.faces.map { of(it).toSet() }
             return now.toSet().let { it in faces || it == faces.flatten().toSet() }
         }
-        return seen.coloredWithAll != null || !printed(c.types) { it.types } || !printed(c.subtypes) { it.subtypes } ||
+        // cr 70, CR 702.73a: every creature type, a changeling's own ability included, which the type line doesn't say
+        return c.allCreatureTypes || seen.coloredWithAll != null || !printed(c.types) { it.types } || !printed(c.subtypes) { it.subtypes } ||
             !printed(c.supertypes) { it.supertypes } || !printed(c.colors) { arcanum.engine.view.Copiable.colorsOf(it) }
     }
 
@@ -626,7 +627,7 @@ internal object Legality {
         is ObjectFilter.Not -> faceMatches(filter.filter, face, altered, x)?.not()
         is ObjectFilter.And -> filter.all.map { faceMatches(it, face, altered, x) }.let { all -> if (false in all) false else if (null in all) null else true }
         is ObjectFilter.Or -> filter.any.map { faceMatches(it, face, altered, x) }.let { any -> if (true in any) true else if (null in any) null else false }
-        is ObjectFilter.Sub -> if (altered) null else (filter.subtype as? arcanum.api.SubtypeRef.Literal)?.let { it.subtype in face.subtypes }
+        is ObjectFilter.Sub -> if (altered || Keyword.Changeling in face.abilities) null else (filter.subtype as? arcanum.api.SubtypeRef.Literal)?.let { it.subtype in face.subtypes }
         is ObjectFilter.Type -> if (altered) null else (filter.cardType as? arcanum.api.CardTypeRef.Literal)?.let { it.cardType in face.types }
         is ObjectFilter.Super -> if (altered) null else filter.supertype in face.supertypes
         is ObjectFilter.ManaValue -> (filter.value as? arcanum.api.Value.Fixed)?.let { v ->
@@ -921,12 +922,27 @@ internal object Legality {
             else snap.view[card]?.characteristics?.abilities.orEmpty().let { if (o.zone == Zone.Stack || player == o.owner) it else asCastBy(snap, card, player, face ?: 0, it) }
         val own = abilities.flatMap { inst ->
             val static = inst.ability as? Ability.Static ?: return@flatMap emptyList()
-            if (static.condition != null && !snap.evaluator(you, self = card).holds(static.condition!!)) return@flatMap emptyList()
-            static.mechanics.filterIsInstance<Mechanic.AlternativeCost>().map { inst to it }
+            val costs = static.mechanics.filterIsInstance<Mechanic.AlternativeCost>()
+            static.condition?.let { condition ->
+                if (o.zone != Zone.Stack && costs.any { it.keyword == Keyword.Prowl.Kind }) {
+                    if (!prowled(snap, card, player, face ?: 0, condition)) return@flatMap emptyList()
+                } else if (!snap.evaluator(you, self = card).holds(condition)) return@flatMap emptyList()
+            }
+            costs.map { inst to it }
         }
         return own + spellAlternatives(if (prototyped) asCast(snap.state, player, card, 0, faceDown = false, Keyword.Prototype.Kind)
             ?.let { (state, spell) -> Snapshot(state) to spell } ?: return own
             else face?.takeIf { judgedAsFace(snap.state.objOrThrow(card), it) && snap.givesAlternativeCosts }?.let { asFace(snap, player, card, it) } ?: (snap to card), player)
+    }
+
+    // cr 70
+    /** CR 702.76a, 601.2a, b: whether prowl's [condition] holds for [card] cast by [player] as its [face]: "this spell's creature types" are those of the
+     * spell on the Stack, with the effects on spells its caster controls, not those of the card where it is. */
+    private fun prowled(snap: Snapshot, card: ObjectId, player: PlayerId, face: Int, condition: arcanum.api.Condition): Boolean {
+        // Without combat damage this turn no spell is worked out
+        if (snap.state.eventsOf(snap.state.turn.number).none { e -> e is arcanum.engine.change.Change.Damage && e.dealt.any { it.combat } }) return false
+        val (state, spell) = asCast(snap.state, player, card, face, faceDown = false, alternative = null) ?: return false
+        return Snapshot(state).evaluator(player, self = spell).holds(condition)
     }
 
     // cr 73
@@ -1092,7 +1108,7 @@ internal object Legality {
     private fun notTheirs(snap: Snapshot, player: PlayerId, source: ObjectId, instance: AbilityInstance): String? =
         when (val ability = instance.ability) {
             is Ability.Activated ->
-                if (Mana.functionsFor(snap, player, source, ability)) null else "it can't be activated now (zone, cost, condition or who may activate)"
+                if (Mana.functionsFor(snap, player, source, instance)) null else "it can't be activated now (zone, cost, condition or who may activate)"
             is Ability.SpecialAction -> {
                 val o = snap.state.obj(source) ?: return "no such object"
                 val you = snap.board.controller(source) ?: o.owner

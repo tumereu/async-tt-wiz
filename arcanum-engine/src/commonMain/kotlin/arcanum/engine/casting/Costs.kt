@@ -92,10 +92,8 @@ internal object Costs {
         val symbols = mutableListOf<ManaSymbol>()
         // cr 47: each way the mana costs that are part of it and themselves reduced may be paid ([readings]); one where none is
         var bases = listOf(emptyList<ManaSymbol>())
-        // m12: what each mana of an X paid only with some colours is paid with ([xMana]). It is generic mana (CR 107.4b) until the reductions are done (CR 118.7a)
-        val restricted = mutableListOf<ManaSymbol>()
-        fun addLess(cost: ManaCost, less: ManaCost, xOf: List<ManaSymbol>) {
-            val ways = readings(cost, listOf(less to 0)).map { paidWith(cost, it, xOf) }
+        fun addLess(cost: ManaCost, less: ManaCost) {
+            val ways = readings(cost, listOf(less to 0))
             bases = bases.flatMap { b -> ways.map { b + it.symbols } }
         }
         val parts = mutableListOf<KeyedPart>()
@@ -103,9 +101,9 @@ internal object Costs {
         var waterbends = false
         var at: arcanum.engine.decision.CostPartAt? = null
         var hasX = false
-        fun withX(cost: ManaCost, x: Map<Char, Int>): ManaCost {
+        fun withX(cost: ManaCost, x: Map<Char, Int>, colors: List<arcanum.api.Color>? = null): ManaCost {
             if (cost.symbols.any { it is ManaSymbol.Variable && it.name == 'X' }) hasX = true
-            return Costs.withX(cost, x)
+            return Costs.withX(cost, x, colors)
         }
         fun add(key: String, part: CostPart) {
             when (part) {
@@ -120,25 +118,19 @@ internal object Costs {
                 is CostPart.Mana -> {
                     val times = part.times?.let { eval.value(it) } ?: 1
                     val partX = part.x?.let { mapOf('X' to eval.value(it)) } ?: x
-                    repeat(times.coerceAtLeast(0)) {
-                        symbols += withX(part.cost, partX).symbols
-                        restricted += xMana(part.cost, partX, part.xColors ?: xColors.takeIf { part.x == null })
-                    }
+                    repeat(times.coerceAtLeast(0)) { symbols += withX(part.cost, partX, part.xColors ?: xColors.takeIf { part.x == null }).symbols }
                 }
                 // isd: an object with no mana cost makes a cost based on it unpayable (CR 118.6)
-                CostPart.ItsManaCost -> if (itsManaCost == null) unpayable = true else {
-                    symbols += withX(itsManaCost, x).symbols
-                    restricted += xMana(itsManaCost, x, xColors)
-                }
+                CostPart.ItsManaCost -> if (itsManaCost == null) unpayable = true else symbols += withX(itsManaCost, x, xColors).symbols
                 // isd: the mana cost of the objects another part of this cost chose (CR 601.2f), unknown until they are chosen; its {X}
                 // is 0 (CR 107.3h)
                 is CostPart.ManaCostOf -> manaCostOf(part.objects)?.let { costs ->
                     if (costs.any { it == null }) unpayable = true
                     val cost = ManaCost(costs.filterNotNull().flatMap { withX(it, emptyMap()).symbols })
-                    part.less?.let { addLess(cost, it, emptyList()) } ?: run { symbols += cost.symbols }
+                    part.less?.let { addLess(cost, it) } ?: run { symbols += cost.symbols }
                 }
                 // CR 702.143d, 118.7: "its mana cost reduced by {2}"; cr 47: as its hybrid symbols are announced (CR 601.2b, f, 118.13a)
-                is CostPart.ItsManaCostLess -> if (itsManaCost == null) unpayable = true else addLess(withX(itsManaCost, x), part.less, xMana(itsManaCost, x, xColors))
+                is CostPart.ItsManaCostLess -> if (itsManaCost == null) unpayable = true else addLess(withX(itsManaCost, x, xColors), part.less)
                 is CostPart.OneOf -> {
                     val chosen = oneOf(key)
                     if (chosen == null) parts += KeyedPart(key, part, at = at)
@@ -162,7 +154,7 @@ internal object Costs {
         // reaudit cr 09, CR 601.2f: "the player may apply them in any order": those that can't reduce the mana below a floor first, the
         // highest floor first, while the most is left for them to take off: no order leaves less to pay. cr 41: then all the others together, so
         // that their coloured mana comes off as many of the cost's symbols as it can
-        val ways = bases.flatMap { b -> normalize(symbols + b).let { whole -> readings(whole, reductions, coloredOnly).map { paidWith(whole, it, restricted) } } }.distinct()
+        val ways = bases.flatMap { b -> normalize(symbols + b).let { whole -> readings(whole, reductions, coloredOnly) } }.distinct()
         val mana = ways.first()
         val generic = ways.maxOf { w -> w.symbols.sumOf { (it as? ManaSymbol.Generic)?.amount ?: 0 } }
         return TotalCost(mana, parts, waterbend = minOf(waterbend, generic), waterbends = waterbends, unpayable = unpayable, hasX = hasX, orMana = ways.drop(1))
@@ -185,7 +177,7 @@ internal object Costs {
     fun readings(mana: ManaCost, reductions: List<Pair<ManaCost, Int>>, coloredOnly: List<ManaCost> = emptyList()): List<ManaCost> {
         val open = reduced(mana, reductions, coloredOnly)
         val off = reductions.flatMap { it.first.symbols } + coloredOnly.flatMap { it.symbols }
-        fun generic(s: ManaSymbol) = s is ManaSymbol.Generic || s == ManaSymbol.Snow || s is ManaSymbol.Variable
+        fun generic(s: ManaSymbol) = s is ManaSymbol.Generic || s is ManaSymbol.GenericOf || s == ManaSymbol.Snow || s is ManaSymbol.Variable
         // Nothing to announce, or generic mana that every announcement leaves as much of
         if (off.isEmpty() || mana.symbols.none { announced(it).size > 1 } || off.all(::generic) && reductions.none { it.second > 0 } && mana.symbols.none { it is ManaSymbol.GenericHybrid })
             return listOf(open)
@@ -238,7 +230,7 @@ internal object Costs {
         is ManaSymbol.ColorlessHybrid -> listOf(ManaSymbol.Colorless, ManaSymbol.Colored(s.color))
         is ManaSymbol.Phyrexian -> listOf(ManaSymbol.Colored(s.color), s)
         is ManaSymbol.PhyrexianHybrid -> listOf(ManaSymbol.Colored(s.first), ManaSymbol.Colored(s.second), s)
-        is ManaSymbol.Generic, is ManaSymbol.Colored, ManaSymbol.Colorless, ManaSymbol.Snow, is ManaSymbol.Variable -> listOf(s)
+        is ManaSymbol.Generic, is ManaSymbol.GenericOf, is ManaSymbol.Colored, ManaSymbol.Colorless, ManaSymbol.Snow, is ManaSymbol.Variable -> listOf(s)
     }
 
     /** Every combination of one of [ways] of each of [symbols], whatever their order. */
@@ -259,7 +251,11 @@ internal object Costs {
         fun others(c: ManaCost) = c.symbols.filterNot { it is ManaSymbol.Generic || isPhyrexian(it) }.groupingBy { it }.eachCount()
         val of = others(b)
         val needs = others(a)
-        return needs.all { (s, n) -> n <= (of[s] ?: 0) } && generic(a) <= generic(b) + of.values.sum() - needs.values.sum()
+        // m12: {B} asks no less than a generic mana only black mana may be spent on; any other symbol is covered by the same one only
+        val short = needs.filter { (s, n) -> n > (of[s] ?: 0) }.entries
+        val covered = short.isEmpty() || short.size == 1 && short.first().let { (s, n) -> s is ManaSymbol.GenericOf && n - (of[s] ?: 0) <=
+            of.entries.sumOf { (o, m) -> if (o is ManaSymbol.Colored && o.color in s.colors) (m - (needs[o] ?: 0)).coerceAtLeast(0) else 0 } }
+        return covered && generic(a) <= generic(b) + of.values.sum() - needs.values.sum()
     }
 
     /** A keyword action as a cost, as the cost part it is: collecting evidence N is exiling any number of cards from
@@ -282,39 +278,18 @@ internal object Costs {
     /** blb: marks the keys of a forage's parts. */
     const val FORAGE = ".forage"
 
-    /** {X} replaced by its value, as generic mana (CR 107.4b); X of 0 adds nothing (CR 107.3). */
-    fun withX(cost: ManaCost, x: Map<Char, Int>): ManaCost = ManaCost(cost.symbols.flatMap { s ->
-        if (s is ManaSymbol.Variable) (x[s.name] ?: 0).let { v -> if (v <= 0) emptyList() else listOf(ManaSymbol.Generic(v)) } else listOf(s)
+    /** {X} replaced by its value, as generic mana (CR 107.4b); X of 0 adds nothing (CR 107.3). m12: [colors]: the only mana that may be spent on it. */
+    fun withX(cost: ManaCost, x: Map<Char, Int>, colors: List<arcanum.api.Color>? = null): ManaCost = ManaCost(cost.symbols.flatMap { s ->
+        if (s !is ManaSymbol.Variable) return@flatMap listOf(s)
+        val v = (x[s.name] ?: 0).coerceAtLeast(0)
+        if (colors != null) List(v) { ManaSymbol.GenericOf(colors) } else if (v == 0) emptyList() else listOf(ManaSymbol.Generic(v))
     })
 
-    // m12
-    /** The mana of [cost]'s {X}, each as a symbol of what may pay it with [xColors] ("Spend only black mana on X", CR 107.3, 601.2h): {B}, or {B/R} for
-     * two colours; none when anything may. */
-    private fun xMana(cost: ManaCost, x: Map<Char, Int>, xColors: List<arcanum.api.Color>?): List<ManaSymbol> {
-        val one = when (xColors?.size) {
-            1 -> ManaSymbol.Colored(xColors[0])
-            2 -> ManaSymbol.Hybrid(xColors[0], xColors[1])
-            else -> return emptyList()
-        }
-        return List(cost.symbols.sumOf { s -> if (s is ManaSymbol.Variable) (x[s.name] ?: 0).coerceAtLeast(0) else 0 }) { one }
-    }
-
-    // m12
-    /** [left], what reductions left of [whole], with the generic mana in it that is still [xOf] ([xMana]) as those symbols. The generic mana taken off was
-     * that of X first: no rule says which a reduction takes, and what is left is then the easiest to pay (CR 118.7a, 601.2f). */
-    private fun paidWith(whole: ManaCost, left: ManaCost, xOf: List<ManaSymbol>): ManaCost {
-        if (xOf.isEmpty()) return left
-        fun generic(c: ManaCost) = c.symbols.sumOf { (it as? ManaSymbol.Generic)?.amount ?: 0 }
-        val still = xOf.drop((generic(whole) - generic(left)).coerceAtLeast(0)).take(generic(left))
-        val rest = left.symbols.filterNot { it is ManaSymbol.Generic }
-        return normalize(listOf(ManaSymbol.Generic(generic(left) - still.size)) + still + rest)
-    }
-
-    /** Generic mana merged into one symbol, first; the rest in order. */
+    /** Generic mana merged into one symbol, first, then generic mana only some colours may be spent on; the rest in order. */
     fun normalize(symbols: List<ManaSymbol>): ManaCost {
         val generic = symbols.sumOf { (it as? ManaSymbol.Generic)?.amount ?: 0 }
-        val rest = symbols.filterNot { it is ManaSymbol.Generic }
-        return ManaCost((if (generic > 0) listOf(ManaSymbol.Generic(generic)) else emptyList()) + rest)
+        val (restricted, rest) = symbols.filterNot { it is ManaSymbol.Generic }.partition { it is ManaSymbol.GenericOf }
+        return ManaCost((if (generic > 0) listOf(ManaSymbol.Generic(generic)) else emptyList()) + restricted + rest)
     }
 
     /**
@@ -328,16 +303,18 @@ internal object Costs {
      * cr 41: [coloredOnly] are the symbols of effects that reduce "only the amount of [colour] mana you pay": they take off the same symbols, but
      * never generic mana for a colour the cost lacks (unlike CR 118.7b, c). All the coloured mana comes off together, each of as many of the cost's
      * symbols as can be ({W/B}{W/U} less {W}{B} is {0}, whichever is printed first).
+     * m12: generic mana taken off is first that which only some colours may be spent on ([ManaSymbol.GenericOf]): no rule says which a reduction takes, and
+     * what is left is then the easiest to pay (CR 118.7a, 601.2f).
      */
     fun reduce(cost: ManaCost, reduction: ManaCost, minimum: Int = 0, coloredOnly: List<ManaSymbol> = emptyList()): ManaCost {
         val symbols = cost.symbols.toMutableList()
         // CR 118.7a, g: {S} and the like take off one generic mana each
         var genericOff = reduction.symbols.sumOf { r -> when (r) {
             is ManaSymbol.Generic -> r.amount
-            ManaSymbol.Snow, is ManaSymbol.Variable -> 1
+            ManaSymbol.Snow, is ManaSymbol.Variable, is ManaSymbol.GenericOf -> 1
             else -> 0
         } }
-        fun genericLeft() = symbols.sumOf { (it as? ManaSymbol.Generic)?.amount ?: 0 } - genericOff
+        fun genericLeft() = ManaCost(symbols).genericMana - genericOff
         fun off(i: Int): Boolean = (i >= 0).also { if (it) symbols.removeAt(i) }
         // One mana of [color] off a symbol ([takenIn]), for a hybrid or Phyrexian reduction
         fun colorOff(color: arcanum.api.Color): Boolean = off(symbols.indices.filter { i -> has(symbols[i], color) &&
@@ -386,11 +363,11 @@ internal object Costs {
                         !colorOff(r.color) -> genericOff += r.amount
                     }
                 }
-                is ManaSymbol.Generic, is ManaSymbol.Colored, ManaSymbol.Snow, is ManaSymbol.Variable -> {}
+                is ManaSymbol.Generic, is ManaSymbol.GenericOf, is ManaSymbol.Colored, ManaSymbol.Snow, is ManaSymbol.Variable -> {}
             }
         }
-        val generic = symbols.sumOf { (it as? ManaSymbol.Generic)?.amount ?: 0 }
-        val rest = symbols.filterNot { it is ManaSymbol.Generic }
+        val generic = ManaCost(symbols).genericMana
+        val (restricted, rest) = symbols.filterNot { it is ManaSymbol.Generic }.partition { it is ManaSymbol.GenericOf }
         // woe chunk 08: "can't reduce the mana in that cost to less than one mana": the other symbols count toward the minimum
         val left = maxOf(minOf(generic, (minimum - rest.size).coerceAtLeast(0)), generic - genericOff)
         // cr 05: generic mana taken off beyond the cost's own comes off the generic halves of {2/W}-like symbols, announced so
@@ -403,7 +380,7 @@ internal object Costs {
             extra -= take
             if (s.amount == take) null.also { count -= 1 } else ManaSymbol.GenericHybrid(s.amount - take, s.color)
         }
-        return ManaCost((if (left > 0) listOf(ManaSymbol.Generic(left)) else emptyList()) + lowered)
+        return normalize(restricted.drop(generic - left).let { still -> listOf(ManaSymbol.Generic(left - still.size)) + still } + lowered)
     }
 
     /** cr 05: which of a cost's symbols a coloured reduction takes off first: one of its colour, then one announced as it (CR 601.2b): a {2/W}-like
@@ -415,7 +392,7 @@ internal object Costs {
         is ManaSymbol.Hybrid -> 2
         is ManaSymbol.ColorlessHybrid -> 3
         is ManaSymbol.Phyrexian, is ManaSymbol.PhyrexianHybrid -> GENERIC + 1
-        is ManaSymbol.Generic, ManaSymbol.Colorless, ManaSymbol.Snow, is ManaSymbol.Variable -> null
+        is ManaSymbol.Generic, is ManaSymbol.GenericOf, ManaSymbol.Colorless, ManaSymbol.Snow, is ManaSymbol.Variable -> null
     }
 
     private const val GENERIC = 4
@@ -428,7 +405,7 @@ internal object Costs {
         is ManaSymbol.ColorlessHybrid -> s.color == color
         is ManaSymbol.Phyrexian -> s.color == color
         is ManaSymbol.PhyrexianHybrid -> s.first == color || s.second == color
-        is ManaSymbol.Generic, ManaSymbol.Colorless, ManaSymbol.Snow, is ManaSymbol.Variable -> false
+        is ManaSymbol.Generic, is ManaSymbol.GenericOf, ManaSymbol.Colorless, ManaSymbol.Snow, is ManaSymbol.Variable -> false
     }
 
     /** The most pairs of one of [a] and one of [b] that [fit] each other: for each of [b], its one of [a] (null: none). One of [a] stays out only when it

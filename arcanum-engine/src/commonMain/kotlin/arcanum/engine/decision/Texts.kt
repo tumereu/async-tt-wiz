@@ -6,6 +6,7 @@ import arcanum.api.Effect
 import arcanum.api.Instructions
 import arcanum.api.Keyword
 import arcanum.api.Step
+import arcanum.engine.view.AbilityInstance
 import arcanum.engine.view.AbilityOrigin
 import arcanum.engine.view.Characteristics
 
@@ -44,7 +45,7 @@ internal object Texts {
      * not another; of several sentences naming a step the one naming the trigger's. Null without printed text.
      */
     fun delayedTrigger(creator: Ability?, trigger: arcanum.api.Trigger, modes: List<Int> = emptyList()): String? {
-        val printed = of(creator)?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val printed = of(creator)?.trim()?.takeIf { it.isNotEmpty() && !isKeywordLine(it) } ?: return null
         val effect = creator?.let(::effectText) ?: printed
         val options = instructionsOf(creator)?.modes?.options.orEmpty()
         val chosen = modes.distinct().mapNotNull { options.getOrNull(it)?.text }.flatMap(::sentences)
@@ -129,7 +130,7 @@ internal object Texts {
             is Ability.Activated -> printed.substringAfter(": ", printed)
             else -> printed
         }.trim()
-    }?.takeIf { it.isNotEmpty() }
+    }?.takeIf { it.isNotEmpty() && !isKeywordLine(it) }
 
     private val WOULD = Regex("\\bwould\\b", RegexOption.IGNORE_CASE)
     private val INSTEAD = Regex("\\b(?:instead|the next time)\\b", RegexOption.IGNORE_CASE)
@@ -143,6 +144,39 @@ internal object Texts {
 
     val MAY = Regex("""\bmay\b""", RegexOption.IGNORE_CASE)
 
+    // dka
+    /** The words of an ability with [origin] among [abilities] that a keyword stands for, on an object that doesn't have the keyword: the keyword's line as its
+     * object prints it ("Equip {2}", "Equip legendary creature {3}", "Equip {3}. This ability costs {1} less to activate for each other Equipment you control.",
+     * "Crew 2. Activate only once each turn.", "Ward—Pay 2 life."). */
+    fun lent(origin: AbilityOrigin, abilities: List<AbilityInstance>): String? {
+        val keyword = (origin as? AbilityOrigin.Expansion)?.let { o -> abilities.firstOrNull { it.origin == o.keyword }?.ability as? Keyword } ?: return null
+        val equip = keyword as? Keyword.Equip
+        // CR 702.6d, 702.6e: what it may be attached to
+        val name = if (equip?.planeswalker == true) "Equip planeswalker" else listOfNotNull(keyword.text, equip?.onto?.let(CostWords::noun)).joinToString(" ")
+        val amount = (keyword as? arcanum.api.HasAmount)?.amount
+        val named = listOfNotNull(name, amount?.toString()).joinToString(" ")
+        val cost = (keyword as? arcanum.api.HasCost)?.cost
+        val mana = cost?.let(CostWords::mana)
+        val line = when {
+            mana != null -> if (amount != null) "$named—$mana" else "$named $mana"
+            else -> cost?.let(CostWords::printed)?.let { "$named—$it." } ?: named
+        }
+        val perTurn = equip?.perTurn ?: (keyword as? Keyword.Crew)?.perTurn
+        // CR 601.2f, 602.5b: the sentences after it
+        val more = listOfNotNull(equip?.costChange?.let(CostWords::equipChange), "Activate only once each turn.".takeIf { perTurn == 1 })
+        return if (more.isEmpty()) line else (listOf(line.removeSuffix(".") + ".") + more).joinToString(" ")
+    }
+
+    /** dka: whether [text] is a keyword's line ("Myriad", "Ward—Pay 2 life.": what [lent] says of an ability another object lent) and not an ability's own words: it
+     * names what the ability does and doesn't say it, so what is asked or made as the ability resolves says what it would for the object's own keyword. */
+    private fun isKeywordLine(text: String): Boolean = ": " !in text && !TRIGGERS.containsMatchIn(text) && !MAY.containsMatchIn(text) &&
+        arcanum.api.KeywordKind.all.any { kind -> text.startsWith(kind.text) && text.getOrNull(kind.text.length).let { it == null || it == ' ' || it == '—' } }
+
+    private val TRIGGERS = Regex("\\b(?:When|Whenever|At)\\b")
+
+    /** What [ability]'s text tells to do; null without text and for a keyword's line ("Myriad", of a trigger another object lent), which doesn't say it. */
+    fun sentencesOf(ability: Ability?): String? = of(ability)?.takeIf { ('.' in it || MAY.containsMatchIn(it)) && !isKeywordLine(it) }
+
     /** Whether [step] is one of [ability]'s own optional steps, not one a keyword action expands into (discover's cast, CR 701.57a). */
     fun printedMay(ability: Ability?, step: Step): Boolean {
         val optional = instructionsOf(ability)?.let { optionalSteps(it) }.orEmpty()
@@ -155,7 +189,7 @@ internal object Texts {
      * whole text; plain words for what it does when there is no text.
      */
     fun may(ability: Ability?, step: Step): String {
-        val text = of(ability) ?: return "You may: ${describe(maySteps(step))}"
+        val text = sentencesOf(ability) ?: return "You may: ${describe(maySteps(step))}"
         val mays = sentences(text).filter { MAY.containsMatchIn(it) }
         val optional = instructionsOf(ability)?.let { optionalSteps(it) }.orEmpty()
         val index = optional.indexOfFirst { it === step }.takeIf { it >= 0 } ?: optional.indexOf(step)
@@ -183,8 +217,9 @@ internal object Texts {
 
     private val PAY = Regex("""\bpay""", RegexOption.IGNORE_CASE)
 
-    /** A sentence telling what follows a choice to pay ("If you do, …", "When you do, …", "If they don't, …"; aer chunk 02: "If you pay, …"). */
-    private val FOLLOW = Regex("""^(If|When)\s+(you|they|that player)\s+(do|does|don't|doesn't|did|didn't|pay|pays)\b""")
+    /** A sentence telling what follows a choice to pay ("If you do, …", "When you do, …", "If they don't, …"; aer chunk 02: "If you pay, …"; pcube sweep:
+     * "If the player does, …"). */
+    private val FOLLOW = Regex("""^(If|When)\s+(you|they|that player|the player)\s+(do|does|don't|doesn't|did|didn't|pay|pays)\b""")
 
     /** A triggered ability's trigger condition before its first comma ("When this creature enters, "). */
     private val CONDITION = Regex("""^(When|Whenever|At)\b[^,]*,\s+""")

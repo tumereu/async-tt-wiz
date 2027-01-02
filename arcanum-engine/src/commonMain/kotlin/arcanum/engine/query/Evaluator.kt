@@ -1062,9 +1062,9 @@ internal class Evaluator(val board: Board, val ctx: Context) {
 
     /** cr 18: whether [paid] counts for the ability being read: a keyword's own ability counts only the payments made for that instance of the
      * keyword (CR 702.56b, 702.157b); any other ability ("if its offspring cost was paid") counts all of them. cr 50, CR 607.2i, 607.5, 702.33e: one that
-     * [id], its own object, has as a copy counts no additional cost and no instance's payment: they were made for the abilities the object was cast with. */
+     * [id], its own object, has as a copy (dka: or from another object, "has all activated and triggered abilities of") counts no additional cost and no instance's payment: they were made for the abilities the object was cast with. */
     private fun ofThisInstance(paid: arcanum.engine.state.PaidCost, id: ObjectId): Boolean {
-        if (id == ctx.self && GrantedMemory.ofACopy(ctx.names) && (paid.instance != null || facts(id)?.paid.orEmpty().any { it === paid })) return false
+        if (id == ctx.self && GrantedMemory.fromAnother(ctx.names) && (paid.instance != null || facts(id)?.paid.orEmpty().any { it === paid })) return false
         val instance = paid.instance ?: return true
         // cr 67, CR 607.2i, 701.59c: a cost another object's ability gave the spell is read only by an ability the same one gave it
         if (paid.keyword == null) return (ctx.origin ?: ctx.stackItem?.origin)?.givenBy == instance
@@ -1623,6 +1623,17 @@ internal class Evaluator(val board: Board, val ctx: Context) {
 
     // ---- Conditions
 
+    // zen chunk 04a
+    /** Whether [filter] asks only what players did ("an opponent drew three or more cards this turn"): that finds the actions of a player who has left the
+     * game too (CR 800.4i); a question about anything they have or are now is about the players still in it. */
+    private fun aboutThePast(filter: PlayerFilter): Boolean = when (filter) {
+        is PlayerFilter.ThisTurn -> true
+        is PlayerFilter.Where -> filter.condition is Condition.HappenedThisTurn || filter.condition is Condition.HappenedLastTurn
+        is PlayerFilter.And -> filter.all.any(::aboutThePast) &&
+            filter.all.all { it == PlayerFilter.Opponent || it == PlayerFilter.You || it == PlayerFilter.Any || aboutThePast(it) }
+        else -> false
+    }
+
     /** Whether [value] is a number of a single object ("its mana value") and there is no such object. */
     private fun ofNoObject(value: Value): Boolean = value is Value.Of && value.how == Combine.Single && objects(value.objects).isEmpty()
 
@@ -1636,7 +1647,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             compare(value(condition.left), condition.comparison, value(condition.right))
         is Condition.Exists -> each(condition.filter).size >= condition.atLeast
         is Condition.PlayerMatches -> players(condition.players).let { ps -> ps.isNotEmpty() && ps.all { matches(condition.filter, it) } }
-        is Condition.PlayerExists -> state.apnap().count { matches(condition.filter, it) } >= condition.atLeast
+        is Condition.PlayerExists -> (if (aboutThePast(condition.filter)) state.players.map { it.id } else state.apnap()).count { matches(condition.filter, it) } >= condition.atLeast
         is Condition.ObjectMatches -> objects(condition.objects).let { ids -> ids.isNotEmpty() && ids.all { matches(condition.filter, it) } }
         Condition.YourTurn -> state.turn.active == ctx.you
         is Condition.StepIs -> state.turn.step == condition.step

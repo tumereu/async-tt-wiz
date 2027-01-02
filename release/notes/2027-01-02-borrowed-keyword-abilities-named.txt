@@ -1,0 +1,1 @@
+3: A keyword ability a permanent has from another card, such as equip or ward, is now named by its keyword on the Stack and shows its whole line, its restriction or unusual cost included.

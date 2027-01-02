@@ -18,8 +18,8 @@ import kotlinx.serialization.json.JsonPrimitive
  */
 object ManaWays {
     /** STK-024: what [payment] asks for: its cost, and the costs that may be paid instead, which other halves of its hybrid symbols leave of a reduced one
-     * (CR 601.2b, 118.7e): "{W/B} or {U}". */
-    fun costText(payment: arcanum.engine.decision.Decision.ManaPayment): String = (listOf(payment.cost) + payment.orCosts).joinToString(" or ")
+     * (CR 601.2b, 118.7e): "{W/B} or {U}"; an X only black mana may be spent on as {B}s. */
+    fun costText(payment: arcanum.engine.decision.Decision.ManaPayment): String = (listOf(payment.cost) + payment.orCosts).joinToString(" or ") { it.shown().toString() }
 
     /** What a spell cares about in the colours of the mana spent to cast it. */
     sealed interface ColorCare {

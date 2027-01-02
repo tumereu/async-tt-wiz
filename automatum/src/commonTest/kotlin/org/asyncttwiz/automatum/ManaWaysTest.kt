@@ -32,6 +32,13 @@ class ManaWaysTest {
         return flow to assertIs<Decision.ManaPayment>(flow.pending)
     }
 
+    // STK-024 (CR 107.4b): an X that only black mana may be spent on is shown as black mana symbols
+    @Test fun aRestrictedXIsShownAsItsMana() {
+        val payment = Decision.ManaPayment(arcanum.engine.decision.DecisionId("p"), arcanum.engine.state.PlayerId(alice), null,
+            arcanum.api.ManaCost.parse("{1}{1:B}{1:B}{B}")!!, emptyList(), emptyList(), orCosts = listOf(arcanum.api.ManaCost.parse("{1:B/R}")!!))
+        assertEquals("{1}{B}{B}{B} or {B/R}", ManaWays.costText(payment))
+    }
+
     private fun waysOf(payment: Decision.ManaPayment, source: String) =
         payment.options.filterIsInstance<ManaUse.Ability>().filter { it.source == table.obj(source) }
 

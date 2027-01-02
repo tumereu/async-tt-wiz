@@ -171,6 +171,9 @@ internal class Moved(private val now: Map<ObjectId, ObjectId>, val parts: Map<Ob
     // cr 44
     /** What an effect names [ids] once they moved: [all] of them, one object for each of [ids] (CR 713.8e). */
     fun named(ids: List<ObjectId>): NamedValue.Objects = NamedValue.Objects(ids.flatMap(::all), merged = ids.any { parts[it].orEmpty().isNotEmpty() })
+
+    /** This but for [ids]. */
+    fun without(ids: Set<ObjectId>): Moved = if (ids.isEmpty()) this else Moved(now - ids, parts - ids)
 }
 
 /**
@@ -216,7 +219,11 @@ internal object Actions {
         // exiled from the top of a library
         val outerChanging = act.changingZones
         act.changingZones = outerChanging + planned.map { it.id }
-        val replaced = try { inChoosingOrder(act, planned, asked = { askedFirst(act, cause, it, granting || grantsItself(act, it)) }) { plan ->
+        // cr 70, CR 614.6: the moves a replacement adds to the event in place of one of them (umbra armor's Aura, destroyed instead), each with the
+        // replacements that led to it, which don't apply to it again (CR 614.5)
+        val joined = LinkedHashMap<ObjectId, PlannedMove>()
+        val ledTo = HashMap<ObjectId, Set<String>>()
+        fun replacing(event: List<PlannedMove>): List<PlannedMove> = inChoosingOrder(act, event, asked = { askedFirst(act, cause, it, granting || grantsItself(act, it)) }) { plan ->
             val o = act.obj(plan.id) ?: return@inChoosingOrder null
             // emn chunk 01: CR 111.8: a token that has left the battlefield stays in the zone it is in
             if (o.token && o.zone != Zone.Battlefield) return@inChoosingOrder null
@@ -280,7 +287,7 @@ internal object Actions {
             // mh3 sweep: entering face down (manifested, cast face down) it has no abilities as it will exist: none of its own "enters with"
             // replacements apply (CR 614.12, 708.2a, 701.40a)
             val enteringFaceDown = pm.to == Zone.Battlefield && pm.faceDown
-            val used = mutableSetOf<String>()
+            val used = ledTo[pm.id].orEmpty().toMutableSet()
             // rtr chunk 06: the proposed move names its cause, for "a spell or ability an opponent controls causes you to discard"
             val proposed = { m: PlannedMove -> Changes.move(act.state, listOf(m.id), m.to, meanings = m.meanings).let { c ->
                 if (cause == null) c else c.causedBy(arcanum.engine.change.CausedBy(cause.source, null, cause.controller, cause.item?.id)) } }
@@ -303,18 +310,23 @@ internal object Actions {
                     modifyMove(act, m, r, linked, asEntering)?.let { now -> if (now.copyOf == m.copyOf || now.to != Zone.Battlefield) now
                         else atNight(act, o, if (now.byNight) now.copy(transformed = false, byNight = false) else now) }
                 },
-                instead = { r, instance -> insteads += r to instance },
+                instead = { r, instance -> joining(act, r, pm.id)?.let { (with, rest) ->
+                    if (planned.none { it.id == with.id } && with.id !in joined) { joined[with.id] = with; ledTo[with.id] = used + r.key }
+                    insteads += rest to instance
+                } ?: run { insteads += r to instance } },
                 linked = linked,
                 board = { m -> if (cardsTested(m)) asCards else asEntering(m) },
                 // CR 701.19c: "can't be regenerated"
                 // cr 54, CR 707.2: entering as a copy it has none of its back face's either
-                skip = { r, m -> cardsTested(m) && r.mechanic.instead != null && goesOn(act, r, m.id) == null && onlyCards(r, m) || r.key.startsWith("back:") && (m.copyOf != null || !backUp(o, m)) || isRegeneration(r) && (noRegeneration || act.view()[pm.id]?.has { it == Mechanic.CantBeRegenerated } == true) ||
+                skip = { r, m -> cardsTested(m) && r.mechanic.instead != null && goesOn(act, r, m.id) == null && onlyCards(r, m) || r.key.startsWith("back:") && (m.copyOf != null || !backUp(o, m)) || isRegeneration(r) && (noRegeneration && pm.id !in joined || act.view()[pm.id]?.has { it == Mechanic.CantBeRegenerated } == true) ||
                     (back != null || enteringFaceDown || m.copyOf != null) && r.source == pm.id && r.effect == null && !r.key.startsWith("back:") &&
                     !r.key.startsWith("copy:") && !r.key.startsWith(GRANTED) && selfEntering(r.mechanic.event) ||
                     m.to == Zone.Battlefield && !r.own && prohibited(m, prohibitions, asEntering) || lost(r, m) ||
                     // emn: "you may … put it on top of your library instead" of a card already going there changes nothing: not asked again
                     r.mechanic.optional && r.mechanic.modify.size == 1 && sendsTo(r)?.let { it.to == arcanum.api.Destination(m.to, libraryPosition = it.to.libraryPosition) &&
                         m.position == it.to.libraryPosition?.let { p -> libraryPosition(p) } && m.reveal == it.reveal && it.remember == null } == true ||
+                    // cr 70, CR 702.84a, 406.3: "exile it instead of putting it anywhere else" changes nothing about a move to exile, face down as it may be
+                    m.to == Zone.Exile && exilesInstead(r) ||
                     r.source == m.id && r.effect == null && !r.own && !r.key.startsWith(REJUDGED) && !r.key.startsWith(GRANTED) && underAnother(m) &&
                         selfEntering(r.mechanic.event) && conditional.any { it.origin.key == r.origin } },
                 extra = backOwn + shieldCounterReplacement(act, pm) + asItResolves(act, pm),
@@ -330,8 +342,20 @@ internal object Actions {
                 // emn, CR 603.11, 702.35a: madness's "when this card is exiled this way" only if it is: another replacement may put it elsewhere after it
                 stands = { r, m -> sendsTo(r)?.let { it.to.zone == (if (r.key in toCards) m?.cards?.move else m)?.to } ?: true },
             )?.let { m -> m.copy(cards = cardsApart(act, cause, o, m, proposed, linked, used, eventUses)) }
-        } } finally { act.changingZones = outerChanging }
+        }
+        val replaced = try {
+            replacing(planned).toMutableList().also { all ->
+                var done = 0
+                while (done < joined.size) {
+                    val now = joined.values.drop(done)
+                    done = joined.size
+                    act.changingZones = outerChanging + planned.map { it.id } + joined.keys
+                    all += replacing(now)
+                }
+            }
+        } finally { act.changingZones = outerChanging }
         Replacements.endEvent(act, eventUses)
+        val mergedOrders = mutableListOf<List<ObjectId>>()
         // CR 303.4f, g, i: what each Aura put onto the battlefield (not resolving as an Aura spell) will enchant
         // one: "Permanent cards in graveyards can't enter the battlefield": such a card stays where it is (CR 101.2)
         val final = enteringProhibitions(act).let { now -> replaced.filterNot { m -> m.to == Zone.Battlefield && prohibited(m, now) {
@@ -341,17 +365,23 @@ internal object Actions {
             .mapNotNull { pm -> act.state.objOrThrow(pm.id).let { o -> faceEntering(pm, o)?.let { atNight(act, o, it) } } }
             // cr 61, CR 303.4f, 101.4: the player each Aura enters under chooses, the active player first, then the others in turn order
             .let { moves -> inChoosingOrder(act, moves, asked = { it.controller }) { auraEntering(act, it) } }
-            .let { arrangeInLibraries(act, cause, planned, it) }
+            .let { arrangeInLibraries(act, cause, planned, it, mergedOrders) }
         // cr 03, CR 701.3d, 702.103f: a bestowed Aura attached to a permanent that leaves the battlefield becomes unattached as it leaves and
         // ceases to be bestowed at once, not at the next check of state-based actions
         val leaving = final.filter { it.to != Zone.Battlefield && act.state.obj(it.id)?.zone == Zone.Battlefield }.map { it.id }.toSet()
         linked += final.filter { it.to == Zone.Battlefield }.mapNotNull { it.copyTrigger }
-        val result = commitMoves(act, cause, final, linked, arrangeInGraveyards(act, cause, final))
         // emn, CR 701.20a, 701.9c: a card put into a hidden zone revealed ("you may reveal that card and put it on top of your library"); as they were
-        // moved, not as their owner arranged them there (CR 401.4)
-        val revealed = final.filter { it.reveal }.map { it.id }.toSet()
-        planned.filter { it.id in revealed }.mapNotNull { m -> result[m.id]?.let { act.state.obj(it) } }.filterNot { Knowledge.public(it) }
-            .groupBy({ it.owner }, { it.id }).forEach { (owner, ids) -> act.record(Change.Happened(arcanum.engine.change.GameEvent.Revealed(owner, ids))) }
+        // moved, not as their owner arranged them there (CR 401.4). cubes4 chunk 07: every card of a merged permanent (CR 731.3e), those everyone saw
+        // where they were said apart; one that lay face down there is revealed as it leaves anyway (CR 708.9, [commitMoves])
+        val revealed = final.filter { it.reveal || it.cards?.move?.reveal == true }.map { it.id }.toSet()
+        val seen = planned.filter { it.id in revealed }.flatMap { Knowledge.publicCards(act.state.objOrThrow(it.id)) }.map { it.next() }.toSet()
+        val turnedUp = planned.filter { it.id in revealed }.map { act.state.objOrThrow(it.id) }.filter { it.zone == Zone.Battlefield || it.zone == Zone.Stack }
+            .flatMap { it.faceDownCards }.map { it.next() }.toSet()
+        val result = commitMoves(act, cause, final, linked, arrangeInGraveyards(act, cause, final))
+        planned.filter { it.id in revealed }.flatMap { m -> result.all(m.id).mapNotNull { act.state.obj(it) } }
+            .filterNot { Knowledge.public(it) || it.isToken || it.id in turnedUp }.groupBy({ it.owner }, { it.id }).forEach { (owner, ids) ->
+                act.record(Change.Happened(arcanum.engine.change.GameEvent.Revealed(owner, ids, public = ids.filter { it in seen }))) }
+        arrangeMerged(act, final.flatMap { result.all(it.id) }, mergedOrders)
         arcanum.engine.sba.StateBasedActions.Bestow.hostsLeft(act.recorder, leaving)
         final.forEach { pm -> pm.rememberedBy.forEach { (keeper, key) -> result.all(pm.id).filter { act.state.obj(it)?.zone == pm.to }.forEach { remember(act, keeper, key, it) } } }
         final.forEach { pm -> pm.cards?.let { cardsMoved(act, it, result.all(pm.id)) } }
@@ -363,7 +393,28 @@ internal object Actions {
         Replacements.addLinked(act, linked)
         // CR 610.3: "until" returns happen right after the event, without the Stack
         if (result.isNotEmpty()) arcanum.engine.trigger.Triggers.runOneShots(act)
-        return result
+        // cr 70: what moved of what the instruction moved: an Aura destroyed in place of a creature isn't "destroyed this way"
+        return result.without(joined.keys)
+    }
+
+    // cr 70
+    /** Whether [r] only has what leaves a zone for anywhere go to exile (unearth's, flashback's "exile it instead of putting it anywhere else"). */
+    private fun exilesInstead(r: Replacement): Boolean = (r.mechanic.event as? arcanum.api.EventPattern.ZoneChange)?.let { it.to == null } == true && r.mechanic.instead == null &&
+        r.mechanic.whenApplied == null && r.rest.isEmpty() && (r.mechanic.modify.singleOrNull() as? Modification.ChangeDestination)
+            ?.let { it == Modification.ChangeDestination(arcanum.api.Destination(Zone.Exile)) } == true
+
+    /** CR 614.6, 608.2f, 704.3: what [r], an "instead" replacing something else's part of an event, destroys or sacrifices of its own source (umbra armor's "destroy
+     * this Aura", CR 702.89a; "instead sacrifice this Aura and …") happens in that same event: that move and the rest of its instructions, which
+     * follow the event; null when it does neither, or its source can't be destroyed or sacrificed. */
+    private fun joining(act: Act, r: Replacement, replaced: ObjectId): Pair<PlannedMove, Replacement>? {
+        val source = r.source?.takeIf { it != replaced && act.obj(it)?.zone == Zone.Battlefield } ?: return null
+        val steps = r.mechanic.instead!!.steps
+        val own = steps.firstOrNull { (it as? arcanum.api.Step.Do)?.effect.let { e -> e == arcanum.api.Effect.Destroy(Objects.Self) || e == arcanum.api.Effect.Sacrifice(Objects.Self) } } ?: return null
+        val destroyed = (own as arcanum.api.Step.Do).effect is arcanum.api.Effect.Destroy
+        if (if (destroyed) act.view()[source]?.has { it == Mechanic.Indestructible } == true
+            else act.controllerOf(source) != r.controller || cantBeSacrificed(act, source, r.controller)) return null
+        return PlannedMove(source, Zone.Graveyard, meanings = listOf(if (destroyed) Meaning.Destroyed else Meaning.Sacrificed)) to
+            r.copy(mechanic = r.mechanic.copy(instead = r.mechanic.instead!!.copy(steps = steps - own)))
     }
 
     // cr 22
@@ -495,21 +546,48 @@ internal object Actions {
      * arranged by their owner: [moves] in the order that puts them there so, each move going to the top above the last, or to the bottom below it. What the
      * [planned] event itself puts into a library was arranged before.
      */
-    private fun arrangeInLibraries(act: Act, cause: Cause?, planned: List<PlannedMove>, moves: List<PlannedMove>): List<PlannedMove> {
+    private fun arrangeInLibraries(act: Act, cause: Cause?, planned: List<PlannedMove>, moves: List<PlannedMove>,
+                                   mergedOrders: MutableList<List<ObjectId>>): List<PlannedMove> {
         val there = planned.filter { it.to == Zone.Library }.map { it.id }.toSet()
-        // avr chunk 02, CR 108.2b: tokens and copies of cards aren't cards to arrange
-        fun arranges(m: PlannedMove) = m.to == Zone.Library && m.id !in there && m.position != null &&
-            (act.state.isCard(m.id) || act.state.objOrThrow(m.id).let { o -> (o.mergedAbove + o.mergedBelow).any { !it.token && !it.copyOfCard } })
-        val together = moves.filter(::arranges)
-            .groupBy { act.state.objOrThrow(it.id).owner to it.position }.filterValues { it.size > 1 }
+        // cubes4 chunk 07, CR 713.8a, 731.3a, 731.3e: the cards of a merged or melded permanent are arranged with the others; avr chunk 02: tokens and copies
+        // of cards aren't cards to arrange (CR 108.2b)
+        fun cards(m: PlannedMove) = act.state.objOrThrow(m.id).let { o -> listOfNotNull(o.id.takeIf { !o.token && !o.copyOfCard }) +
+            (o.mergedAbove + o.mergedBelow).filter { !it.token && !it.copyOfCard }.map { it.id } }
+        val together = moves.filter { m -> m.id !in there }.mapNotNull { m -> (m.cards?.move ?: m).takeIf { it.to == Zone.Library }?.position?.let { m to it } }
+            .groupBy({ (m, at) -> act.state.objOrThrow(m.id).owner to at }, { it.first }).mapValues { (_, ms) -> ms.flatMap(::cards) }.filterValues { it.size > 1 }
         if (together.isEmpty()) return moves
         // m15 sweep, CR 101.4: several owners arrange theirs in turn order
         val turnOrder = act.state.apnap()
         val arranged = together.entries.sortedBy { turnOrder.indexOf(it.key.first) }.associate { (at, cards) ->
-            val order = act.order(at.first, cause?.source, cards.map { it.id }, "Order, first on top")
-            at to ArrayDeque((if (at.second == Changes.Position.Bottom) order else order.reversed()).map { id -> cards.first { it.id == id } })
+            val bottom = at.second == Changes.Position.Bottom
+            val order = act.order(at.first, cause?.source, cards, if (bottom) "Order on the bottom, first on top" else "Order, first on top")
+            val moved = (if (bottom) order else order.reversed()).mapNotNull { id -> moves.firstOrNull { it.id == id && it.to == Zone.Library } }
+            // A permanent's cards arrive one under another: put where they were arranged once they are there ([arrangeMerged])
+            if (moved.size < order.size) mergedOrders += order
+            at to ArrayDeque(moved)
         }
-        return moves.map { m -> if (!arranges(m)) m else arranged[act.state.objOrThrow(m.id).owner to m.position]?.removeAt(0) ?: m }
+        val ordered = arranged.values.flatMap { q -> q.map { it.id } }.toSet()
+        return moves.map { m -> if (m.to != Zone.Library || m.id !in ordered) m else arranged[act.state.objOrThrow(m.id).owner to m.position]?.removeFirst() ?: m }
+    }
+
+    /** cr 04, CR 713.8a, 731.3a, 401.4: a merged or melded permanent put into its owner's library became several cards there: with the others put there
+     * ([after]) they lie in the order their owner chose ([arranged], the objects they were). */
+    fun arrangeMerged(act: Act, after: List<ObjectId>, arranged: List<List<ObjectId>>) {
+        val put = after.mapNotNull { act.state.obj(it) }.filter { it.zone == Zone.Library }
+        arranged.forEach { order ->
+            val cards = order.mapNotNull { was -> put.firstOrNull { it.card == (was as? ObjectId.Card)?.card } }
+            val owner = cards.firstOrNull()?.owner ?: return@forEach
+            act.show(owner, cards.map { it.id })
+            placeInLibrary(act, owner, cards.map { it.id })
+        }
+    }
+
+    /** cr 04: the cards [order], all in [owner]'s library, in that order in the places they now have together. */
+    fun placeInLibrary(act: Act, owner: PlayerId, order: List<ObjectId>) {
+        val library = act.state.player(owner).library.toList()
+        val next = order.iterator()
+        val now = library.map { if (it in order) next.next() else it }
+        if (now != library) act.record(Change.Reorder(Zone.Library, owner, library, now))
     }
 
     /**
@@ -1685,7 +1763,8 @@ internal object Actions {
             // lci sweep: CR 120.3b, d, g: the source's controller gives or puts the counters its damage causes, through the replacements of
             // counters being put ("If you would put one or more counters on a permanent or player, … twice that many", CR 614.1a, 122.6)
             val giver = board.controller(d.source)?.let { ctl ->
-                if (cause != null && cause.controller == ctl) cause else Cause(ctl, d.source, key = "${cause?.key ?: "damage"}:${d.source}")
+                // cr 70, CR 614.16, 510.2, 120.3d: those of combat damage are put by no effect, so they name no source, whoever controls the creature
+                if (cause != null && cause.controller == ctl) cause else Cause(ctl, d.source.takeIf { cause == null || cause.source != null }, key = "${cause?.key ?: "damage"}:${d.source}")
             } ?: cause
             when (val r = d.recipient) {
                 is TargetRef.Player -> {

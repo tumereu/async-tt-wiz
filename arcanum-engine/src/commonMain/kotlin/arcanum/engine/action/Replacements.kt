@@ -245,6 +245,7 @@ internal object Replacements {
             // snc fixes: an optional replacement offering several results asks once, "don't replace" among them (CR 614.1a); declined,
             // [modify] gives back the event itself and the replacement isn't applied
             val declinable = declinedInChoice(r)
+            if (r.mechanic.optional && !declinable && cantBeDoneInstead(act, r, instance)) continue
             if (r.mechanic.optional && !declinable && !act.yesNo(r.controller, sourceShown(r, about, token), question(act, r, about.takeIf { token == null }))) continue
             if (declinable) {
                 val next = modify(current, r, instance)
@@ -268,6 +269,13 @@ internal object Replacements {
 
     /** The option of an optional [Modification.CreateInsteadChosen] that keeps the event's own tokens. */
     const val KEEP_ORIGINAL_TOKENS = "Keep the original tokens"
+
+    // avr sweep
+    /** CR 608.2d, 614.17d: whether what the optional [r] does instead of the event [instance] is impossible ("you may instead return this card to the battlefield", when
+     * it can't enter): it isn't offered then. */
+    private fun cantBeDoneInstead(act: Act, r: Replacement, instance: TriggerEvent): Boolean = r.mechanic.instead?.let { instead ->
+        arcanum.engine.resolution.Impossible.cantChoose(arcanum.engine.resolution.Scope(act, Cause(r.controller, r.source, key = r.key), r.names, instance), r.controller, instead.steps)
+    } == true
 
     /** An optional replacement whose choice among results includes not replacing ([Modification.CreateInsteadChosen]): asked as one
      * question by the event's [apply] modify, not a yes/no first. */
@@ -300,7 +308,7 @@ internal object Replacements {
         while (left.isNotEmpty()) {
             val (r, instance) = pick(act, left, player, null)
             left = left.filter { it.first.key != r.key }
-            if (r.mechanic.optional && !act.yesNo(r.controller, r.source, question(act, r, null))) continue
+            if (r.mechanic.optional && (cantBeDoneInstead(act, r, instance) || !act.yesNo(r.controller, r.source, question(act, r, null)))) continue
             useUp(act, r)
             if (r.mechanic.instead != null) instead(r, instance)
             return true

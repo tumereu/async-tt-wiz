@@ -30,9 +30,13 @@ import kotlinx.serialization.Serializable
 @Serializable
 sealed interface Continuation {
     // avr chunk 03b
-    /** In a process being repeated (CR 608.2c): the index of its next [step], after [times] whole runs of it. */
+    /** In a process being repeated (CR 608.2c): the index of its next [step], after [times] whole runs of it. avr sweep: of one done a number of times, [of] in
+     * all (known as it began, CR 608.2h), also the names there were [before] this run and the objects the runs so far named, [gathered] by name. */
     @Serializable
-    data class Repeating(val times: Int = 0, val step: Int = 0)
+    data class Repeating(
+        val times: Int = 0, val step: Int = 0, val of: Int? = null, val before: arcanum.engine.state.Bindings = arcanum.engine.state.Bindings.EMPTY,
+        val gathered: arcanum.engine.state.Bindings = arcanum.engine.state.Bindings.EMPTY,
+    )
 
     val then: Continuation?
 
@@ -76,7 +80,7 @@ sealed interface Continuation {
         /** The game's timestamp counter before [kept] ([Paying.keptFrom]). */
         val keptFrom: Long = 0,
         // avr chunk 03b
-        /** Where a repeated process ([arcanum.api.Step.RepeatWhile]) that is the step [step] is: its steps done so far are committed like any other, so what an earlier
+        /** Where a repeated process ([arcanum.api.Step.RepeatWhile], [arcanum.api.Step.Repeat]) that is the step [step] is: its steps done so far are committed like any other, so what an earlier
          * one did ("Exile the top card of your library") is seen while a later one asks ("you may put it onto the battlefield"). Null: at its beginning. */
         val repeating: Repeating? = null,
     ) : Continuation

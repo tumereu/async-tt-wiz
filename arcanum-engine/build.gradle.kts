@@ -62,8 +62,8 @@ kotlin {
 }
 
 // The JVM tests run in three JVMs at once: a few long random-game and fuzz classes take most of the suite's time.
-// -Parcanum.skipLongTests=true leaves those classes out (set work's per-chunk full runs; the set's fix, sweep and close
-// steps and the full-suite batches run them).
+// -Parcanum.skipLongTests=true leaves those classes out (set-tests.sh --full); master's rotating run and a release's
+// final check run them.
 tasks.named<Test>("jvmTest") {
     maxParallelForks = 3
     if (providers.gradleProperty("arcanum.skipLongTests").orNull == "true") {

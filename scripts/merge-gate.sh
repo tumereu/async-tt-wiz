@@ -3,14 +3,14 @@
 # Merges <branch> into master in a separate verify worktree, runs the checks below on that merge commit there, and only
 # if all pass makes master point at exactly that commit. On a failure master is untouched and the log says what failed.
 #   scripts/merge-gate.sh <branch or commit> [-m <merge message>] [--extra '<gradle tasks and options>']... [--light]
-# Checks, cheapest first, stopping at the first failure (each a Gradle run through gradle-slot.sh, logged on its own):
-#   jvm      the JVM suites of the modules the merge changes and of every module depending on them (the module graph is
-#            read from verifyModuleBoundaries in build.gradle.kts; a change outside the modules and docs means all), the
-#            engine's long random-game classes left out (the rotating run on master, scripts/master-verify.sh, runs them)
-#   extra    each --extra argument, as given (set work's own checks)
-#   android  :androidApp:compileDebugAndroidTestKotlin, :androidApp:testDebugUnitTest (screenshots verify there)
-#   web      :webApp:webDist, the deployable web client
-#   e2e      the e2e smoke set (E2E_SMOKE below) plus the e2e test classes the merge adds or changes
+# The checks are light, so that the merge lock is held for minutes only (owner, 2027-01-02): what compiles and what the merge
+# itself tests. The whole suites, the app's and the e2e smoke set run on master afterwards, every few merges
+# (scripts/master-verify.sh). Each is a Gradle run through gradle-slot.sh, logged on its own; the first failure stops them:
+#   compile  main and test code of every module for the JVM and Android (androidApp's unit, e2e and on-device tests
+#            included) and the repository's own checks, the feature catalog's among them
+#   web      the web client's code on Kotlin/Wasm (compiled, not linked into webDist)
+#   tests    the JVM test classes the merge adds or changes (scripts/lib/changed-tests.py); e2e ones only compile
+#   extra    each --extra argument, as given (a set's setSupport at its close)
 # A conflict only in gallery.tsv (branches append rows there) is resolved by keeping both sides' rows ordered by number
 # (scripts/lib/gallery-merge.py), unless both sides used one number; one only in docs/backlog.md by dropping what either
 # side deleted; one only on the parser's VERSION line (OracleParser.kt; lanes bump it) by taking the higher plus one; one
@@ -21,9 +21,7 @@
 # from the merge's test cards (a Gradle run in the verify worktree before the checks), unless the branch changed one of
 # its hand-edited sets (scripts/lib/test-card-fixture.py). When recording fails it stays a conflict (exit 4).
 # A merge that changes only documentation (docs/, release/notes/, *.md) runs only checkFeatureCatalog.
-# --light (set work's chunk merges, owner 2026-11-23: a chunk adds cards, the app's 30 minutes of checks after each one
-# are too slow): only the --extra checks run, no jvm, android, web or e2e stage; the set's close merges with the full
-# gate, which runs them all on everything the chunks brought.
+# --light: only the --extra checks (scripts and other changes no build sees: --light --extra help).
 # One gate at a time: it holds the merge lock ($ATW_LOCKS/master-merge.lock) from merging to moving master. If the
 # checkout that has master checked out has local changes in the merge's way, it retries for 30 minutes.
 # The merge train (owner 2026-12-22: with seven lanes merging, gates waited 30-90 minutes for the lock to run 12-20
@@ -31,8 +29,8 @@
 # takes the lock serves its own request and every other one queued from this repository at once (unless its own is in
 # master already or conflicts with it: then it ends at once and the next gate serves them). It merges them one after
 # another (each its own merge commit; one that conflicts with those before it goes back to the queue to run alone), runs
-# once what each one's own merge calls for (the checks above, each distinct --extra once: one full gate among them
-# brings the jvm, android, web and e2e stages), and if all pass moves master to the last merge and writes each
+# once what each one's own merge calls for (the checks above: one compile for all, every one's changed tests, each
+# distinct --extra once), and if all pass moves master to the last merge and writes each
 # request's result into the queue. A gate whose request another one served prints the lines written for it and
 # exits with its result, as if it had run alone. When the checks fail together and the failure points at one request (see
 # culprit), the others are merged and checked again without it, and it runs alone. When it doesn't, each request runs
@@ -51,16 +49,15 @@ set -u
 gate_lib=$(cd "$(dirname "$0")" && pwd)/lib # this copy's helpers, whatever the merge's tree holds
 usage() { sed -n '2,/^set -u/p' "$0" | sed '$d; s/^# \{0,1\}//' >&2; exit 2; }
 
-# shellcheck source=scripts/lib/e2e-smoke.sh
-. "$gate_lib/e2e-smoke.sh" || exit 2 # E2E_SMOKE
-# Each module's JVM suite; modules without one are covered by the android, web and e2e checks.
-declare -A SUITE=(
-    [:core]=:core:jvmTest [:protocol]=:protocol:jvmTest [:client-storage]=:client-storage:test
-    [:automatum]=:automatum:jvmTest [:catalog]=:catalog:jvmTest [:server]=:server:test
-    [:arcanum-api]=:arcanum-api:jvmTest [:arcanum-parser]=:arcanum-parser:jvmTest
-    [:arcanum-engine]=:arcanum-engine:jvmTest [:arcanum-tools]=:arcanum-tools:test
-    [:app-engine]=:app-engine:test [:app-ui]=:app-ui:test
+# The compile stages' tasks. Two runs: the JVM's and Wasm's compiles together outgrew the Kotlin daemon (2026-12-28).
+COMPILE=(
+    checkFeatureCatalog checkClientNotNull checkArcanumTestSetup
+    :core:jvmTestClasses :protocol:jvmTestClasses :catalog:jvmTestClasses :automatum:jvmTestClasses
+    :arcanum-api:jvmTestClasses :arcanum-parser:jvmTestClasses :arcanum-engine:jvmTestClasses :arcanum-tools:testClasses
+    :server:testClasses :client-storage:compileAndroidHostTest :app-engine:compileAndroidHostTest
+    :app-ui:compileAndroidHostTest :androidApp:compileDebugUnitTestKotlin :androidApp:compileDebugAndroidTestKotlin
 )
+WEB_COMPILE=(:webApp:compileKotlinWasmJs :webApp:engine:compileKotlinWasmJs)
 
 tip=; message=; extras=(); light=
 while [ $# -gt 0 ]; do
@@ -325,41 +322,9 @@ testing() { # the merges being tested
     say "logs: $run"
 }
 
-# Which modules a merge changes, and every module depending on them.
-graph_of() { # graph_of <changed paths...>: DOCS when they are documentation only, else the modules
-    python3 - "$wt/build.gradle.kts" "$@" <<'PY'
-import re, sys
-text = open(sys.argv[1]).read()
-block = text[text.index('tasks.register("verifyModuleBoundaries")'):]
-block = block[:block.index("subprojects.forEach")]
-# Both maps (dependencies, and those allowed only in tests): a test-only dependency's change reaches those tests too.
-deps = {}
-for module, items in re.findall(r'"(:[^"]+)" to (?:setOf\(([^)]*)\)|emptySet\(\))', block):
-    deps.setdefault(module, set()).update(re.findall(r'"(:[^"]+)"', items))
-modules = set(deps) | {d for ds in deps.values() for d in ds}
-dirs = sorted(((m[1:].replace(":", "/") + "/", m) for m in modules), key=lambda p: -len(p[0]))
-docs = lambda p: p.startswith(("docs/", "release/notes/")) or p.endswith(".md")
-touched, everything, onlydocs = set(), False, True
-for path in sys.argv[2:]:
-    if docs(path):
-        continue
-    onlydocs = False
-    owner = next((m for d, m in dirs if path.startswith(d)), None)
-    if owner is None:
-        everything = True
-    else:
-        touched.add(owner)
-if onlydocs:
-    print("DOCS")
-    sys.exit()
-affected = set(modules) if everything else set(touched)
-while True:
-    more = {m for m, ds in deps.items() if ds & affected} - affected
-    if not more:
-        break
-    affected |= more
-print(" ".join(sorted(affected)))
-PY
+docs_only() { # docs_only <changed paths...>
+    local path
+    for path in "$@"; do case $path in docs/*|release/notes/*|*.md) ;; *) return 1 ;; esac; done
 }
 
 slot=${ATW_GRADLE_SLOT:-$wt/arcanum-tools/set-work/bin/gradle-slot.sh}
@@ -492,55 +457,45 @@ stage() { # stage <name> <gradle arguments...>: fails (after saying why) when th
         echo "---- $out (failed tests and Gradle's reason; the whole log is there)"
         grep -E ' FAILED$|^e: ' "$out" | grep -v '^> Task' | head -40
         sed -n '/^\* What went wrong:/,/^\* Try:/p' "$out" | head -30
-        [ "$name" = e2e ] && echo "e2e failure screens and app logs: $wt/e2e/build/e2e/failures/"
     } | tee -a "${L[@]}"
     return 1
 }
 checks() { # what the merges call for: each request's checks as chosen for its own merge (see the top), each stage once;
     # fails at the first failing stage
-    local i dir graph whose docs= full= modules= x m path class
-    local -a changed mine xs=() touched=() suites=() e2e=("${E2E_SMOKE[@]}") args=()
+    local i dir whose docs= full= x
+    local -a changed mine xs=() touched=() tests=()
     local -A have=()
     for i in "${!B[@]}"; do
         dir=${B[$i]}
         mapfile -t changed < <(git diff --name-only "${C[$i]}" "${C[$((i + 1))]}")
-        graph=$(graph_of "${changed[@]}") || { say "could not read the module graph from build.gradle.kts"; exit 2; }
         whose=; [ ${#B[@]} = 1 ] || whose="${msg_of[$dir]}: "
         mine=(); [ -z "${extras_of[$dir]}" ] || mapfile -t mine <<<"${extras_of[$dir]}"
-        if [ "$graph" = DOCS ]; then
+        if docs_only "${changed[@]}"; then
             say "${whose}documentation only: the catalog check"
             docs=1
             continue
         elif [ -n "${light_of[$dir]}" ]; then
             [ ${#mine[@]} -gt 0 ] || { say "--light needs at least one --extra check"; exit 2; }
-            say "${whose}light: only the given checks; the rotating run on master (scripts/master-verify.sh) covers the rest"
+            say "${whose}light: only the given checks"
         else
-            say "${whose}changed modules and their dependents: ${graph:-none}"
-            full=1 modules="$modules $graph"
+            full=1
             touched+=("${changed[@]}")
         fi
         for x in "${mine[@]}"; do [ -n "${have[$x]:-}" ] || { have[$x]=1; xs+=("$x"); }; done
     done
-    [ -z "$docs" ] || stage catalog checkFeatureCatalog || return 1
     if [ -n "$full" ]; then
-        # shellcheck disable=SC2086 # the modules, one word each
-        for m in $(printf '%s\n' $modules | LC_ALL=C sort -u); do [ -z "${SUITE[$m]:-}" ] || suites+=("${SUITE[$m]}"); done
-        [ ${#suites[@]} = 0 ] || stage jvm -Parcanum.skipLongTests=true "${suites[@]}" || return 1
+        x=$(printf '%s\n' "${touched[@]}" | python3 "$gate_lib/changed-tests.py" "$wt") || { say "could not tell the changed tests"; exit 2; }
+        [ -z "$x" ] || mapfile -t tests <<<"$x"
+        stage compile "${COMPILE[@]}" --continue || return 1
+        stage web "${WEB_COMPILE[@]}" || return 1
+        [ ${#tests[@]} = 0 ] || stage tests "${tests[@]}" --continue || return 1
+    elif [ -n "$docs" ]; then
+        stage catalog checkFeatureCatalog || return 1
     fi
     for x in "${xs[@]}"; do
         # shellcheck disable=SC2086 # one --extra holds several Gradle words
         stage extra $x || return 1
     done
-    [ -n "$full" ] || return 0
-    stage android :androidApp:compileDebugAndroidTestKotlin :androidApp:testDebugUnitTest || return 1
-    stage web :webApp:webDist || return 1
-    for path in "${touched[@]}"; do
-        [[ $path == e2e/src/test/kotlin/*Test.kt && -f $wt/$path ]] || continue
-        class=${path#e2e/src/test/kotlin/}; class=${class%.kt}; class=${class//\//.}
-        [[ " ${e2e[*]} " == *" $class "* ]] || e2e+=("$class")
-    done
-    for class in "${e2e[@]}"; do args+=(--tests "$class"); done
-    stage e2e :e2e:test "${args[@]}"
 }
 failed() { # this gate's own merge failed a check
     say "master untouched ($(git rev-parse --short "$base")); the merge stays checked out in $wt for a look"

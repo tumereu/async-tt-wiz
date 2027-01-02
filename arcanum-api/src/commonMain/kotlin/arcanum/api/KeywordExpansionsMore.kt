@@ -32,8 +32,9 @@ internal object KeywordExpansionsMore {
         // your control" and "Whenever another creature you control enters, if you control both that creature and this one and both are
         // unpaired, you may pair that creature with this creature …"
         Keyword.Soulbond -> {
-            val unpairedYours = ObjectFilter.And(listOf(ObjectFilter.Type(CardType.Creature), ObjectFilter.ControlledBy(PlayerFilter.You),
-                ObjectFilter.Not(ObjectFilter.Paired)))
+            // on the battlefield: you don't control a creature that has left since, so nothing is asked (CR 603.4, 702.95c)
+            val unpairedYours = ObjectFilter.And(listOf(ObjectFilter.InZone(Zone.Battlefield), ObjectFilter.Type(CardType.Creature),
+                ObjectFilter.ControlledBy(PlayerFilter.You), ObjectFilter.Not(ObjectFilter.Paired)))
             val other = ObjectFilter.And(listOf(ObjectFilter.Not(ObjectFilter.Is(Objects.Self)), unpairedYours))
             val entered = Objects.EventObject(EventRole.After)
             listOf(

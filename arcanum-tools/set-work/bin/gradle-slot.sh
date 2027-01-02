@@ -52,6 +52,7 @@ for a in "$@"; do
   esac
 done
 ((filtered)) && suite=0
+((suite)) && need=14 # its four test JVMs: 13.3 GB in the merge gate (2027-01-02)
 case " $* " in *" help "|*" checkFeatureCatalog ") [[ " $* " == *" :"* ]] || need=3 ;; esac # these compile nothing
 ((filtered)) || case " $* " in *:arcanum-parser:jvmTest*|*:arcanum-engine:jvmTest*) need=12 heap=7g ;; esac
 ((need <= total)) || need=$total

@@ -324,7 +324,7 @@ internal object Casting {
         val helped = act.asker.assisted.firstOrNull { it.question.source == (card as? ObjectId.Card)?.next() }
         val assist = helped?.let { paid ->
             val cost = (paid.question as arcanum.engine.decision.Decision.ManaPayment).cost
-            arcanum.engine.decision.Assisting(paid.question.player, cost.symbols.sumOf { (it as? arcanum.api.ManaSymbol.Generic)?.amount ?: 0 }, emptyList(), paid.spent)
+            arcanum.engine.decision.Assisting(paid.question.player, cost.genericMana, emptyList(), paid.spent)
         }
         /** CR 601.2a: the card moves to the Stack with the face cast up. */
         fun begin(recorder: Recorder, offered: Offered): Continuation.Announcing {

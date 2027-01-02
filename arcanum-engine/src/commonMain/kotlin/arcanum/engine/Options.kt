@@ -383,6 +383,7 @@ internal object Options {
         if (count == 0) return cost
         var left = count * x
         val rest = cost.symbols.mapNotNull { s ->
+            if (s is arcanum.api.ManaSymbol.GenericOf && left > 0) return@mapNotNull null.also { left -= 1 }
             if (s !is arcanum.api.ManaSymbol.Generic || left == 0) return@mapNotNull s
             val taken = minOf(left, s.amount)
             left -= taken

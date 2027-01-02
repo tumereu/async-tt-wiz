@@ -600,9 +600,11 @@ private fun ChipDetails(play: TableBoard, cardId: String, options: HandCastChips
     if (chip == null && held != HandController.MORE) return
     val title = chip?.let { "${it.name}${it.cost?.let { c -> " $c" }.orEmpty()}" } ?: "$MORE_NAME${options.cheapest?.let { " $it" }.orEmpty()}"
     val text = if (chip == null) "${options.count} ways to cast it: ${PointerWords.tap(desktopLayout(), lower = true)} to choose in the cast panel."
-        else listOfNotNull(wayText(play, cardId, CastWayChip(chip.input, chip.name, chip.shownCost, null, chip.affordable)), chip.text)
+        else companionLine(play, cardId, chip) ?: listOfNotNull(wayText(play, cardId, CastWayChip(chip.input, chip.name, chip.shownCost, null, chip.affordable)), chip.text)
             .distinct().joinToString("\n").ifEmpty { null }
     val affordable = chip?.affordable ?: options.affordable
+    // Problem-report rule (owner, 2027-01-01: a companion's popup read "Flash"): what the popup says
+    LaunchedEffect(cardId, title, text) { AppLog.info("automatum", "Chip of $cardId held: \"$title\"${if (affordable) "" else " (greyed)"}, its text: ${text?.take(300)}") }
     Surface(shape = RoundedCornerShape(6.dp), color = Color.White, shadowElevation = 6.dp,
         border = BorderStroke(1.dp, AutomatumViolet),
         modifier = Modifier.widthIn(max = 300.dp).semantics { contentDescription = "Details $title" }) {
@@ -625,6 +627,14 @@ internal fun chipReason(refused: org.asyncttwiz.automatum.CardPlay?, play: Table
             engineRefusal(refusal, refused.kind, name, names, cardId, refused.text)
         else -> chipRefusal(refusal, refused.kind, name, names, cardId, refused.text)
     }
+}
+
+/** ZON-147 (owner, 2027-01-01): what the popup of a companion's chip says: the card's own companion line with its reminder, none of its other text
+ * (its "Flash" read as if the action had it); null for any other chip. */
+private fun companionLine(play: TableBoard, cardId: String, chip: org.asyncttwiz.automatum.CastChip): String? {
+    val input = chip.input as? Input.Activate ?: return null
+    if (!org.asyncttwiz.automatum.CastFlow.companionAction(play.engine?.state?.obj(input.source)?.definition, input.ability)) return null
+    return printedLine(play, cardId, org.asyncttwiz.automatum.CastFlow.COMPANION)
 }
 
 /** The line of [cardId]'s printed rules text that begins with the keyword [name] ("Kicker {4} (You may pay …)"). */

@@ -67,6 +67,11 @@ internal class Asker(
         return given.removeAt(at).answer
     }
 
+    // cr 66
+    /** CR 800.4i, 701.38a: the answers given to questions [of] before a player left the game, as they were given, whether or not the one who gave it or what was
+     * chosen is still there: actions already taken. Nothing asks those questions again. */
+    fun takenAlready(of: (Decision) -> Boolean): List<Answer.Given> = given.filter { of(it.question) }.also { given.removeAll(it) }
+
     /** cr 54, CR 702.132a, 800.4f: the payments made to assist with spells before their players left the game ([Answer.Given.spent]). */
     val assisted: List<Answer.Given> = given.filter { it.spent != null }
 
@@ -322,6 +327,14 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
         val at = asked.indexOfLast { it.question is Decision.ManaPayment && it.question.player == player && it.question.source == source }
         if (at >= 0) asked[at] = asked[at].copy(spent = spent)
     }
+
+    // cr 66
+    /** The choices of objects [source] asked with the words [texts] before a player left the game, in the order they were made ([Asker.takenAlready]). */
+    fun chosenAlready(source: ObjectId?, texts: Set<String>): List<Pair<PlayerId, List<ObjectId>>> =
+        asker.takenAlready { it is Decision.ChooseObjects && it.source == source && it.text in texts }.map { g ->
+            recorder.asked?.add(g) // another player may leave too
+            g.question.player to (g.answer as Answer.Objects).chosen
+        }
 
     private fun askNow(decision: (DecisionId) -> Decision): Answer {
         if (state.players.none { it.lost }) return asker.ask(decision)

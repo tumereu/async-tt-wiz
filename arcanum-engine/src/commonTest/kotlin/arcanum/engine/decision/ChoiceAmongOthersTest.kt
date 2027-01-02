@@ -163,7 +163,7 @@ class ChoiceAmongOthersTest {
         "Mill four cards. You may put a creature card from among them into your hand.")
 
     /** "Ember Inquisition" with its choice of two cards instead of one ("You choose two nonland cards from it …", written in the
-     * model: the parser reads no such wording). */
+     * model). */
     private val doubleInquisition: String by lazy {
         val base = Cards.definition(inquisition)
         Cards.define("Ember Double Inquisition", base.copy(faces = base.faces.map { face ->

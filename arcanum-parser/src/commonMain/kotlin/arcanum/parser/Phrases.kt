@@ -232,6 +232,11 @@ internal object Filters {
                 ObjectFilter.Not(ObjectFilter.SameNameAs(Objects.Each(noun(m.groupValues[3].removePrefix("another ")) ?: return null), other = true)))
             return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.Not(ObjectFilter.SameNameAs(Objects.Each(noun(m.groupValues[3].removeArticle()) ?: return null))))
         }
+        // dka chunk 02: "Curse attached to enchanted player": whoever controls it, the Aura that says it included (CR 303.4b); after the names above,
+        // whose "a Curse attached to enchanted player" says what the name is compared with
+        ATTACHED_TO_ENCHANTED_PLAYER.matchEntire(phrase)?.let { m ->
+            return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.Attached(toPlayers = Players.AttachedTo(Objects.Self)))
+        }
         // m20 chunk 03c: Pattern Matcher: "a card with the same name as another creature you control" (shares a name with one of them, CR 201.2)
         SAME_NAME_AS_ONE.matchEntire(phrase)?.let { m ->
             return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.SameNameAs(Objects.Each(noun(m.groupValues[2].removeArticle()) ?: return null)))
@@ -255,7 +260,9 @@ internal object Filters {
                 "card type" -> arcanum.api.SharedQuality.CardType
                 else -> arcanum.api.SharedQuality.CreatureType
             }
-            return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.Shares(quality, Objects.Self))
+            // dka chunk 02: "… that shares a creature type with enchanted creature" (the one this is attached to, or was as it last existed)
+            val with = if (m.groupValues[3].startsWith("this ")) Objects.Self else Objects.AttachedTo(Objects.Self)
+            return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.Shares(quality, with))
         }
         // mkm chunk 08: "creatures that don't have a name" (a face-down permanent has none, CR 708.2a)
         WITHOUT_A_NAME.matchEntire(phrase)?.let { m -> return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.Not(ObjectFilter.HasName)) }
@@ -898,9 +905,10 @@ internal object Filters {
     // dsk chunk 01
     private val WITHOUT_A_NAME = Regex("""(.+) that (?:don't|doesn't) have a name""")
     // stx chunk 03: "an instant or sorcery card that shares a color with this planeswalker"
-    private val SHARING_WITH_THIS = Regex("""(.+) that shares an? (color|card type|creature type) with this (?:creature|planeswalker|artifact|enchantment|permanent|land)""")
+    private val SHARING_WITH_THIS = Regex("""(.+) that shares an? (color|card type|creature type) with (this (?:creature|planeswalker|artifact|enchantment|permanent|land)|enchanted creature|equipped creature)""")
     private val NOT_SHARING_LAND_TYPE = Regex("""(.+) that doesn't share a (land|creature) type with (.+)""")
     // neo chunk 08: "Aura card with a different name than each Aura you control" (no name shared with any of them, CR 201.2)
+    private val ATTACHED_TO_ENCHANTED_PLAYER = Regex("""(.+) attached to enchanted player""") // dka chunk 02
     private val NOT_SAME_NAME_AS = Regex("""(.+) (that doesn't have the same name as|with a different name than each) (.+)""")
     // (also "Kithkin or Soldier spells you cast": "you cast" belongs to every alternative, CR 601.2f)
     private val SPELLS_YOU_CAST_FROM = Regex("""(.+ spells you cast) from (exile|your hand|your graveyard)""")
@@ -1466,8 +1474,9 @@ internal object Events {
                 ability = abilities.singleOrNull() ?: ObjectFilter.Or(abilities))
         }
         PLAYER_CASTS.matchEntire(text)?.let { m ->
-            val kind = m.groupValues[1].takeIf { it.isNotEmpty() }?.let { Filters.spellKind(it) ?: return null } ?: ObjectFilter.Any
-            return EventPattern.Cast(kind, by = PlayerFilter.Any)
+            // dka chunk 02: "enchanted player casts an instant or sorcery spell" (a Curse's player, CR 303.4b)
+            val kind = m.groupValues[2].takeIf { it.isNotEmpty() }?.let { Filters.spellKind(it) ?: return null } ?: ObjectFilter.Any
+            return EventPattern.Cast(kind, by = if (m.groupValues[1] == "enchanted") PlayerFilter.Is(Players.AttachedTo(Objects.Self)) else PlayerFilter.Any)
         }
         PLAYER_TAPS_FOR_MANA.matchEntire(text)?.let { m -> return EventPattern.Tap(Filters.noun(m.groupValues[1].removeArticle()) ?: return null, forMana = true) }
         // dsk chunk 02: "a creature you control attacks alone" (CR 506.5)
@@ -1488,6 +1497,9 @@ internal object Events {
             return EventPattern.Sacrifice(if (kind == null) yours else Filters.all(kind, yours))
         }
         if (text == "an opponent gains life") return EventPattern.GainLife(PlayerFilter.Opponent)
+        // dka chunk 05: a player losing for any reason (CR 104.3)
+        if (text == "a player loses the game") return EventPattern.LoseGame(PlayerFilter.Any)
+        if (text == "an opponent loses the game") return EventPattern.LoseGame(PlayerFilter.Opponent)
         // blb chunk 01
         if (text == "you gain life") return EventPattern.GainLife(PlayerFilter.You)
         // blb chunk 05: "this Class becomes level 2" (CR 717.2a)
@@ -1844,7 +1856,7 @@ internal object Events {
     private val LEAVE_YOUR_GRAVEYARD = Regex("""(.+) leaves? your graveyard""")
     private val DEALS_COMBAT_DAMAGE_TO_A_PLAYER = Regex("""(.+) deals combat damage to (a player|enchanted player)""")
     // chunk 14
-    private val PLAYER_CASTS = Regex("""a player casts an? (?:(.+) )?spell""")
+    private val PLAYER_CASTS = Regex("""(a|enchanted) player casts an? (?:(.+) )?spell""")
     private val ACTIVATES_KEYWORD_ABILITY = Regex("""(you|an opponent) activates? an? ([a-z]+)(?: or ([a-z]+))? ability""")
     private val PLAYER_TAPS_FOR_MANA = Regex("""a player taps (.+) for mana""")
     // chunk 20
@@ -2050,14 +2062,15 @@ internal object Conditions {
             return Condition.Not(Condition.ObjectMatches(Objects.Self, ObjectFilter.Category(arcanum.api.ObjectCategory.Token)))
         }
         // blb chunk 12: "an opponent controls more lands than you", "an opponent has more life than you", "… more cards in hand
-        // than you": some opponent compared with you (CR 102.3)
+        // than you": some opponent compared with you (CR 102.3); m12 chunk 03a: the same said of you, "you control fewer creatures than an opponent",
+        // "you have less life than an opponent"
         OPPONENT_CONTROLS_MORE.matchEntire(text)?.let { m ->
-            val noun = Filters.noun(m.groupValues[1]) ?: return null
+            val noun = Filters.noun(m.groupValues[1].ifEmpty { m.groupValues[2] }) ?: return null
             fun count(of: PlayerFilter) = Value.Count(Objects.Each(Filters.all(noun, ObjectFilter.ControlledBy(of))))
             return Condition.PlayerExists(PlayerFilter.And(listOf(PlayerFilter.Opponent, PlayerFilter.Where(Condition.Compare(
                 count(PlayerFilter.Is(Players.Tested)), Comparison.Greater, count(PlayerFilter.You))))), atLeast = 1)
         }
-        if (text == "an opponent has more life than you")
+        if (text == "an opponent has more life than you" || text == "you have less life than an opponent")
             return Condition.PlayerExists(PlayerFilter.And(listOf(PlayerFilter.Opponent, PlayerFilter.Life(Comparison.Greater, Value.LifeOf(Players.You)))), atLeast = 1)
         // dmr chunk 01: "a player has more life than each other player" (CR 102.1): exactly one player has the greatest life total
         if (text == "a player has more life than each other player") return Condition.Compare(
@@ -2643,7 +2656,7 @@ internal object Conditions {
     private val GTC_ISNT_A_TOKEN = Regex("""(.+) isn't a token""")
     // mkm chunk 05: "this creature is suspected", "it's not suspected", "this creature isn't prepared" (a mark, [ActionWordings.mark])
     private val MARKED = Regex("""(.+?)(?: is|'s)(n't| not)? (\w+)""")
-    private val OPPONENT_CONTROLS_MORE = Regex("""an opponent controls more (.+) than you""")
+    private val OPPONENT_CONTROLS_MORE = Regex("""an opponent controls more (.+) than you|you control fewer (.+) than an opponent""")
     private val TOTAL_POWER = Regex("""(.+) have total power (\d+) or greater""")
     private val SELF_POWER_AT_LEAST = Regex("""(.+)'s power is (\d+) or greater""")
     // blb chunk 09

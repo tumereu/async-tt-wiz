@@ -842,7 +842,7 @@ internal object Legality {
         .withIndex().firstNotNullOfOrNull { (i, a) -> (a as? Keyword.Prototype)?.let { it to AbilityOrigin.Expansion(AbilityOrigin.Printed(0, i), 0) } }
 
     /** An alternative cost that gives the spell other characteristics: prototype (CR 719.3b), bestow (CR 702.103b). */
-    private fun changesCharacteristics(keyword: arcanum.api.KeywordKind?): Boolean =
+    internal fun changesCharacteristics(keyword: arcanum.api.KeywordKind?): Boolean =
         keyword == Keyword.Prototype.Kind || keyword == Keyword.Bestow.Kind
 
     /** [Mechanic.CantCast] on [player] for this spell (CR 101.2), with its X as [x] when given (reaudit cr 09, CR 601.3a). */
@@ -918,7 +918,7 @@ internal object Legality {
         // printed face's
         val abilities = if (o.faceDown && o.zone != Zone.Stack && o.zone != Zone.Battlefield) (face ?: 0).let { up ->
                 arcanum.engine.view.Copiable.expand(o.definition.faces.getOrNull(up)?.abilities.orEmpty().mapIndexed { i, a -> AbilityInstance(a, AbilityOrigin.Printed(up, i)) }) }
-            else snap.view[card]?.characteristics?.abilities.orEmpty()
+            else snap.view[card]?.characteristics?.abilities.orEmpty().let { if (o.zone == Zone.Stack || player == o.owner) it else asCastBy(snap, card, player, face ?: 0, it) }
         val own = abilities.flatMap { inst ->
             val static = inst.ability as? Ability.Static ?: return@flatMap emptyList()
             if (static.condition != null && !snap.evaluator(you, self = card).holds(static.condition!!)) return@flatMap emptyList()
@@ -927,6 +927,37 @@ internal object Legality {
         return own + spellAlternatives(if (prototyped) asCast(snap.state, player, card, 0, faceDown = false, Keyword.Prototype.Kind)
             ?.let { (state, spell) -> Snapshot(state) to spell } ?: return own
             else face?.takeIf { judgedAsFace(snap.state.objOrThrow(card), it) && snap.givesAlternativeCosts }?.let { asFace(snap, player, card, it) } ?: (snap to card), player)
+    }
+
+    // cr 73
+    /** CR 601.2a, 702.188a: the [abilities] of [card], another player's, as [player] casts it as its [face]: those given to spells ("each creature spell you cast has emerge")
+     * are the ones it has as [player]'s spell, not the ones it has in the view, which knows no caster and has the card as its owner would cast it. */
+    private fun asCastBy(snap: Snapshot, card: ObjectId, player: PlayerId, face: Int, abilities: List<AbilityInstance>): List<AbilityInstance> {
+        fun given(inst: AbilityInstance, on: Snapshot): Boolean = when (val from = inst.origin.root) {
+            is AbilityOrigin.FromAbility -> (on.view[from.source]?.characteristics?.abilities.orEmpty().firstOrNull { it.origin == from.by }?.ability as? Ability.Static)?.affects?.let(::aboutSpells) == true
+            is AbilityOrigin.FromEffect -> on.state.effects[from.effect]?.affects?.let(::aboutSpells) == true
+            else -> false
+        }
+        // Whether anything gives spells an ability: only then is the spell worked out
+        fun gives(mechanics: List<Mechanic>, affects: arcanum.api.Affected?) = affects != null && mechanics.any { it is Mechanic.GainAbilities } && aboutSpells(affects)
+        if (snap.view.objects.none { (_, v) -> v.characteristics?.abilities.orEmpty().any { inst -> (inst.ability as? Ability.Static)?.let { gives(it.mechanics, it.affects) } == true } } &&
+            snap.state.effects.values.none { gives(it.mechanics, it.affects) }) return abilities
+        val rest = abilities.filterNot { given(it, snap) }
+        val (state, spell) = asCast(snap.state, player, card, face, faceDown = false, alternative = null) ?: return rest
+        val board = Snapshot(state)
+        return rest + board.view[spell]?.characteristics?.abilities.orEmpty().filter { given(it, board) }
+    }
+
+    /** Whether [affects] says spells rather than cards in a zone. */
+    private fun aboutSpells(affects: arcanum.api.Affected): Boolean {
+        fun says(filter: arcanum.api.ObjectFilter): Boolean = when (filter) {
+            is arcanum.api.ObjectFilter.And -> filter.all.any(::says)
+            is arcanum.api.ObjectFilter.Or -> filter.any.any(::says)
+            is arcanum.api.ObjectFilter.Category -> filter.category == arcanum.api.ObjectCategory.Spell
+            is arcanum.api.ObjectFilter.WasCast -> true
+            else -> false
+        }
+        return ((affects as? arcanum.api.Affected.Objects)?.objects as? arcanum.api.Objects.Each)?.filter?.let(::says) == true
     }
 
     /** The alternative costs other objects and effects give the spell [cast] on its board ([alternativeCosts]). */

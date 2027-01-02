@@ -704,7 +704,10 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
         val ids = (if (e.keeps == null) e.locked else e.locked?.filter { id -> state.obj(id)?.zone.let { it == null || it == Zone.Battlefield || it == Zone.Stack } }) ?: when (val a = e.affects) {
             // spm: a keyword with an alternative cost given to spells is on the cards as the spells they would be (CR 601.2a, b)
             is Affected.Objects -> if (e.mechanics.isNotEmpty() && e.mechanics.all { grantsAlternativeCost(it) })
-                evaluator(board, e).let { ev -> ev.with(ev.ctx.copy(prospectiveCast = true)) }.objects(a.objects).filter { state.obj(it)?.zone != Zone.Battlefield }
+                // cr 73: a card not on the Stack as its owner would cast it ("spells you cast" are no other player's), [arcanum.engine.casting.Legality.alternativeCosts] asks
+                // for any other caster
+                evaluator(board, e).let { ev -> state.players.flatMap { p -> ev.with(ev.ctx.copy(prospectiveCast = true, caster = p.id)).objects(a.objects)
+                    .filter { id -> state.obj(id).let { it?.zone != Zone.Battlefield && (it == null || it.zone == Zone.Stack || it.owner == p.id) } } } }.distinct()
                 else permanentsOnly(a.objects, evaluator(board, e).objects(a.objects))
             else -> emptyList()
         }
@@ -748,21 +751,9 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
             }).withoutNotGained(e, id))
             is Mechanic.GainAbilitiesOf -> Op.Gain(ev.objects(mechanic.objects).flatMap { from ->
                 // frf chunk 02: a card exiled to pay for the spell this was, as it last existed (CR 607.2q)
-                (board.work[from]?.chars ?: arcanum.engine.query.Lki.paidCard(state, from)?.characteristics)?.abilities.orEmpty()
-                    // tla: triggered abilities too when the mechanic says so; neo: only keyword abilities of the kinds it names (CR 702.16a, 702.11e)
-                    .filter { mechanic.onlyKeywords?.let { kinds -> (it.ability as? arcanum.api.Keyword)?.kind in kinds }
-                        ?: (it.ability is Ability.Activated || (mechanic.triggered && it.ability is Ability.Triggered)) }
-                    .filter { !mechanic.exceptLoyalty || (it.ability as? Ability.Activated)?.cost?.parts.orEmpty().none { p -> p is CostPart.Loyalty } }
-                    // ltr chunk 13: "except mana abilities" (CR 605.1a)
-                    .filter { !mechanic.exceptMana || !it.ability.isManaAbility() }
-                    // rvr: "all loyalty abilities of" (CR 606.2)
-                    .filter { !mechanic.onlyLoyalty || (it.ability as? Ability.Activated)?.cost?.parts.orEmpty().any { p -> p is CostPart.Loyalty } }
-                    // cr 37, CR 702.186b, 702.178a: "∞ — [ability]" and "Max speed — [ability]" give their own object the ability, only while it is harnessed or its
-                    // controller has max speed: gained then, without that condition
-                    .filter { inst -> arcanum.api.KeywordExpansions.labelGrant(inst.ability)?.let { grant ->
-                        ev.with(ev.ctx.copy(self = from, you = board.controller(from) ?: state.obj(from)?.owner ?: ev.ctx.you)).holds(grant) } ?: true }
-                    // lci: "You may activate each of those abilities only once each turn" (CR 602.5b)
-                    .map { AbilityInstance(limited(arcanum.api.KeywordExpansions.withoutLabelGrant(it.ability), mechanic.perTurn), AbilityOrigin.Borrowed(from, it.origin), e.timestamp) }
+                lentAbilities(mechanic, ev, from, (board.work[from]?.chars ?: arcanum.engine.query.Lki.paidCard(state, from)?.characteristics)?.abilities.orEmpty()) {
+                    board.controller(from) ?: state.obj(from)?.owner
+                }.map { AbilityInstance(it.ability, AbilityOrigin.Borrowed(from, it.origin), e.timestamp) }
                 // frf chunk 02: a keyword gained this way does all it means, as one of GainAbilities (haste attacks at once, CR 702.10b; flying evades, 702.9b)
             }.let { if (mechanic.onlyKeywords == null) it else Copiable.expand(it) }.withoutNotGained(e, id))
             is Mechanic.LoseAbilities -> Op.Lose(mechanic.keyword, mechanic.exceptMana, mechanic.quality?.let { arcanum.engine.query.KeywordQualities.read(ev, it) })
@@ -1140,6 +1131,25 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
 private inline fun <K, V> MutableMap<K, V>.replaceEach(f: (K, V) -> V) {
     for (entry in entries) entry.setValue(f(entry.key, entry.value))
 }
+
+/** What [mechanic] gives of [abilities], those of the object [from], controlled by [controller]: each as its new object has it, with the origin it has on [from]. */
+internal fun lentAbilities(
+    mechanic: Mechanic.GainAbilitiesOf, ev: Evaluator, from: ObjectId, abilities: List<AbilityInstance>, controller: () -> PlayerId?,
+): List<AbilityInstance> = abilities
+    // tla: triggered abilities too when the mechanic says so; neo: only keyword abilities of the kinds it names (CR 702.16a, 702.11e)
+    .filter { mechanic.onlyKeywords?.let { kinds -> (it.ability as? arcanum.api.Keyword)?.kind in kinds }
+        ?: (it.ability is Ability.Activated || (mechanic.triggered && it.ability is Ability.Triggered)) }
+    .filter { !mechanic.exceptLoyalty || (it.ability as? Ability.Activated)?.cost?.parts.orEmpty().none { p -> p is CostPart.Loyalty } }
+    // ltr chunk 13: "except mana abilities" (CR 605.1a)
+    .filter { !mechanic.exceptMana || !it.ability.isManaAbility() }
+    // rvr: "all loyalty abilities of" (CR 606.2)
+    .filter { !mechanic.onlyLoyalty || (it.ability as? Ability.Activated)?.cost?.parts.orEmpty().any { p -> p is CostPart.Loyalty } }
+    // cr 37, CR 702.186b, 702.178a: "∞ — [ability]" and "Max speed — [ability]" give their own object the ability, only while it is harnessed or its
+    // controller has max speed: gained then, without that condition
+    .filter { inst -> arcanum.api.KeywordExpansions.labelGrant(inst.ability)?.let { grant ->
+        ev.with(ev.ctx.copy(self = from, you = controller() ?: ev.ctx.you)).holds(grant) } ?: true }
+    // lci: "You may activate each of those abilities only once each turn" (CR 602.5b)
+    .map { it.copy(ability = limited(arcanum.api.KeywordExpansions.withoutLabelGrant(it.ability), mechanic.perTurn)) }
 
 /** lci: [ability] activated at most [perTurn] times each turn (its own limit too, if lower; CR 602.5b). */
 private fun limited(ability: arcanum.api.Ability, perTurn: Int?): arcanum.api.Ability =

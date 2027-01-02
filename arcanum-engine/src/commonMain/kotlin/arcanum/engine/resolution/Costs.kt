@@ -263,6 +263,7 @@ internal object Costs {
                 is CostPart.PutOnBottomOfLibrary -> listOf(b.preBind, b.postBind)
                 is CostPart.PutIntoGraveyard -> listOf(b.preBind, b.postBind)
                 is CostPart.TapObjects -> listOf(b.bind)
+                is CostPart.UntapObjects -> listOf(b.bind)
                 is CostPart.Reveal -> listOf(b.bind)
                 is CostPart.Choose -> listOf(b.bind)
                 is CostPart.Action -> listOf(b.bind)
@@ -642,7 +643,8 @@ internal object Costs {
             }
             is CostPart.UntapObjects -> {
                 val chosen = choose(scope, payer, part, part.what, Zone.Battlefield, "untap", later) { untappable(scope, it) }
-                Actions.tap(act, chosen, false, listOf(Meaning.Paid))
+                val untapped = Actions.tap(act, chosen, false, listOf(Meaning.Paid))
+                scope.bind(part.bind, NamedValue.Objects(untapped))
             }
             is CostPart.Sacrifice -> {
                 val chosen = choose(scope, payer, part, part.what, Zone.Battlefield, "sacrifice", later, extra = sacrificable(scope, payer))

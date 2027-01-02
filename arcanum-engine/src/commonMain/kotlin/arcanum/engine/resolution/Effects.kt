@@ -250,10 +250,17 @@ internal object Effects {
                 scope.players(effect.players).forEach { p -> Actions.putCounters(act, cause, TargetRef.Player(p), effect.kind, amount) }
             }
             // ktk fixes, CR 701.19a: a regenerated permanent's controller taps it, whoever's effect regenerates it
-            is Effect.Tap -> if (effect.objects == Objects.Bound(Actions.REGENERATED)) onBattlefield(scope, effect.objects).forEach { id ->
-                Actions.tap(act, listOf(id), true, cause = scope.cause.copy(controller = act.controllerOf(id) ?: scope.cause.controller)) }
-                else Actions.tap(act, onBattlefield(scope, effect.objects), true, cause = scope.cause)
-            is Effect.Untap -> Actions.tap(act, onBattlefield(scope, effect.objects), false)
+            is Effect.Tap -> {
+                val tapped = if (effect.objects == Objects.Bound(Actions.REGENERATED)) onBattlefield(scope, effect.objects).flatMap { id ->
+                    Actions.tap(act, listOf(id), true, cause = scope.cause.copy(controller = act.controllerOf(id) ?: scope.cause.controller)) }
+                    else Actions.tap(act, onBattlefield(scope, effect.objects), true, cause = scope.cause)
+                // pcube fixes: what wasn't untapped doesn't become tapped (CR 701.26a)
+                effect.bind?.let { scope.bind(it, NamedValue.Objects(tapped)) }
+            }
+            is Effect.Untap -> {
+                val untapped = Actions.tap(act, onBattlefield(scope, effect.objects), false)
+                effect.bind?.let { scope.bind(it, NamedValue.Objects(untapped)) }
+            }
             is Effect.Attach -> {
                 // CR 701.3b: what can't legally be attached to it doesn't move
                 // (several at once: their new timestamps in APNAP order, CR 613.7m)

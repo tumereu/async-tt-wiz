@@ -1,5 +1,6 @@
 package org.asyncttwiz.e2e
 
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
@@ -62,6 +63,37 @@ class ControlledTurnTest : E2e() {
             bob.field("Ash Pup").isNotEmpty() && bob.state.turn.number == 3
         }
         assertFalse(bob.showsText("${alice.name} controls your turn"), "his wait is over")
+        assertFalse(alice.refusalSeen || bob.refusalSeen, "no refusal: ${alice.shownTexts} ${bob.shownTexts}")
+    }
+
+    // TRN-172, TRN-174, CR 724.5, CR 514.1: Bob has eight cards at the cleanup of his controlled turn: Alice chooses the one he discards, and the
+    // game goes on (before, his phone had the panel and she, whom the game waited for, had none: nobody could go on)
+    @Test fun theControllerChoosesTheirDiscard() {
+        startGame(TestDeck("Sways", listOf(TestCards.mountain to 20, TestCards.sway to 20)),
+            TestDeck("Pups", listOf(TestCards.mountain to 20, TestCards.pup to 20)),
+            deal = { a, b -> "Ember Sway" in hand(a) && "Ash Pup" in hand(b) })
+        bothOpen()
+        bothKeep(bobAway = false)
+        alice.playFromHand("Ember Sway", this)
+        waitUntil("the Sway's target bar: ${alice.screen()}") { alice.shows(hasText("Choose target opponent") and isHeading()) }
+        alice.node(hasContentDescription("${bob.name}, life 20", substring = true)).performClick()
+        waitUntil("the Sway resolved: ${alice.screen()}", along = listOf(bob)) {
+            goOn(bob); goOn(alice)
+            alice.state.turn.controlNext.isNotEmpty() && alice.inOwnMain()
+        }
+        alice.hold(requireNotNull(alice.stepArrow()))
+        waitUntil("Alice playing Bob's Main 1: ${alice.screen()}") {
+            alice.status == GameDevice.Status.YourMove && alice.state.turn.active == bob.me && alice.state.turn.step == TurnStep.PrecombatMain
+        }
+        alice.hold(requireNotNull(alice.stepArrow()))
+        waitUntil("Bob's cleanup discard asked") { alice.state.pending?.decision is arcanum.engine.decision.Decision.ChooseObjects }
+        waitUntil("the discard panel on Alice's phone: ${alice.screen()} / Bob: ${bob.screen()}") { alice.showsText("Hand · 8") && alice.showsText("Discard · 0") }
+        assertFalse(bob.showsText("Discard · 0"), "not Bob's to choose: ${bob.screen()}")
+        alice.nodes(hasContentDescription("Ash Pup", substring = true) and hasAnyAncestor(hasContentDescription("Hand area")))[0].performClick()
+        waitUntil("the Pup in Discard") { alice.showsText("Discard · 1") }
+        alice.tap("OK")
+        waitUntil("Alice's own turn: ${alice.screen()}", along = listOf(bob)) { alice.inOwnMain() && alice.state.turn.number == 3 }
+        assertTrue(alice.state.player(bob.me).graveyard.map { cardName(alice.state, it).toString() } == listOf("Ash Pup"), "the card she chose")
         assertFalse(alice.refusalSeen || bob.refusalSeen, "no refusal: ${alice.shownTexts} ${bob.shownTexts}")
     }
 }

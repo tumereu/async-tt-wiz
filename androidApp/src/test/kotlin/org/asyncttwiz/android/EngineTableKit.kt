@@ -29,8 +29,9 @@ internal class EngineTableKit(val scenario: EngineCombatScenario = EngineCombatS
     val toolkit = toolkit(f.a, alice, routes)
     val bobRoutes = EngineTableRoutes(f.b, { bob }, {}, { bob.play() }).apply { opponentName = "Alice"; ownName = "Bob" }
     val bobToolkit = toolkit(f.b, bob, bobRoutes)
-    /** TRN-172, CMB-108: Alice's own table while it is drawn from Bob's side, as the table screen makes one for the side drawn. */
-    val controlToolkit = toolkit(f.b, alice, routes, account = f.a)
+    /** TRN-172, CMB-108: Alice's own table while it is drawn from Bob's side, made when the table turns to it, as the table screen makes one for
+     * the side drawn: the one made last is whose open cast her Undo drops (STK-025). */
+    val controlToolkit by lazy { toolkit(f.b, alice, routes, account = f.a) }
     /** Alice's table as it is drawn now: from her own side, or from Bob's. */
     val drawn get() = if (routes.seat == f.b) controlToolkit else toolkit
     val scope get() = TableActionScope(f.game.id, alice.play().playId)

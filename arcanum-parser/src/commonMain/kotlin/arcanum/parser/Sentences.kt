@@ -5293,7 +5293,8 @@ internal class Sentences(
         context.difference = conditionDifference // afr
         // chunk 25
         context.event = event
-        context.it = event?.let { if (it is EventPattern.ZoneChange) Objects.EventObject(arcanum.api.EventRole.After) else Objects.EventObject(role = EventRole.Object) }
+        // pcube fixes: a discarded card is the new object where it went too ("When … causes you to discard this card, return it to your hand", CR 400.7e, 701.9a)
+        context.it = event?.let { if (it is EventPattern.ZoneChange || it is EventPattern.Discard) Objects.EventObject(arcanum.api.EventRole.After) else Objects.EventObject(role = EventRole.Object) }
         // chunk 30: a step has no object, so "it" is this object ("return it to your hand")
         if (event is EventPattern.StepBegins || event is EventPattern.Expend) context.it = Objects.Self
         // ltr chunk 12: a scry has no object ("Whenever you scry, if Thranduil is tapped, you may untap it"): it is this object
@@ -18978,12 +18979,13 @@ internal class Sentences(
     /** m13 sweep: the equipped or enchanted creature, when it is the one object [text] names, so that an "it" after it is that creature (CR 608.2c) and not this
      * Equipment or Aura, nor (m13 fixes) the object a trigger is about ("Whenever another creature you control dies, put a +1/+1 counter on equipped creature. It
      * gains trample until end of turn."), unless [text] names that one too ("... and untap that creature") or [next], what follows, asks what it was ("If it was
-     * a Goblin, ..."); [targetsFrom]: how many targets were named before [text]. */
+     * a Goblin, ..."); [targetsFrom]: how many targets were named before [text]. pcube fixes: also when "it" already is that creature, as reading [text] may leave
+     * it, for a caller reading what follows on its own ("Untap enchanted permanent. When you do, it gains vigilance until end of turn."). */
     private fun attachedNamed(text: String, context: Context, targetsFrom: Int, next: String? = null): Objects? {
         val moved = (context.event as? EventPattern.ZoneChange)?.objects
         val attached = Objects.AttachedTo(Objects.Self)
         val unnamed = when (context.it) {
-            null, Objects.Self -> true
+            null, Objects.Self, attached -> true
             is Objects.EventObject -> moved == ObjectFilter.Is(Objects.Self) ||
                 moved != ObjectFilter.Is(attached) && !M13.NAMES_TRIGGER_OBJECT.containsMatchIn(text) && next?.let { M13.ASKS_WHAT_IT_WAS.containsMatchIn(it) } != true
             else -> false

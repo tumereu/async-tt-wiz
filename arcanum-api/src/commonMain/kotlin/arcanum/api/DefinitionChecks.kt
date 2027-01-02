@@ -64,7 +64,8 @@ object DefinitionChecks {
         "becomes-blocked" to setOf("object", "other-combatant"),
         "becomes-target" to setOf("object", "source"),
         "attack" to setOf("object", "defender"),
-        "discard" to setOf("before", "after"),
+        // pcube fixes: and the spell or ability that caused it ("that player" of "a spell or ability an opponent controls causes you to discard this card")
+        "discard" to setOf("before", "after", "source"),
         // inr chunk 06: the permanent sacrificed and the card it became in the graveyard (CR 701.21a, 400.7)
         "sacrifice" to setOf("object", "before", "after"),
         "unattach" to setOf("object", "from"),

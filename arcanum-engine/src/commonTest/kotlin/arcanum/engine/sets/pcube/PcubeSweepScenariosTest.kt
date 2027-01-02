@@ -10,6 +10,7 @@ import arcanum.engine.scenario.Scenario
 import arcanum.engine.scenario.scenario
 import arcanum.engine.sets.blb.resolveAll
 import arcanum.engine.sets.ecl.paySuggested
+import arcanum.engine.sets.ltr.playOut
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -33,6 +34,16 @@ class PcubeSweepScenariosTest {
     """, "2/2")
     private val coin = Cards.invent("Coin for the Night Bell", "{2}", "Artifact",
         "At the beginning of each player's upkeep, that player may pay {1}. If the player does, they draw a card.")
+
+    private val wrap = Cards.invent("Mirewood Wrap", "{1}{G}", "Enchantment — Aura", """
+        Enchant permanent
+        When this Aura enters, untap enchanted permanent. It gains haste until end of turn.
+        At the beginning of your end step, untap enchanted permanent. When you do, it gains vigilance until end of turn.
+    """)
+    private val grazer = Cards.invent("Quarrelwood Grazer", "{5}{G}", "Creature — Beast",
+        "When a spell or ability an opponent controls causes you to discard this card, return it to your hand.", "4/5")
+    private val torment = Cards.invent("Pcubesweep Torment", "{B}", "Sorcery", "Target player discards two cards.")
+    private val silence = Cards.invent("Pcubesweep Silence", "{1}{W}", "Enchantment", "If a card would be put into a graveyard from anywhere, exile it instead.")
 
     private val boar = Cards.invent("Pcubesweep Boar", "{2}{G}", "Creature — Boar", "", "4/4")
     private val whelp = Cards.invent("Pcubesweep Whelp", "{G}", "Creature — Bear", "", "1/1")
@@ -116,6 +127,50 @@ class PcubeSweepScenariosTest {
         expect {
             alice.graveyard has fetter
             boar.tapped shouldBe true
+        }
+    }
+
+    // CR 608.2c, 603.12: the trigger of "When you do" gives the enchanted creature vigilance, not the Aura
+    @Test
+    fun whenYouDoTheEnchantedCreatureGainsVigilance() = scenario {
+        alice.battlefield(wrap, boar)
+        attach(wrap, boar)
+        stock()
+        advanceTo(TurnStep.DeclareAttackers)
+        alice.attacks(boar)
+        advanceTo(TurnStep.End)
+        resolveAll()
+        expect {
+            boar.tapped shouldBe false
+            boar hasKeyword Keyword.Vigilance.kind
+            wrap lacksKeyword Keyword.Vigilance.kind
+        }
+    }
+
+    // CR 400.7e, 701.9a: the card discarded to an opponent's spell returns from the graveyard; the other one stays there
+    @Test
+    fun theGrazerReturnsFromTheGraveyard() = scenario(players = 3) {
+        alice.hand(grazer, "Island")
+        carol.hand(torment)
+        carol.castsWithoutCosts(torment, target = "alice")
+        playOut(grazer, "Island")
+        expect {
+            alice.hand.names shouldBe listOf(grazer)
+            alice.graveyard.names shouldBe listOf("Island")
+        }
+    }
+
+    // CR 400.7e, 614.6: exiled instead it was still discarded, and exile is a public zone: it returns from there
+    @Test
+    fun theGrazerReturnsFromExileToo() = scenario(players = 3) {
+        alice.hand(grazer, "Island")
+        bob.battlefield(silence)
+        carol.hand(torment)
+        carol.castsWithoutCosts(torment, target = "alice")
+        playOut(grazer, "Island")
+        expect {
+            alice.hand.names shouldBe listOf(grazer)
+            alice.graveyard.isEmpty()
         }
     }
 

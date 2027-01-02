@@ -4,6 +4,7 @@ import arcanum.api.Ability
 import arcanum.api.CardDefinition
 import arcanum.api.Combine
 import arcanum.api.Condition
+import arcanum.api.CountersToPut
 import arcanum.api.Destination
 import arcanum.api.Effect
 import arcanum.api.EventPattern
@@ -144,6 +145,78 @@ class PcubeSweepTest {
         val problems = DefinitionChecks.problems(CardDefinition(Layout.Normal, listOf(FaceDefinition("Pcubesweep Step Watcher", abilities = listOf(atUpkeep)))))
         assertTrue(problems.any { "event role" in it }, problems.toString())
     }
+
+    // ---- "it" after the enchanted permanent was named (CR 608.2c)
+
+    // Never the Aura: in the next sentence, and in the trigger of a "When you do" (CR 603.12)
+    @Test
+    fun itAfterTheEnchantedPermanentIsThatPermanent() = card(
+        name = "Mirewood Wrap",
+        cost = "{1}{G}",
+        type = "Enchantment — Aura",
+        text = """
+            Enchant permanent
+            When this Aura enters, untap enchanted permanent. It gains haste until end of turn.
+            At the beginning of your end step, untap enchanted permanent. When you do, it gains vigilance until end of turn.
+        """,
+    ) parsesTo abilities(
+        enchant(permanentFilter),
+        triggered(entersSelf, untapIt(enchanted), gains(enchanted, Keyword.Haste)),
+        triggered(yourEndStep, untapIt(enchanted), reflexive(gains(enchanted, Keyword.Vigilance))),
+    )
+
+    @Test
+    fun afterWhenYouDoItIsTheEnchantedCreature() = card(
+        name = "Gladewatch Mantle",
+        cost = "{1}{W}",
+        type = "Enchantment — Aura",
+        text = """
+            Enchant creature
+            At the beginning of your end step, untap enchanted creature. When you do, it gains vigilance until end of turn.
+        """,
+    ) parsesTo abilities(
+        enchant(creature),
+        triggered(yourEndStep, untapIt(enchanted), reflexive(gains(enchanted, Keyword.Vigilance))),
+    )
+
+    // ---- "When a spell or ability an opponent controls causes you to discard this card" (CR 701.9a)
+
+    private val opponentMakesYouDiscardThis = on(EventPattern.Discard(ObjectFilter.Is(Objects.Self), PlayerFilter.You, causedBy = opponents))
+
+    // CR 400.7e: "it" is the new object where the discarded card went
+    @Test
+    fun theDiscardedCardReturnsAsTheCardItBecame() = card(
+        name = "Quarrelwood Grazer",
+        cost = "{5}{G}",
+        type = "Creature — Beast",
+        pt = "4/5",
+        text = "When a spell or ability an opponent controls causes you to discard this card, return it to your hand.",
+    ) parsesTo abilities(triggered(opponentMakesYouDiscardThis, move(Objects.EventObject(EventRole.After), Zone.Hand)))
+
+    // CR 400.7e, 603.7c: the delayed trigger returns the card the discard put into your graveyard, while it is there
+    @Test
+    fun theDiscardedCardReturnsAtTheNextEndStep() = card(
+        name = "Dunewrought Sentinel",
+        cost = "{5}",
+        type = "Artifact Creature — Golem",
+        pt = "3/3",
+        text = "When a spell or ability an opponent controls causes you to discard this card, return this card from your graveyard to the battlefield with a +1/+1 counter on it at the beginning of the next end step.",
+    ) parsesTo abilities(
+        triggered(opponentMakesYouDiscardThis,
+            Step.Bind(Objects.EventObject(EventRole.After), "event object"),
+            delayed(nextEndStep, doing(Effect.Move(Objects.Where(Objects.SelfAfter, inYourGraveyard()),
+                Destination(Zone.Battlefield, counters = listOf(CountersToPut(p1p1, n(1)))))))),
+    )
+
+    // CR 608.2h, 115.10: "that player" controls the spell or ability that caused the discard, a role a discard has
+    @Test
+    fun thatPlayerControlsWhatCausedTheDiscard() = card(
+        name = "Grudgebound Thinker",
+        cost = "{2}{U}",
+        type = "Creature — Human Wizard",
+        pt = "1/3",
+        text = "When a spell or ability an opponent controls causes you to discard this card, that player loses 5 life.",
+    ) parsesTo abilities(triggered(opponentMakesYouDiscardThis, loseLife(5, Players.ControllerOf(Objects.EventObject(EventRole.Source)))))
 
     // ---- "shares a creature type with it" (CR 603.10a, 608.2h)
 

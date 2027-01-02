@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Takes a set's starting point: the parser's model of every local card (parserDiff snapshot), written to
-# ~/projects/atw-cache/set-plans/<CODE>/parser-base.snapshot, which `set-tests.sh <code> --full` compares against. A previous
+# ~/projects/atw-cache/set-plans/<CODE>/parser-base.snapshot, which `set-tests.sh <code> --diff` compares against. A previous
 # one is kept as parser-base.previous.snapshot. A --from snapshot's commit goes to parser-base.ref (sync-master.sh reads it).
 #   base-snapshot.sh <CODE>                 snapshot of the current worktree's parser
 #   base-snapshot.sh <CODE> --from <ref>    snapshot of <ref>'s parser (e.g. master), in a temporary detached worktree

@@ -129,6 +129,8 @@ internal object Khm {
     // khm chunk 09: Waking the Trolls: "If they control fewer lands than you, <effect>." after "Choose target opponent." ("the difference": yours less
     // theirs)
     val IF_THEY_CONTROL_FEWER_THAN_YOU = Regex("""If (?:they control|that player controls) fewer (.+?) than you, (.+)\.""")
+    // pcube chunk 05: Sandstone Oracle ("the difference": their cards in hand less yours)
+    val CHOOSE_OPPONENT_MORE_CARDS_IN_HAND = Regex("""Choose an opponent\. If that player has more cards in hand than you, (.+)\.""")
     // khm chunk 09: Battle for Bretagard: "Choose any number of artifact tokens and/or creature tokens you control with different names." (CR 201.2)
     val CHOOSE_ANY_NUMBER_WITH_DIFFERENT_NAMES = Regex("""Choose any number of (.+?) with different names\.""")
     // khm chunk 09: Blessing of Frost: "Distribute X +1/+1 counters among any number of creatures you control" (no targets, CR 608.2d)

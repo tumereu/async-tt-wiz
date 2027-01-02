@@ -7,9 +7,8 @@
 # never touched. Runs of different cases can go side by side: all of them in about a minute. A failed run keeps its folder
 # (named at the end) for a look.
 # The cases version to sync test how the parser's conflicts are resolved (its VERSION, rules both sides added to a list),
-# in the gate and in set work's sync-master.sh (a set branch's worktree; its base snapshot is already master's, so no
-# snapshot is taken). The cases fixture and sync_fixture test how the generated test-card fixture is recorded again, in both
-# (the slot stub records it, from the files e2e/card-*; it fails while $NORECORD exists).
+# in the gate and in set work's sync-master.sh (a set branch's worktree). The cases fixture and sync_fixture test how the
+# generated test-card fixture is recorded again, in both (the slot stub records it, from the files e2e/card-*; it fails while $NORECORD exists).
 #   scripts/merge-gate-test.sh [case...]    cases: two three conflict red culprit culprit_own culprit_names crash stop
 #                                           old version version_other sentences sentences_version additions sync
 #                                           daemon_lost daemon fixture sync_fixture (default: all)
@@ -517,13 +516,11 @@ case_sync() { # sync-master.sh merging master into a set branch: a clash on VERS
     # more stops
     setup sync
     local sync=$here/arcanum-tools/set-work/bin/sync-master.sh out=$c/out/sync f
-    set_branch() { # set_branch <code> <path=text>...: set/<code> off start in its own worktree, its base snapshot master's
+    set_branch() { # set_branch <code> <path=text>...: set/<code> off start in its own worktree
         local code=$1 f; shift
         git -C "$c/repo" worktree add -q -b "set/$code" "$c/set-$code" start
         for f in "$@"; do echo "${f#*=}" >"$c/set-$code/${f%%=*}"; done
         git -C "$c/set-$code" add -A && git -C "$c/set-$code" commit -qm "set $code"
-        mkdir -p "$HOME/projects/atw-cache/set-plans/${code^^}"
-        git -C "$c/repo" rev-parse master >"$HOME/projects/atw-cache/set-plans/${code^^}/parser-base.ref"
     }
     sync_rc() { (cd "$c/set-$1" && "$sync" "${1^^}") >"$out-$1" 2>&1; echo $?; }
     set_version() { [ "$(sed -n 's/.*VERSION: Int = //p' "$c/set-$1/$parser")" = "$2" ]; }
@@ -635,13 +632,11 @@ case_fixture() { # lanes adding test cards, queued together: the fixture is reco
 case_sync_fixture() { # the same in sync-master.sh
     setup sync_fixture
     local sync=$here/arcanum-tools/set-work/bin/sync-master.sh out=$c/out/sync said="Re-recorded the test-card fixture after a conflict with master"
-    set_branch() { # set_branch <code> <path=text>...: set/<code> off start in its own worktree, its base snapshot master's
+    set_branch() { # set_branch <code> <path=text>...: set/<code> off start in its own worktree
         local code=$1 f; shift
         git -C "$c/repo" worktree add -q -b "set/$code" "$c/set-$code" start
         for f in "$@"; do mkdir -p "$c/set-$code/$(dirname "${f%%=*}")"; echo "${f#*=}" >"$c/set-$code/${f%%=*}"; done
         git -C "$c/set-$code" add -A && git -C "$c/set-$code" commit -qm "set $code"
-        mkdir -p "$HOME/projects/atw-cache/set-plans/${code^^}"
-        git -C "$c/repo" rev-parse master >"$HOME/projects/atw-cache/set-plans/${code^^}/parser-base.ref"
     }
     sync_rc() { (cd "$c/set-$1" && "$sync" "${1^^}") >"$out-$1" 2>&1; echo $?; }
     synced() { git -C "$c/set-$1" merge-base --is-ancestor master HEAD && [ -z "$(git -C "$c/set-$1" status --porcelain)" ]; }

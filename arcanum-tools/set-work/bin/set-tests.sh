@@ -4,15 +4,18 @@
 #                                                     changed (own-tests.py), e.g. set-tests.sh inr '*MechanicWordingsTest*'
 #   set-tests.sh <code> --diff                        the same, plus parserDiff (which cards read differently than at the base
 #                                                     snapshot), InventedNamesTest (invented card names are global) and the
-#                                                     automatum compile: a chunk's last run
+#                                                     automatum compile: a chunk's check, run by check-and-merge.sh
 #   set-tests.sh <code> --full [--long]               --diff with the whole API, parser and engine suites; --long adds the engine's
 #                                                     long random-game and fuzz classes. No step asks for it: the rotating run on
 #                                                     master (scripts/master-verify.sh) runs them all
 # Before the set's own parser test folder exists, a quick run runs the whole parser suite (about a minute).
 # Extra test patterns apply to the engine only once the set's own engine tests exist.
 # Fails when a suite it ran executed no tests, even if Gradle passed.
-# Run from the worktree root. The base snapshot is ~/projects/atw-cache/set-plans/<CODE>/parser-base.snapshot (base-snapshot.sh
-# writes it when the set starts); the parserDiff output goes to <plan>/full-run/ (replaced each run). Its summary
+# Exit 6: everything passed but the comparison's gate (a supported or cube card's model changed, or a card stopped being read):
+# each such card is to be checked against its text.
+# Run from the worktree root. --diff compares with the newest state of master that the commit contains, whose snapshot it
+# takes first (base-snapshot.sh; usually from its cache); the parserDiff output goes to <plan>/full-run/, or the folder
+# $ATW_DIFF_OUT (replaced each run). Its summary
 # also names held-out cards read differently that belong to another running set (a plan without DONE whose
 # coordinator-log.md changed in the last 3 days), so a rule change touching another set's cards is seen.
 set -u
@@ -23,10 +26,12 @@ for a in "$@"; do case "$a" in --diff) diff=1 ;; --full) diff=1 full=1 ;; --long
 skip=(); [ $long = 1 ] || skip=(-Parcanum.skipLongTests=true)
 T=$(cd "$(dirname "$0")" && pwd); plan=$HOME/projects/atw-cache/set-plans/$CODE
 log=$(mktemp); trap 'rm -f "$log"' EXIT
-out=$plan/full-run
+out=${ATW_DIFF_OUT:-$plan/full-run}
 if [ $diff = 1 ]; then
-  [ -f "$plan/parser-base.snapshot" ] || { echo "No $plan/parser-base.snapshot: take it first with $T/base-snapshot.sh $CODE" >&2; exit 2; }
+  base=$(git rev-list --first-parent master | grep -m1 -xFf <(git rev-list HEAD)) || { echo "No commit of master in this branch" >&2; exit 2; }
   rm -rf "$out"; mkdir -p "$out"
+  "$T/base-snapshot.sh" "$CODE" --from "$base" || exit $?
+  cp "$HOME/projects/atw-cache/snapshot-cache/$(git rev-parse "$base^{tree}").snapshot" "$out/base.snapshot" || exit 1
 fi
 rm -rf arcanum-api/build/test-results/jvmTest arcanum-parser/build/test-results/jvmTest arcanum-engine/build/test-results/jvmTest arcanum-tools/build/test-results/test/TEST-arcanum.tools.InventedNamesTest.xml
 ran=(arcanum-parser)
@@ -52,7 +57,6 @@ else
   [ $diff = 0 ] || [ $tools = 1 ] || tasks+=(:arcanum-tools:test)
 fi
 if [ $diff = 1 ]; then
-  cp "$plan/parser-base.snapshot" "$out/base.snapshot"
   # automatum switches exhaustively on engine types, and invented names are global: each has broken master after a set merged
   tasks+=(--tests arcanum.tools.InventedNamesTest :automatum:compileKotlinJvm
     :arcanum-tools:parserDiff --args="compare $out/base.snapshot" -PparserOutputs="$out")
@@ -140,5 +144,7 @@ if diff:
 finish()
 EOF
 summary=$?
+if [ $rc != 0 ] && [ $summary = 0 ] && [ -f "$out/parser-diff.txt" ] && [ $diff = 1 ] &&
+  [ "$(grep -o "Execution failed for task '[^']*'" "$log" | sort -u)" = "Execution failed for task ':arcanum-tools:parserDiff'" ]; then rc=6; fi
 [ $rc != 0 ] || rc=$summary
 exit $rc

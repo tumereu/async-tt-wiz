@@ -410,6 +410,5 @@ class ${code.lowercase().replaceFirstChar { it.uppercase() }}ExampleScenariosTes
     }
 }
 ```
-Run your set's tests with `arcanum-tools/set-work/bin/set-tests.sh $lower` (parser and engine in one Gradle call, counts and failures only); last,
-`arcanum-tools/set-work/bin/set-tests.sh $lower --full` (whole suites and the comparison with the set's starting point).""".split('\n')
+Run your set's tests with `arcanum-tools/set-work/bin/set-tests.sh $lower` (parser and engine in one Gradle call, counts and failures only).""".split('\n')
 }

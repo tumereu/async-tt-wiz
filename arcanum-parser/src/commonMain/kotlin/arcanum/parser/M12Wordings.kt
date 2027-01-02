@@ -25,4 +25,16 @@ internal object M12 {
 
     // m12 chunk 04b: Vengeful Pharaoh
     val DAMAGE_IS_DEALT_TO_YOU_OR = Regex("""(combat )?damage is dealt to you or an? (.+ you control)""")
+
+    // m12 chunk 04a: Sutured Ghoul
+    val POWER_AND_TOUGHNESS_OF_THE_EXILED_CARDS = Regex("""(.+?)'s power is equal to the total power of the exiled cards and its toughness is equal to their total toughness\.""")
+
+    // m12 chunk 04a: Smallpox; only actions that name all they're about, never "it" or "the rest" of an earlier one
+    val EACH_PLAYER_ACTIONS = Regex("""(Each (?:player|opponent)) ((?:(?:loses|gains|draws|discards|mills|sacrifices) [^,]+, ){2,})then ((?:loses|gains|draws|discards|mills|sacrifices) [^,]+)\.""")
+
+    // m12 chunk 04a: Call to the Grave
+    val NONE_ON_THE_BATTLEFIELD = Regex("""no (.+) are on the battlefield""")
+
+    // m12 chunk 04a: Doubling Chant
+    val FOR_EACH_MAY_SEARCH_SAME_NAME = Regex("""For each ([^.,]+), you may search your library for an? ([^.]+?) with the same name as that (?:creature|permanent)\. Put those cards onto the battlefield( tapped)?, then shuffle\.""")
 }

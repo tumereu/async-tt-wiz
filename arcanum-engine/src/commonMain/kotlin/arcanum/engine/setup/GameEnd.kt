@@ -340,7 +340,8 @@ internal object GameEnd {
     private fun endWhatIsTheirs(recorder: Recorder, player: PlayerId) {
         val s = recorder.state
         // cr 94, CR 800.4a, 603.10a: what they own leaves as the effects giving them control end, so what looks back at it sees the game before either
-        val before = s.deepCopy()
+        // (as long as those who are leaving still controlled it: nothing is controlled by a player who has lost, CR 800.4b)
+        val before = s.deepCopy().also { then -> s.players.filter { it.lost && (it.id == player || inGame(s, it.id)) }.forEach { then.apply(Change.Lost(it.id, it.loss, null)) } }
         givingControl(Snapshot(s), player).forEach { recorder.record(Change.EffectRemoved(it)) }
         s.delayedTriggers.values.filter { it.controller == player && !it.oneShot }
             .forEach { recorder.record(Change.DelayedTriggerRemoved(it, listOf(Meaning.EffectEnded))) }

@@ -606,6 +606,8 @@ internal class EnteringBoard(
 
     override fun enteringTypes(id: ObjectId): List<arcanum.api.CardType>? = (if (id == this.id) types() else null) ?: base.enteringTypes(id)
 
+    override fun entering(id: ObjectId): Boolean = id == this.id || base.entering(id)
+
     override fun characteristics(id: ObjectId): Characteristics? = (if (id == this.id) characteristics() ?: there?.characteristics else null) ?: base.characteristics(id)
 
     override fun controller(id: ObjectId): PlayerId? = if (id == this.id) there?.controller ?: player else base.controller(id)

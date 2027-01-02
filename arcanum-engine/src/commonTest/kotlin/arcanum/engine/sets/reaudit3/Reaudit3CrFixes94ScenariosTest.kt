@@ -104,7 +104,7 @@ class Reaudit3CrFixes94ScenariosTest {
         lands(alice, "Mountain", 1)
         alice.battlefield(informant)
         alice.battlefield(lurker, faceDown = true)
-        alice.takesSpecialAction(lurker, "morph")
+        perform(Engine.options(state, alice.id).filterIsInstance<Input.Activate>().single { it.source == card(lurker) })
         playOut()
         expect {
             bob.life shouldBe 16
@@ -233,7 +233,7 @@ class Reaudit3CrFixes94ScenariosTest {
 
     private val edict = Cards.invent("Final Edict C94", "{1}{B}", "Instant", "Destroy target creature an opponent controls.")
     private val pilferer = Cards.invent("Mind Pilferer C94", "{2}{U}", "Creature — Rogue",
-        "When this creature enters, exile the top card of target opponent's library. You may cast that card for as long as it remains exiled.", "2/2")
+        "Whenever this creature deals combat damage to a player, exile the top card of that player's library. You may cast that card for as long as it remains exiled, and mana of any type can be spent to cast that spell.", "2/2")
     private val poach = Cards.invent("Lasting Poach C94", "{2}{U}", "Sorcery", "Gain control of target artifact.")
     private val cog = Cards.invent("Humming Cog C94", "{2}", "Artifact", "{1}, {T}: You gain 1 life.\n{1}: You gain 2 life.")
 
@@ -316,14 +316,15 @@ class Reaudit3CrFixes94ScenariosTest {
         turn(2, active = carol)
         bob.library(bear)
         lands(carol, "Forest", 2)
-        carol.hand(pilferer)
-        carol.castsWithoutCosts(pilferer)
-        playOut("bob")
+        carol.battlefield(pilferer)
+        advanceTo(TurnStep.DeclareAttackers)
+        perform(Input.DeclareAttackers(carol.id, listOf(Attack(card(pilferer), TargetRef.Player(bob.id)))))
+        advanceTo(TurnStep.PostcombatMain)
         perform(Input.Cast(carol.id, card(bear), Engine.options(state, carol.id).filterIsInstance<Input.Cast>().single { it.card == card(bear) }.way))
         assertEquals(carol.id, decision<Decision.ManaPayment>().player)
         concedes(bob)
         carolHasThePriority()
-        assertEquals(0, state.battlefield.count { state.objOrThrow(it).tapped })
+        assertEquals(0, state.battlefield.count { nameOf(state.objOrThrow(it)) == "Forest" && state.objOrThrow(it).tapped })
     }
 
     // CR 602.2b, 118.3, 734.1: what can no longer be tapped for the cost isn't activated; CR 113.7a: an ability that costs only mana doesn't need its source
@@ -416,6 +417,7 @@ class Reaudit3CrFixes94ScenariosTest {
         // Dave, Alice and Bob sacrifice, Carol draws
         while (pending!!.player != bob.id) answer(Answer.Objects(listOf(decision<Decision.ChooseObjects>().options.first())))
         concedes(bob)
+        playOut(bear)
         assertEquals(2, state.player(carol.id).hand.size)
     }
 
@@ -474,7 +476,7 @@ class Reaudit3CrFixes94ScenariosTest {
     private val reaver = Cards.invent("Ember Reaver C94", "{2}{R}", "Creature — Ogre Warrior", "Whenever this creature attacks, each opponent loses 1 life.", "3/3")
     private val looter = Cards.invent("Harbor Looter C94", "{1}{U}", "Creature — Merfolk", "When this creature enters, if you attacked this turn, you gain 5 life.", "2/1")
     private val banner = Cards.invent("Warrior's Banner C94", "{1}{R}", "Artifact", "When this artifact enters, if you attacked with a Warrior this turn, you gain 7 life.")
-    private val frog = Cards.invent("Sudden Frog C94", "{U}", "Instant", "Target creature loses all abilities and becomes a blue Frog with base power and toughness 1/1.")
+    private val frog = Cards.invent("Sudden Frog C94", "{U}", "Instant", "Until end of turn, target creature loses all abilities and becomes a blue Frog with base power and toughness 1/1.")
 
     // CR 508.6, 608.2i, 806.2b: Alice attacked, whoever controls the attacker by now and whatever it is, though its attack trigger came between
     @Test

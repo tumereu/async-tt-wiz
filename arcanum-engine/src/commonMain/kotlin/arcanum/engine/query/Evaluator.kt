@@ -71,6 +71,10 @@ internal interface Board {
     /** The zone of an object that doesn't exist yet but is being tested as it would be (CR 614.12): an entering token. */
     fun proposedZone(id: ObjectId): Zone? = null
 
+    // cr 94
+    /** Whether [id] is about to enter the battlefield and is tested as the permanent it will be there (CR 614.12), wherever it is now. */
+    fun entering(id: ObjectId): Boolean = false
+
     /** cr 14: how an object that doesn't exist yet was cast: a token a copy of a spell becomes (CR 707.10, 608.3f). */
     fun castFacts(id: ObjectId): arcanum.engine.state.CastFacts? = null
 
@@ -717,7 +721,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
                 ObjectCategory.Token -> o?.isToken ?: lki(id)?.token ?: false
                 // A permanent that left is read as it last existed (CR 608.2h): "a permanent you controlled left"; an object of the history
                 // read as of its event ([Context.asOf]) as it was then, so one that entered and has left since still entered as a permanent
-                ObjectCategory.Permanent -> (then?.zone ?: zoneOf(id)) == Zone.Battlefield || (o == null && lki(id)?.zone == Zone.Battlefield)
+                ObjectCategory.Permanent -> board.entering(id) || (then?.zone ?: zoneOf(id)) == Zone.Battlefield || (o == null && lki(id)?.zone == Zone.Battlefield)
                 // A card on the Stack is a spell (CR 112.1): also while it is being cast, before its item is (CR 601.2a), so effects
                 // that apply to spells apply to it as its costs are determined (CR 601.2b, 613.1). msh: with prospectiveCast, a card
                 // tested as the spell it would be as it is cast

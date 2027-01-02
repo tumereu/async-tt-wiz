@@ -1,0 +1,1 @@
+2: When several effects each prevent part of the same damage and their order changes how much is left, you now choose which applies first.

@@ -267,7 +267,7 @@ internal object Eoe {
     val DEVOUR_QUALITY = Regex("""Devour (\w+) (\d+)""")
     val LOOK_X_PUT_ANY_NUMBER_ONTO_BATTLEFIELD_SHUFFLE = Regex("""[Ll]ook at the top X cards of your library\. Put any number of (.+?) from among them onto the battlefield tapped, then shuffle\.""")
     // eld chunk 05a: also "Combat damage that would be dealt by creatures you control can't be prevented."
-    val COMBAT_DAMAGE_CANT_BE_PREVENTED = Regex("""Combat damage(?: that would be dealt by (.+?))? can't be prevented\.""")
+    val COMBAT_DAMAGE_CANT_BE_PREVENTED = Regex("""(?:Combat damage(?: that would be dealt by (.+?))?|Damage that would be dealt by (.+?)) can't be prevented\.""")
     val COUNTERS_WOULD_BE_PUT_TWICE = Regex("""If one or more counters would be put on an? (.+?), twice that many of each of those kinds of counters are put on it instead\.""")
     // dom chunk 01: also "double its power and toughness until end of turn"
     val DOUBLE_POWER_UNTIL_EOT = Regex("""[Dd]ouble (?:the power of target (.+?)|target (.+?)'s power|(its|this creature's) power( and toughness)?) until end of turn\.""")

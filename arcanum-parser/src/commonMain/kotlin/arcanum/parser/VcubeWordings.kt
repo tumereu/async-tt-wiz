@@ -60,7 +60,7 @@ internal object Vcube {
     // that creature's controller sacrifices it."; Necromancy, "it becomes an Aura with "enchant …"" and a target card
     val ENCHANTS_WHAT_IT_PUTS_ONTO_BATTLEFIELD = Regex("""It (?:loses "(enchant [^"]+?)" and gains|(becomes an Aura) with) "(enchant [^"]+?) put onto the battlefield with ([^".]+)\." """ +
         """([^."]+? battlefield(?: tapped)? under your control) and attach ([^."]+?) to it\. When ([^."]+?) leaves the battlefield, that creature's controller sacrifices it\.""")
-    val ENCHANTED_CARD_TO_BATTLEFIELD = Regex("""Return enchanted ([^.]+? card) to the battlefield( tapped)? under your control""")
+    val ENCHANTED_CARD_TO_BATTLEFIELD = Regex("""(?:Return enchanted ([^.]+? card) to|Put enchanted ([^.]+? card) onto) the battlefield( tapped)? under your control""")
     // vcube chunk 03: Flash, "You may put a creature card from your hand onto the battlefield. If you do, sacrifice it unless you pay its mana cost
     // reduced by {2}."
     val MAY_PUT_SACRIFICE_UNLESS_PAY_ITS_MANA_COST = Regex("""([Yy]ou may put an? [^.]+? from your hand onto the battlefield\.) If you do, sacrifice it unless you pay its mana cost(?: reduced by ((?:\{[^{}]+\})+))?\.""")

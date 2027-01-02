@@ -109,17 +109,17 @@ object DefinitionChecks {
     fun unusedTargetSlots(ability: Ability): List<String> =
         unusedSlots(json.encodeToJsonElement(Ability.serializer(), ability))
 
-    /** war fixes: whether [ability], a spell or activated ability (it has no trigger event), reads the event's player ([Players.EventPlayer],
+    /** war fixes: whether [ability], a spell or activated ability (it has no trigger event), reads the event's player ([Players.EventPlayer] or [Players.EventController],
      * a triggered ability's "that player") outside the parts nested in it that have an event of their own (a trigger it creates or grants; a
      * replacement, prevention or other mechanic watching an event). With no event, "that player" means a player its text named before (a
      * target's controller, each opponent in turn, CR 608.2c), never an event's (CR 603.2): such a reading names nobody. */
     fun readsEventPlayerWithoutEvent(ability: Ability): Boolean =
         (ability is Ability.Spell || ability is Ability.Activated) && readsEventPlayer(json.encodeToJsonElement(Ability.serializer(), ability))
 
-    private val eventPlayer: JsonElement by lazy { json.encodeToJsonElement(Players.serializer(), Players.EventPlayer) }
+    private val eventPlayers: List<JsonElement> by lazy { listOf(Players.EventPlayer, Players.EventController).map { json.encodeToJsonElement(Players.serializer(), it) } }
 
     private fun readsEventPlayer(e: JsonElement): Boolean = when {
-        e == eventPlayer -> true
+        e in eventPlayers -> true
         e is JsonObject -> "trigger" !in e && "event" !in e && e.values.any(::readsEventPlayer)
         e is JsonArray -> e.any(::readsEventPlayer)
         else -> false

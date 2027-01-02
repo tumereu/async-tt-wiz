@@ -1,0 +1,1 @@
+3: Rules fix: If a player takes control of a spell or creature, ward and other abilities that name "that player" still mean the player who controlled it when the ability triggered.

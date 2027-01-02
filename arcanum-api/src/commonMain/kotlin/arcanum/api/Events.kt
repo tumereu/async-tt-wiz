@@ -474,6 +474,32 @@ val KeywordAction.kind: KeywordActionKind get() = when (this) {
 @Serializable
 data class RecipientFilter(val objects: ObjectFilter? = null, val players: PlayerFilter? = null)
 
+// m12 sweep
+/** The role of the object whose controller this event names by a filter ("a spell or ability an opponent controls") where the event's own player
+ * ([Players.EventPlayer]) is another player or none: what targets, what deals you damage, what makes you discard, what counters a spell, or else the
+ * object of an event about no player. Null: no such object. [Players.EventController] is that controller. */
+val EventPattern.controllerNamed: EventRole? get() {
+    fun named(filter: ObjectFilter?): Boolean = when (filter) {
+        is ObjectFilter.And -> filter.all.any { named(it) }
+        is ObjectFilter.ControlledBy -> filter.players != PlayerFilter.You && filter.players != PlayerFilter.Any
+        else -> false
+    }
+    return when (this) {
+        is EventPattern.BecomesTarget -> if (named(by)) EventRole.Source else EventRole.Object.takeIf { players == null && named(objects) }
+        is EventPattern.Damage -> if (to.players != null && to.players != PlayerFilter.You) null
+            else if (named(source)) EventRole.Source else EventRole.Object.takeIf { to.players == null && named(to.objects) }
+        is EventPattern.Discard -> EventRole.Source.takeIf { players == PlayerFilter.You && named(causedBy) }
+        is EventPattern.Countered -> EventRole.Source.takeIf { named(causedBy) }
+        is EventPattern.Block -> EventRole.Object.takeIf { named(blocker) }
+        is EventPattern.BecomesBlocked -> EventRole.OtherCombatant.takeIf { perBlocker && named(blocker) }
+        is EventPattern.Untap -> EventRole.Object.takeIf { named(objects) }
+        is EventPattern.Transform -> EventRole.Object.takeIf { named(objects) }
+        is EventPattern.TurnedFaceUp -> EventRole.Object.takeIf { named(objects) }
+        is EventPattern.Attach -> EventRole.Object.takeIf { named(objects) }
+        else -> null
+    }
+}
+
 /** What counts as one occurrence of an [EventPattern.Damage] within one damage event (CR 603.2c: an ability triggers once each time its
  * trigger event occurs, repeatedly if one event contains several occurrences); the wording decides. */
 @Serializable

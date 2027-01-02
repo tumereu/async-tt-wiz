@@ -78,7 +78,8 @@ object KeywordExpansions {
         is Keyword.Ward -> listOf(Ability.Triggered(
             Trigger.On(EventPattern.BecomesTarget(ObjectFilter.Is(Objects.Self), ObjectFilter.ControlledBy(PlayerFilter.Opponent))),
             Instructions(steps = listOf(
-                Step.Pay(keyword.cost, payer = Players.ControllerOf(Objects.EventObject(EventRole.Source)), bind = "paid"),
+                // m12 sweep: "that player": the opponent who controlled it as it targeted, also once another player controls it (CR 702.21a)
+                Step.Pay(keyword.cost, payer = Players.EventController, bind = "paid"),
                 Step.If(Condition.Not(Condition.Did("paid")), then = listOf(Step.Do(Effect.Counter(Objects.EventObject(EventRole.Source)))))))))
         // hob: CR 702.195a: "Any time you control three or more permanents that are artifacts, Sagas, and/or legendary and you
         // don't have an enduring story, you have an enduring story for the rest of the game."

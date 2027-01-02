@@ -173,7 +173,7 @@ class StxChunk07EffectsTest {
                 text = "Whenever an opponent casts an instant or sorcery spell, they may pay {2}. If they don't, you may copy that spell. You may choose new targets for the copy.",
             ) to abilities(
                 triggered(on(EventPattern.Cast(instantOrSorcery, PlayerFilter.Opponent)),
-                    Step.Pay(manaCost("{2}"), payer = Players.ControllerOf(Objects.EventObject(EventRole.Object)), bind = "paid"),
+                    Step.Pay(manaCost("{2}"), payer = Players.EventPlayer, bind = "paid"),
                     Step.If(Condition.Not(Condition.Did("paid")), then = listOf(Step.May(listOf(
                         doing(Effect.CopySpell(Objects.EventObject(EventRole.Object), Players.You, newTargets = true))), player = Players.You)))),
             ),

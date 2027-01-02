@@ -171,6 +171,7 @@ internal class DurationText(
     private fun players(players: Players, effect: EffectObject): List<PlayerId> = when (players) {
         Players.You -> listOf(effect.controller)
         Players.EventPlayer -> effect.eventPlayers
+        Players.EventController -> effect.eventControllers
         is Players.Bound -> boundPlayers(effect, players.name)
         is Players.Target -> boundPlayers(effect, players.slot)
         is Players.OwnerOf -> objects(players.objects, effect).mapNotNull { latest(it)?.owner }.distinct()

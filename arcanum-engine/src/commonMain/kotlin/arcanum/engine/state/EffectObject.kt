@@ -74,9 +74,17 @@ data class EffectObject(
     val eventPlayers: List<PlayerId>
         get() = (names[EVENT_PLAYERS] as? NamedValue.Players)?.ids.orEmpty()
 
+    // m12 sweep
+    /** The controller the event of the triggered ability that created it names ([arcanum.api.Players.EventController]), fixed like [eventPlayers]. */
+    val eventControllers: List<PlayerId>
+        get() = (names[EVENT_CONTROLLERS] as? NamedValue.Players)?.ids.orEmpty()
+
     companion object {
         /** The name in [names] holding [eventPlayers]. */
         const val EVENT_PLAYERS = "\$event-players"
+
+        /** The name in [names] holding [eventControllers]. */
+        const val EVENT_CONTROLLERS = "\$event-controllers"
 
         /** The name in [names] holding [eventObjects] of [role]. */
         fun eventObjectsName(role: EventRole): String = "\$event-objects:$role"

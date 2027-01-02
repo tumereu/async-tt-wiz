@@ -33,6 +33,7 @@ import arcanum.api.TargetKind
 import arcanum.api.TargetSlot
 import arcanum.api.Value
 import arcanum.api.Zone
+import arcanum.api.controllerNamed
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -3996,6 +3997,8 @@ internal class Sentences(
                 // spent to cast it"): the object as it last existed, which a zone-change event names Before (CR 603.10a, 608.2h)
                 val entered = trigger.events.singleOrNull() as? EventPattern.ZoneChange
                 if (spent != null && entered != null && spent.of == Objects.EventObject(EventRole.Object)) c.copy(left = spent.copy(of = that(trigger))) else c }
+            // m12 sweep: "if that player controls ..." of such a trigger ([opponentSourcePlayer])
+            ?.let { c -> if (sourcePlayer == null) c else withThatPlayer(c, arcanum.api.Condition.serializer(), sourcePlayer) }
         return Ability.Triggered(trigger.copy(oneOrMore = oneOrMore), instructions, interveningIf = ifCondition,
             functionsIn = zones, perTurn = perTurn, triggersOnlyIf = onlyIf, once = once, actionOncePerTurn = actionOnce)
     }
@@ -4555,16 +4558,16 @@ internal class Sentences(
 
     /** m20 sweep: "that player" (and "that player controls") of a trigger that names its player only through "an opponent controls" on the spell
      * or ability that targets, the source that deals damage to you, or the spell or ability that makes you discard: that object's controller, as
-     * it last existed (CR 115.10, 608.2h), where the event's own player is you; null where the event's player is meant. */
+     * the event happened ([EventPattern.controllerNamed]), where the event's own player is you or none; null where the event's player is meant. */
     private fun opponentSourcePlayer(event: EventPattern?): Players? = when {
-        event is EventPattern.BecomesTarget && opponentControls(event.by) -> Players.ControllerOf(Objects.EventObject(EventRole.Source))
-        event is EventPattern.Damage && opponentControls(event.source) && event.to.players == PlayerFilter.You && event.to.objects == null ->
-            Players.ControllerOf(Objects.EventObject(EventRole.Source))
-        event is EventPattern.Discard && event.causedBy?.let(::opponentControls) == true && event.players == PlayerFilter.You ->
-            Players.ControllerOf(Objects.EventObject(EventRole.Source))
+        // m12 sweep: as the event happened, also once another player controls it (CR 603.2): nor only of these, but of every event naming a player so
+        event?.controllerNamed != null -> Players.EventController
         // war chunk 06: Oath of Kaya: "Whenever an opponent attacks a planeswalker you control with one or more creatures, … that player": the
         // attacking player, the active player (CR 506.2, 508.1a), not the defending player the attack event names
         event is EventPattern.Attack && opponentControls(event.attacker) -> Players.Active
+        // m12 sweep: nor the player an opponent's creature attacked, when it becomes blocked or isn't blocked, or the blocker's controller
+        event is EventPattern.BecomesBlocked && opponentControls(event.attacker) || event is EventPattern.Block && opponentControls(event.attacker) ||
+            event is EventPattern.AttacksUnblocked && opponentControls(event.attacker) && event.target.let { it == null || it.players == PlayerFilter.You } -> Players.Active
         else -> null
     }
 
@@ -15951,7 +15954,11 @@ internal class Sentences(
         // dsk chunk 10: "They may pay 3 life." (the controller of the creature that died) then "If they don't, [effect]." (D52)
         // dmr chunk 06: "that player may pay 2 life." (the player named before, or the event's: "each player's upkeep", CR 603.2)
         THEY_MAY_PAY.matchEntire(sentence)?.let { m ->
-            val payer = if (m.groupValues[1] == "They") Players.ControllerOf(context.that ?: return null) else playersIn(m.groupValues[1], context) ?: return null
+            // m12 sweep: "they" is the player a trigger names ("whenever an opponent casts a spell, they may pay {2}"), also once another player controls that
+            // spell or creature (CR 603.2); one that left the battlefield keeps the controller it last had (CR 603.10a)
+            val left = (context.event as? EventPattern.ZoneChange)?.from == Zone.Battlefield
+            val payer = (if (m.groupValues[1] != "They") playersIn(m.groupValues[1], context)
+                else if (context.event != null && !left) playersIn("they", context) else context.that?.let { Players.ControllerOf(it) }) ?: return null
             val parts = costPart(m.groupValues[2].replaceFirstChar { it.uppercase() }) ?: return null
             return listOf(Step.Pay(Cost(parts), payer = payer, bind = "paid"))
         }
@@ -49000,12 +49007,26 @@ internal fun selfAfterInGraveyard(instructions: Instructions, eventIsSelf: Boole
     return if (walked == before) instructions else json.decodeFromJsonElement(Instructions.serializer(), walked)
 }
 
+/** m12 sweep: the name of the player a trigger names, for the delayed trigger it creates ([delayedEventReferences]). */
+private const val DELAYED_PLAYER = "event player"
+
 /** thb sweep: "that creature" in a delayed trigger that waits for a step ("destroy that creature at end of combat", "sacrifice that creature at
  * the beginning of the next end step"): that trigger has its own event, which names no object (CR 603.7c), so a reference to the creating
  * trigger's event object read inside it means the object as the creating ability resolves: the object target named before, the nearer
  * antecedent (CR 608.2c), else that event's object, named now ([Step.Bind] before the steps). [steps] unchanged when no such reference. */
 internal fun delayedEventReferences(steps: List<Step>, targets: List<TargetSlot>): List<Step> {
     val json = kotlinx.serialization.json.Json
+    val eventPlayer = json.encodeToJsonElement(Players.serializer(), Players.EventPlayer)
+    val namedPlayer = json.encodeToJsonElement(Players.serializer(), Players.Bound(DELAYED_PLAYER))
+    // m12 sweep: and the player the creating trigger names ("at the beginning of the next end step, that player loses 1 life"), not the one whose step it is
+    fun namesNoPlayer(event: kotlinx.serialization.json.JsonElement) = (((event as? kotlinx.serialization.json.JsonObject)?.get("whose") as? kotlinx.serialization.json.JsonObject)
+        ?.get("type") as? kotlinx.serialization.json.JsonPrimitive)?.content in setOf("any", "you")
+    fun replacePlayer(e: kotlinx.serialization.json.JsonElement): kotlinx.serialization.json.JsonElement = when {
+        e == eventPlayer -> namedPlayer
+        e is kotlinx.serialization.json.JsonObject -> if ("trigger" in e) e else kotlinx.serialization.json.JsonObject(e.mapValues { replacePlayer(it.value) })
+        e is kotlinx.serialization.json.JsonArray -> kotlinx.serialization.json.JsonArray(e.map { replacePlayer(it) })
+        else -> e
+    }
     val target = targets.lastOrNull { it.what is TargetKind.Objects }?.let { Objects.Target(it.name) }
     val roles = linkedMapOf<kotlinx.serialization.json.JsonElement, String>()
     fun eventName(role: kotlinx.serialization.json.JsonElement): String =
@@ -49022,7 +49043,8 @@ internal fun delayedEventReferences(steps: List<Step>, targets: List<TargetSlot>
             val events = ((e["trigger"] as? kotlinx.serialization.json.JsonObject)?.get("events") as? kotlinx.serialization.json.JsonArray).orEmpty()
             if ((e["type"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "delayed-trigger" && events.isNotEmpty() &&
                 events.all { ((it as? kotlinx.serialization.json.JsonObject)?.get("type") as? kotlinx.serialization.json.JsonPrimitive)?.content == "step-begins" })
-                kotlinx.serialization.json.JsonObject(e.mapValues { (k, v) -> if (k == "instructions") replaceRefs(v) else v })
+                kotlinx.serialization.json.JsonObject(e.mapValues { (k, v) -> if (k != "instructions") v else
+                    replaceRefs(v).let { if (events.all(::namesNoPlayer) && "repeats" !in e) replacePlayer(it) else it } })
             else kotlinx.serialization.json.JsonObject(e.mapValues { walk(it.value) })
         }
         is kotlinx.serialization.json.JsonArray -> kotlinx.serialization.json.JsonArray(e.map { walk(it) })
@@ -49031,7 +49053,10 @@ internal fun delayedEventReferences(steps: List<Step>, targets: List<TargetSlot>
     val before = json.encodeToJsonElement(kotlinx.serialization.builtins.ListSerializer(Step.serializer()), steps)
     val walked = walk(before)
     if (walked == before) return steps
-    val read = json.decodeFromJsonElement(kotlinx.serialization.builtins.ListSerializer(Step.serializer()), walked)
+    val read = json.decodeFromJsonElement(kotlinx.serialization.builtins.ListSerializer(Step.serializer()), walked).map { step ->
+        if (namedPlayer.toString() !in json.encodeToString(Step.serializer(), step)) step
+            else Step.ForEach(arcanum.api.Each.Players(Players.EventPlayer), DELAYED_PLAYER, steps = listOf(step))
+    }
     return roles.map { (role, name) -> Step.Bind(Objects.EventObject(json.decodeFromJsonElement(EventRole.serializer(), role)), name) }.filter { it !in read } + read
 }
 
@@ -49205,7 +49230,9 @@ private val mechanicTypes: Set<String> by lazy { Mechanic.serializer().descripto
 
 /** one fixes: [player] in place of every [Players.EventPlayer] ("that player") of instructions read without an event (CR 608.2c), except inside
  * what has its own event: a trigger the instructions create or grant, a replacement or other mechanic watching an event. */
-private fun Instructions.withThatPlayer(player: Players): Instructions {
+private fun Instructions.withThatPlayer(player: Players): Instructions = withThatPlayer(this, Instructions.serializer(), player)
+
+private fun <T> withThatPlayer(value: T, serializer: kotlinx.serialization.KSerializer<T>, player: Players): T {
     val json = kotlinx.serialization.json.Json
     val eventPlayer = json.encodeToJsonElement(Players.serializer(), Players.EventPlayer)
     val replacement = json.encodeToJsonElement(Players.serializer(), player)
@@ -49218,10 +49245,13 @@ private fun Instructions.withThatPlayer(player: Players): Instructions {
         e is kotlinx.serialization.json.JsonArray -> kotlinx.serialization.json.JsonArray(e.map { replace(it) })
         else -> e
     }
-    val encoded = json.encodeToJsonElement(Instructions.serializer(), this)
+    val encoded = json.encodeToJsonElement(serializer, value)
     val replaced = replace(encoded)
-    return if (replaced == encoded) this else json.decodeFromJsonElement(Instructions.serializer(), replaced)
+    return if (replaced == encoded) value else json.decodeFromJsonElement(serializer, replaced)
 }
+
+/** m12 sweep: the name of the player who controlled the target before the spell gave another control of it ([thatPlayerOfTheTarget]). */
+private const val TARGETS_PLAYER = "target's player"
 
 /** rna chunk 07b: in a spell, "that player" refers back to the player the words of its target named ("Flames of the Raze-Boar deals 4 damage
  * to target creature an opponent controls. Then … deals 2 damage to each other creature that player controls"): that target's controller as
@@ -49241,7 +49271,18 @@ internal fun thatPlayerOfTheTarget(instructions: Instructions): Instructions {
             else -> f in named
         }
     } ?: return instructions
-    val controller = json.encodeToJsonElement(Players.serializer(), Players.ControllerOf(Objects.Target(slot.name)))
+    // m12 sweep: and once the spell has given another player control of it, still the one who controlled it before ("Gain control of target creature an opponent
+    // controls. Destroy all other creatures that player controls."): that player is named before the control changes (CR 608.2c, h)
+    val target = Objects.Target(slot.name)
+    val gains = instructions.steps.indexOfFirst { step -> ((step as? Step.Do)?.effect as? Effect.ApplyMechanics)?.let { apply ->
+        apply.affects == Affected.Objects(target) && apply.mechanics.any { it is Mechanic.ControlledBy } } == true }
+    val after = if (gains < 0) emptyList() else instructions.steps.drop(gains + 1)
+    if (event.toString() in json.encodeToString(kotlinx.serialization.builtins.ListSerializer(Step.serializer()), after)) {
+        val rest = withThatPlayer(Instructions(steps = byYou(instructions.steps.drop(gains))), Instructions.serializer(), Players.Bound(TARGETS_PLAYER)).steps
+        return thatPlayerOfTheTarget(instructions.copy(steps = instructions.steps.take(gains) +
+            Step.ForEach(arcanum.api.Each.Players(Players.ControllerOf(target)), TARGETS_PLAYER, steps = rest)))
+    }
+    val controller = json.encodeToJsonElement(Players.serializer(), Players.ControllerOf(target))
     fun swap(e: kotlinx.serialization.json.JsonElement): kotlinx.serialization.json.JsonElement = when {
         e == event -> controller
         e is kotlinx.serialization.json.JsonObject ->

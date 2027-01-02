@@ -113,6 +113,9 @@ data class TriggerEvent(
     // afr chunk 12
     /** The results of the dice the event rolled, after the roll's modifiers (CR 706.2): "If any of those results was 10 or higher". */
     val rolls: List<Int> = emptyList(),
+    // m12 sweep
+    /** Who controlled, as it happened, the object the trigger names by its controller ([arcanum.api.Players.EventController]). */
+    val controllers: List<PlayerId> = emptyList(),
 )
 
 /** The objects of an event in one [role] ("it", "that creature"). */

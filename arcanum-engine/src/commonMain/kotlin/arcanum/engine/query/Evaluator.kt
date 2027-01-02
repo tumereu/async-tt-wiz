@@ -604,6 +604,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         is Players.ChosenAsCost -> objects(players.of).mapNotNull { facts(it)?.chosenPlayer }.distinct()
         // fin: in an effect a triggered ability created, "that player" is its event's player, kept as the effect began (CR 608.2h)
         Players.EventPlayer -> ctx.event?.players ?: (ctx.names[EVENT_PLAYERS] as? arcanum.engine.state.NamedValue.Players)?.ids.orEmpty()
+        Players.EventController -> ctx.event?.controllers
+            ?: (ctx.names[arcanum.engine.state.EffectObject.EVENT_CONTROLLERS] as? arcanum.engine.state.NamedValue.Players)?.ids.orEmpty()
         // dmu chunk 04: "its controller" of an object that has left its zone is its last known controller (CR 608.2h)
         // cr 33, CR 608.2h, 702.21a: an activated or triggered ability that has left the Stack too ("unless that player pays"), as it last existed there
         is Players.ControllerOf -> objects(players.objects).mapNotNull { controllerOf(it) ?: lki(it)?.controller ?: Lki.stackItem(state, it)?.controller }.distinct()

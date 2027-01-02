@@ -9700,9 +9700,10 @@ internal class Sentences(
             return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.CantBeCountered), Affected.Objects(Objects.Each(spells)), arcanum.api.Duration.EndOfTurn)))
         }
         // m20 chunk 03b: Loxodon Lifechanter: "you may have your life total become the total toughness of creatures you control." (the number
-        // as it resolves; gaining or losing the difference, CR 119.5)
+        // as it resolves; gaining or losing the difference, CR 119.5). zen chunk 02: Eternity Vessel: "the
+        // number of charge counters on this artifact"
         M20.MAY_HAVE_LIFE_TOTAL_BECOME.matchEntire(sentence)?.let { m ->
-            return listOf(Step.May(listOf(Step.Do(Effect.SetLife(Players.You, context.value(m.groupValues[1]) ?: return null))), Players.You))
+            return listOf(Step.May(listOf(Step.Do(Effect.SetLife(Players.You, selfNumber(m.groupValues[1]) ?: context.value(m.groupValues[1]) ?: return null))), Players.You))
         }
         // m20 chunk 03b: Blood for Bones: "Return a creature card from your graveyard to the battlefield, then return another creature card from
         // your graveyard to your hand." (no targets; each chosen as its part happens, the second not the first, CR 608.2c)
@@ -23583,6 +23584,11 @@ internal class Sentences(
         BlbGaps2.HAVE_PLAYER_DO.matchEntire(sentence)?.let { m ->
             return effect(m.groupValues[1].replaceFirstChar { it.uppercase() } + " " + m.groupValues[2] + "s " + m.groupValues[3] + ".", context)
         }
+        // zen chunk 02: Turntimber Basilisk, Grappling Hook: "Have target creature block this creature this turn if able." (in "You may have target
+        // creature block …"): "Target creature blocks this creature this turn if able." (CR 509.1c)
+        BlbGaps2.HAVE_TARGET_BLOCK.matchEntire(sentence)?.let { m ->
+            return effect("T" + m.groupValues[1].drop(1) + " blocks " + m.groupValues[2] + ".", context)
+        }
         // "Target opponent draws a card."
         BlbGaps2.TARGET_OPPONENT_DRAWS.matchEntire(sentence)?.let { m ->
             return listOf(Step.Do(Effect.Draw(context.targetOpponent(), Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null))))
@@ -26237,6 +26243,7 @@ internal class Sentences(
         val NTH_SPELL_ITEM = Regex("""the (\w+) (.+?) spell(?: other than (.+))?""")
         val YOU_THREE = Regex("""You (?!may )([^,]+), ([^,]+), and ([^,]+)\.""")
         val HAVE_PLAYER_DO = Regex("""Have (target opponent|target player|that player) (draw|discard|mill|sacrifice|lose|gain|create) (.+)\.""")
+        val HAVE_TARGET_BLOCK = Regex("""Have (target .+?) block (.+ this (?:turn|combat) if able)\.""")
         val TARGET_OPPONENT_DRAWS = Regex("""Target opponent draws (a|one|two|three) cards?\.""")
         val CREATE_X_TOKENS = Regex("""[Cc]reate X (.+ tokens(?: with .+)?)\.""")
         val EXILE_UNTIL = Regex("""Exile cards from the top of your library until you exile (.+)\.""")

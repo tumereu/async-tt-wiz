@@ -432,7 +432,7 @@ fun PlayShowOverlay(play: TableBoard, scene: TableScene, viewer: String, shows: 
     val targets = remember(first) { arrayOfNulls<TableBounds>(group.size) }
     // Where this overlay's board lies on the screen (root dp), for the dock's place
     val boxOrigin = remember(first) { FloatArray(2) }
-    val multiplier by rememberCardMovePreferences(viewer).multiplierState()
+    val multiplier by rememberCardMovePreferences(LocalEngineRoutes.current?.viewer ?: viewer).multiplierState()
     // HIS-112, WEB-015 (owner playtest 2026-11-15: "could be a little bit bigger than it is now on desktop"): about 1.5× on the
     // desktop table, its line still under it on the battlefields
     val height = if (scene.desktop) minOf(board.height * DESKTOP_PLAY_SHOW_SHARE, PLAY_SHOW_MAX_HEIGHT * DESKTOP_PLAY_SHOW)

@@ -180,6 +180,9 @@ class EngineTableRoutes(val viewer: String, private val game: () -> EngineGame?,
     fun acknowledgeResult() = acknowledge()
     val engine: EngineGame? get() = game()
 
+    /** TRN-172, CMB-108: the player whose side the table is drawn from: the one whose decisions the player makes now, else [viewer] themselves. */
+    val seat: String get() = shown()?.engine?.viewer?.value ?: viewer
+
     /** HIS-279: the rounds to skip the player set in the notice of the other player's repeat (its run to them), kept while the notice
      * makes way for another panel or the timeline. */
     var skipRounds by mutableStateOf<Pair<String, Int>?>(null)
@@ -352,6 +355,11 @@ class EngineTableRoutes(val viewer: String, private val game: () -> EngineGame?,
     override fun choiceHeld(): String? = choiceHold()
 
     override fun notAskedWhereItRests(decision: arcanum.engine.decision.Decision, play: TableBoard): String? {
+        // TRN-172, TRN-174 (CR 724.5): a controlled player's question is their controller's to answer, on the controller's table
+        play.engine?.let { view ->
+            val decider = arcanum.engine.Host.decider(view.state, decision.player)
+            if (decider != view.actor) return "it is ${decider.value.take(8)}'s to answer, who controls ${decision.player.value.take(8)}"
+        }
         // STK-261 (problem report 6NTXY5): the player's own action's early board, shown before the device answers the question it
         // opened by itself (their remembered order of triggers after a land play): it never rests there
         val published = game()?.observedShown
@@ -511,6 +519,12 @@ class EngineTableRoutes(val viewer: String, private val game: () -> EngineGame?,
 
     /** The other player's name, for the wait's words and the unconfirmed mark's tooltip (set by the table). */
     var opponentName: String = "The other player"
+
+    /** The player's own name, as the table names them from another player's side ([acrossName]). */
+    var ownName: String = "The other player"
+
+    /** TRN-172: the name of the player across the table from the side it is drawn from ([seat]). */
+    val acrossName: String get() = if (seat == viewer) opponentName else ownName
 
     /** A wait's own control on the main button (TRN-066, TRN-070): an Assume button, or Cancel for the viewer's own
      * undo request; holding it does [hold] (named [holdName], TRN-017: a Stack wait's Assume is the Resolve chain, another
@@ -678,6 +692,15 @@ class EngineTableRoutes(val viewer: String, private val game: () -> EngineGame?,
         if (status.reason == GameDevice.Wait.TheirTurn) shown.opponentAt?.let { return behindText(it, viewer, opponentName) }
         return waitingText(status.reason, play, opponentName)
     }
+
+    /** TRN-173: the violet band's words while the player decides for another one, by their name ([names]), or null. */
+    fun controlLine(names: Map<String, String>): String? {
+        val shown = game()?.observedShown?.takeIf { it.status !is GameDevice.Status.Over } ?: return null
+        fun name(id: String) = names[id] ?: opponentName
+        shown.engine.control?.takeIf { it.controller.value == viewer }?.let {
+            return "You control ${name(it.player.value)}'s ${if (it.combatOnly) "combat" else "turn"}" }
+        return seat.takeIf { it != viewer }?.let { "You choose ${name(it)}'s blocks" }
+    }
 }
 
 /** TRN-063 (owner, 2026-11-10): the icon of every Assume on the main button, the Assume setting's own (TRN-059). */
@@ -782,7 +805,7 @@ fun quietWaitText(wait: GameDevice.Wait, opponent: String): String? = when (wait
     GameDevice.Wait.YourBlocks -> "$opponent is choosing…"
     GameDevice.Wait.Keep -> "$opponent's mulligan…"
     is GameDevice.Wait.Choosing -> "$opponent is choosing…"
-    GameDevice.Wait.TheirTurn -> "$opponent's move…"
+    GameDevice.Wait.TheirTurn, is GameDevice.Wait.Controlled -> "$opponent's move…"
     GameDevice.Wait.Sending, GameDevice.Wait.Request, GameDevice.Wait.Suggestion -> null
 }
 
@@ -795,6 +818,7 @@ fun waitingText(wait: GameDevice.Wait, play: TableBoard, opponent: String): Stri
     GameDevice.Wait.Keep -> "$opponent is deciding on a mulligan"
     is GameDevice.Wait.Choosing -> "$opponent is choosing" + (wait.source?.let { engineName(play, it) }?.let { " · $it" } ?: "")
     GameDevice.Wait.TheirTurn -> "Waiting for $opponent"
+    is GameDevice.Wait.Controlled -> "$opponent controls your ${if (wait.combat) "combat" else "turn"}"
     is GameDevice.Wait.HeldBack -> "Waiting for $opponent · going on would show you ${CastController.heldWords(wait.held)}"
     GameDevice.Wait.Request -> "Waiting for the undo request to be answered"
     GameDevice.Wait.Suggestion -> "Waiting for an answer to the suggested result"
@@ -1051,9 +1075,9 @@ fun EngineAsyncHost(toolkit: TableToolkitController, routes: EngineTableRoutes, 
     val reveal = routes.openReveal().takeIf { !reviewing }
     // HIS-110 (problem report E9UCDK): a panel closed here never leaves the device holding playback behind it
     LaunchedEffect(shown) { routes.checkHiddenReveal("board ${shown.version}") }
-    if (reveal != null) AboveHand(handRow(scene, routes.viewer), PromptPlace.Choice) {
+    if (reveal != null) AboveHand(handRow(scene, routes.seat), PromptPlace.Choice) {
         // HIS-110: named by who revealed (Bob, when Alice's spell makes him reveal his hand), as the card's text has it
-        RevealPanel(play, routes.viewer, reveal, if (reveal.by.value == routes.viewer) "You" else names[reveal.by.value] ?: opponent,
+        RevealPanel(play, routes.seat, reveal, if (reveal.by.value == routes.viewer) "You" else names[reveal.by.value] ?: opponent,
             (reveal.left?.owner ?: reveal.exiled?.owner ?: reveal.looked?.owner)?.let { names[it.value] } ?: opponent,
             // STK-244: the chooser of a choice's panel, by name
             reveal.choice?.chooser?.let { if (it.value == routes.viewer) "You" else names[it.value] ?: opponent } ?: opponent, names) {
@@ -1086,7 +1110,7 @@ fun EngineAsyncHost(toolkit: TableToolkitController, routes: EngineTableRoutes, 
         // Made from the board with their entries on it (the table's board has them off until they land)
         val unhiddenPlay = LocalUnhiddenPlay.current ?: play
         val livePlay = LocalLivePlay.current ?: unhiddenPlay
-        PlayShowOverlay(unhiddenPlay, scene, routes.viewer, shows, names, showMillis, routes.viewPause,
+        PlayShowOverlay(unhiddenPlay, scene, routes.seat, shows, names, showMillis, routes.viewPause,
             pace = showPace, open = { it in open }, ready = { routes.showReady() }, after = { livePlay },
             // TBL-104, TBL-131: holding it inspects it as holding the Stack's entry does: scrolled and pinned by the same finger;
             // a special action its card (HIS-112, owner 2026-11-20: it has no Stack entry)
@@ -1139,7 +1163,7 @@ fun EngineAsyncHost(toolkit: TableToolkitController, routes: EngineTableRoutes, 
                     if (status.final) { routes.acknowledgeResult(); routes.pump() } else game.confirmResult { routes.pump() }
                 }))
         }
-        GameDevice.Status.Reload -> AboveHand(handRow(scene, routes.viewer)) { EngineBar("Loading the game again…", "loading line") {} }
+        GameDevice.Status.Reload -> AboveHand(handRow(scene, routes.seat)) { EngineBar("Loading the game again…", "loading line") {} }
         else -> {}
         }
     }

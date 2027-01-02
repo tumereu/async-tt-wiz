@@ -99,8 +99,8 @@ class RememberChoice(private val access: AutoplayAccess, private val model: Game
 @Composable
 fun rememberChoice(flow: FlowQuestions, decision: Decision): RememberChoice? {
     val access = LocalAutoplay.current ?: return null
-    val viewer = LocalChoiceFrame.current.viewer
-    if (decision.player.value != viewer || (decision !is Decision.May && decision !is Decision.OrderTriggers)) return null
+    // TRN-176: nothing of a player's they control is remembered
+    if (decision.player.value != access.viewer || (decision !is Decision.May && decision !is Decision.OrderTriggers)) return null
     val model = remember(decision.id) {
         flow.engine?.takeIf { it.pending?.decision?.id == decision.id }?.let { GameModel(it) }?.takeIf { Autoplays.rememberable(it, decision) }
     } ?: return null

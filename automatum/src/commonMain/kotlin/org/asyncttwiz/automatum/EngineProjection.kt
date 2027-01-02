@@ -68,16 +68,19 @@ object EngineProjection {
      * for the viewer (TRN-058); [tokenArt] finds the engine's tokens' pictures (SYS-072), which the caller keeps in
      * [pictures] across boards, and what made each token in [makers] (the log forgets it after a turn; prod report of a Pest
      * token drawn without its picture). [sight]: a replay's (owner, 2026-11-29): what at least one player could see is shown, not
-     * what [viewer] could ([viewer] is then only whose seat is at the bottom). */
+     * what [viewer] could ([viewer] is then only whose seat is at the bottom). [seen]: what is shown face up when the board is drawn from
+     * the side of a player whose decisions another one makes ([org.asyncttwiz.protocol.game.GameDevice.seat]): what that other one may see. */
     fun project(base: PlayState, model: GameModel, viewer: String, nodeId: String, attention: String? = null,
         staging: Staging? = null, tokenArt: TokenArt = TokenArt.None, pictures: MutableMap<ObjectId, SubmittedDefinition> = HashMap(),
         move: String? = null, sight: ReplaySight? = null,
-        makers: MutableMap<ObjectId, arcanum.engine.change.CausedBy?> = HashMap()): Board {
+        makers: MutableMap<ObjectId, arcanum.engine.change.CausedBy?> = HashMap(), seen: Set<ObjectId>? = null): Board {
         val state = model.engine
         val table = model.table
         val me = PlayerId(viewer)
         // The model's view and visible set (worked out once per state)
-        val visible = sight?.visible ?: model.visible(me)
+        val visible = sight?.visible ?: seen ?: model.visible(me)
+        // CMB-108, TRN-172: drawn from [viewer]'s side for another player
+        val guest = seen != null
         val view = runCatching { model.view() }.getOrNull()
         val board0 = base.board
         val definitions = base.definitions.associateBy { it.digest }.toMutableMap()
@@ -170,7 +173,7 @@ object EngineProjection {
                 token = obj.token || obj.isCopyOfCard,
                 explicitlyCovered = obj.faceDown,
                 // A replay shows what anyone saw face up from either seat (its sight: HIS-263)
-                knownToAll = seen && hiddenZone && (sight != null || !(playZone == PlayZone.HAND && obj.owner == me)),
+                knownToAll = seen && hiddenZone && (sight != null || guest || !(playZone == PlayZone.HAND && obj.owner == me)),
                 damage = obj.damage.takeIf { it > 0 }?.toString().orEmpty(),
                 enteredTurn = obj.controlSince?.turn?.toString().orEmpty(),
                 zoneChanges = obj.id.zoneChanges, timestamp = obj.timestamp,
@@ -261,7 +264,8 @@ object EngineProjection {
             }
             // ZON-143 (problem report 22C24A, CR 401.5): the library's top card the viewer may look at now ([LibraryTopSight])
             val seenTop = if (c.zone == PlayZone.LIBRARY) LibraryTopSight.top(state, visible, c.accountId)?.let(byObject::get) else null
-            c.copy(cards = ids, layers = emptyList(), seenTop = seenTop)
+            val unseen = guest && c.zone == PlayZone.HAND && c.accountId == viewer && members[c.id].orEmpty().any { it.first.id !in visible }
+            c.copy(cards = ids, layers = emptyList(), seenTop = seenTop, unseen = unseen)
         }
 
         val players = board0.players.map { p ->

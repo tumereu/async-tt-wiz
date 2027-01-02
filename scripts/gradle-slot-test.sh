@@ -8,14 +8,14 @@ set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
 slot_script=$here/arcanum-tools/set-work/bin/gradle-slot.sh
 small=":arcanum-tools:setPlan" # asks for 5 GB
-large=":webApp:webDist" # asks for 12 GB
+large=":webApp:webDist" # asks for 7 GB
 
 setup() { # setup <case>: its checkout (the stub notes each run's name, sleeps $SLEEP s and does what the file plan's next line says)
     c=$root/$1
     mkdir -p "$c/repo/scripts" "$c/locks" "$c/cgroup"
     export ATW_LOCKS=$c/locks ATW_SLOT_POLL=0.2 ATW_BUILD_CGROUP=$c/cgroup
     echo "anon 0" >"$c/cgroup/memory.stat"
-    echo 24 >"$c/locks/build-memory-gb"
+    echo 14 >"$c/locks/build-memory-gb"
     : >"$c/repo/settings.gradle.kts"
     echo "org.gradle.jvmargs=-Xmx3g" >"$c/repo/gradle.properties"
     cat >"$c/repo/scripts/gradle.sh" <<'EOF'
@@ -56,14 +56,14 @@ case_room() { # builds start while their memory fits, whatever slots the caller 
     check "each slot has its own daemons' folder" '[ "$(grep -o "kotlin-[0-9]" "$c/args" | sort -u | wc -l)" = 3 ]'
     check "nothing is left behind" '[ -z "$(ls "$c/locks/queue")$(ls "$c/locks" | grep -e need -e gradle-out)" ]'
 }
-case_default() { # with no setting: three small ones fit beside a large one, nothing beside two large ones
+case_default() { # with no setting: four small ones fit beside a large one, nothing beside four large ones
     rm "$c/locks/build-memory-gb"; export SLEEP=4
-    build a $large; build b $small; build d $small; build g $small
-    check "a large and three small ones run at once" 'until_true "started a && started b && started d && started g"'
+    build a $large; build b $small; build d $small; build g $small; build h $small
+    check "a large and four small ones run at once" 'until_true "started a && started b && started d && started g && started h"'
     wait
-    build e $large; build f $large; until_true 'started e && started f'
+    build e $large; build f $large; build i $large; build j $large; until_true 'started e && started f && started i && started j'
     build small $small; sleep 0.8
-    check "a small one waits for two large ones" '! started small'
+    check "a small one waits for four large ones" '! started small'
     wait
 }
 case_order() { # a large build that has no room yet isn't passed by later small ones

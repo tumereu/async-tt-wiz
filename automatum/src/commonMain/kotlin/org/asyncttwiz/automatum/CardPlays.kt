@@ -170,7 +170,7 @@ class CardPlays private constructor(
 
             for (input in options) when (input) {
                 is Input.Cast -> (input.card as? ObjectId.Card)?.let { card ->
-                    add(card, CardPlay(CardPlay.Kind.Cast, CastFlow.wayLabel(state.obj(card)?.definition, input) ?: "Cast", input))
+                    add(card, CardPlay(CardPlay.Kind.Cast, CastFlow.wayLabel(state.obj(card)?.definition, input, GrantedAbilities.of(view, card)) ?: "Cast", input))
                 }
                 is Input.PlayLand -> (input.card as? ObjectId.Card)?.let { card ->
                     add(card, CardPlay(CardPlay.Kind.Play, HandCasts.wayName(state.obj(card)?.definition, input), input))
@@ -181,9 +181,11 @@ class CardPlays private constructor(
             for (o in state.objects.values) {
                 val id = o.id
                 if (id !in visible || o.phasedOut) continue
-                // A revealed companion lists its special action from outside the game (CR 702.139a); nothing else there is on the table
-                if (o.zone !in ZONES && !OffZoneCards.companion(o)) continue
                 val shown = view[id] ?: continue
+                // Outside the game: a revealed companion lists its special action (CR 702.139a), and a card a permission lets the viewer play from there
+                // what it allows (ZON-149); nothing else there is listed
+                if (o.zone !in ZONES && !OffZoneCards.companion(o) && !(o.zone == Zone.Outside &&
+                        shown.statuses.any { status -> status is arcanum.engine.state.ObjectStatus.Playable && status.by.any { it.player == me } })) continue
                 val characteristics = shown.characteristics ?: continue
                 val mine = (shown.controller ?: o.owner) == me
                 // The viewer's own hand card no cast or play is offered for: greyed, with the engine's reason
@@ -202,7 +204,7 @@ class CardPlays private constructor(
                         add(id, CardPlay(CardPlay.Kind.Play, HandCasts.wayName(o.definition, play), null, refusal(state, view, play)))
                     } else {
                         val cast = Input.Cast(me, id, HandCasts.plainWay(o.definition, characteristics.abilities))
-                        val label = if (cast.way == arcanum.engine.input.CastWay()) null else CastFlow.wayLabel(o.definition, cast)
+                        val label = if (cast.way == arcanum.engine.input.CastWay()) null else CastFlow.wayLabel(o.definition, cast, GrantedAbilities.of(view, id))
                         add(id, CardPlay(CardPlay.Kind.Cast, label ?: "Cast", null,
                             castRefusal(state, view, me, id, HandCasts.ownPermissions(view, me, o), leftOut, plain = cast)))
                     }

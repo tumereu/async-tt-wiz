@@ -149,7 +149,7 @@ class TableCardPainter(val density: Float, scene: TableScene, val cache: TableDr
         val r = zoneBadgeRadius(cardWidth)
         // Inside the room its outline leaves around the card (drawing is clipped there)
         val cx = x + cardWidth - r + 2f; val cy = y + r - 2f
-        i.handZone?.let { drawZoneBadge(it, cx, cy, r, density) } ?: drawCompanionBadge(cx, cy, r, density)
+        i.handZone?.let { drawZoneBadge(it, cx, cy, r, density) } ?: if (i.outside) drawOutsideBadge(cx, cy, r, density) else drawCompanionBadge(cx, cy, r, density)
     }
     /**
      * TBL-233 (owner, 2026-11-21): the card's types as small icons ([CardTypeIcons]) at its bottom left, from [left] up to [right]
@@ -561,6 +561,16 @@ fun DrawScope.drawZoneBadge(zone: PlayZone, cx: Float, cy: Float, r: Float, dens
     drawCircle(HandRowBadgeColor, r * density, Offset(cx * density, cy * density))
     drawCircle(Color.White, r * density, Offset(cx * density, cy * density), style = Stroke(density))
     drawZoneGlyph(zone, cx, cy + r * .06f, r / 13f, Color.White, density)
+}
+
+/** ZON-149: the badge of a hand row card from outside the game, as [drawZoneBadge]'s, with an arrow leaving a box (choice: no pile has a glyph for it). */
+fun DrawScope.drawOutsideBadge(cx: Float, cy: Float, r: Float, density: Float) {
+    drawCircle(HandRowBadgeColor, r * density, Offset(cx * density, cy * density))
+    drawCircle(Color.White, r * density, Offset(cx * density, cy * density), style = Stroke(density))
+    fun line(a: Float, b: Float, c: Float, d: Float) =
+        drawLine(Color.White, glyphXy(cx + a * r, cy + b * r, density), glyphXy(cx + c * r, cy + d * r, density), .13f * r * density)
+    line(-.08f, -.38f, -.5f, -.38f); line(-.5f, -.38f, -.5f, .5f); line(-.5f, .5f, .38f, .5f); line(.38f, .5f, .38f, .08f)
+    line(-.1f, .1f, .52f, -.52f); line(.16f, -.52f, .52f, -.52f); line(.52f, -.52f, .52f, -.16f)
 }
 
 /** Owner, 2026-12-29: a revealed companion's badge, as [drawZoneBadge]'s, with a paw print: in its player's hand row and in the other

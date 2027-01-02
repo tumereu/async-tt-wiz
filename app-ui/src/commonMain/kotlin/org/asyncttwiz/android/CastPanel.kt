@@ -1080,7 +1080,9 @@ fun cardText(play: TableBoard, cardId: String): String? {
 
 private fun wayLabel(play: TableBoard, flow: CastShown, way: Input): String = when (way) {
     is Input.Cast -> CastFlow.wayLabel(flow.state.objects.values.firstOrNull { (it.id as? ObjectId.Card)?.card ==
-        (way.card as ObjectId.Card).card }?.definition, way) ?: "Cast"
+        (way.card as ObjectId.Card).card }?.definition, way,
+        // The card as it was before the cast, which moves it to the Stack: there it has what an effect gave it (problem report JNS5SC)
+        org.asyncttwiz.automatum.GrantedAbilities.of(play.engine?.state ?: flow.state, way.card)) ?: "Cast"
     // ZON-108: a land's other face by its name ("Play Ember Crag")
     is Input.PlayLand -> org.asyncttwiz.automatum.HandCasts.wayName(flow.state.objects.values.firstOrNull { (it.id as? ObjectId.Card)?.card ==
         (way.card as? ObjectId.Card)?.card }?.definition, way)
@@ -1152,6 +1154,7 @@ private fun sectionTitle(d: Decision): String = when (d) {
     is Decision.ChooseColors -> "Colours"
     is Decision.Divide -> "Division"
     is Decision.Manual -> "Skipped"
+    is Decision.ManaPayment -> "Payment"
     else -> "Choice"
 }
 
@@ -1177,6 +1180,8 @@ internal fun answerLabel(flow: FlowQuestions, play: TableBoard, names: Map<Strin
         ?: Faults.placeholder("CastPanel", "chosen replacement without its text", "Replacement ${answer.index + 1}",
             mapOf("decision" to decision.id.value, "index" to "${answer.index}"))
     Answer.Done -> "Done"
+    // Problem report G9GAL7: a finished cast that can't go out yet (offline, the timeline reviewed) lists its payment too
+    is Answer.ManaPayment -> answer.uses.joinToString { org.asyncttwiz.automatum.ManaWays.label(it) }.ifEmpty { "No mana" }
     else -> Faults.placeholder("CastPanel", "answer without a label", answer::class.simpleName ?: "Answer",
         mapOf("decision" to decision.id.value, "answer" to answer.toString().take(200)))
 }

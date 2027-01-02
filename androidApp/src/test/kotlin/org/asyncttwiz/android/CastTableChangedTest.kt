@@ -44,6 +44,33 @@ class CastTableChangedTest {
         assertTrue(faults.none { it.area == "CastController" }, "an undo's drop is no fault: $faults")
     }
 
+    // STK-210, STK-025 (problem report G9GAL7; owner, 2027-01-01): a cast worked out as the other player's undo took the board away has nowhere to
+    // go: it is dropped, never left open with a cast that can't be sent; where nothing went back (the player only can't act now), it stays open,
+    // ready
+    @Test fun aCastThatCantGoOutIsDroppedOnlyWhereTheGameWentBack() {
+        for (back in listOf(true, false)) {
+            val kit = EngineTableKit(EngineCombatScenario(EngineGameFixture()))
+            kit.opening()
+            kit.playLand()
+            var rewinds = 0L
+            var mine = true
+            var arriving = {}
+            val told = mutableListOf<String?>()
+            val port = LocalCastPort(kit.f.a) { work: () -> CastAnswer, done: (CastAnswer) -> Unit -> val answer = work(); arriving(); done(answer) }
+            val cast = CastController(kit.f.a, { kit.alice.play().takeIf { mine } }, { told += it }, engineSend = kit.routes::send, port = port,
+                takeBacks = { rewinds }, rewinds = { rewinds }, lastTakeBack = { "test" })
+            assertTrue(cast.start(kit.atw(kit.hand("Storm Spark").first())))
+            // The undo (or only the priority gone) is there once the last step has been worked out
+            arriving = { mine = false; if (back) rewinds++ }
+            cast.answer(cast.pick!!.answer(listOf(arcanum.engine.state.TargetRef.Player(arcanum.engine.state.PlayerId(kit.f.b)))))
+            assertEquals(!back, cast.open, "went back: $back, $told")
+            if (back) continue
+            assertTrue(CastController.CANT_ACT in told, "$told")
+            assertTrue(cast.flow!!.steps.any { it.second is arcanum.engine.decision.Answer.ManaPayment }, "its payment listed")
+        }
+        assertTrue(faults.isEmpty(), "nothing reported: $faults")
+    }
+
     // STK-055 (owner 2026-11-23): a step of the open cast answered "The table changed: cast it again." is reported as a fault
     @Test fun aTableChangedAnswerIsReported() {
         val kit = EngineTableKit(EngineCombatScenario(EngineGameFixture()))

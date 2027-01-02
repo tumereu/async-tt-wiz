@@ -37,7 +37,7 @@ else
   # the tasks with their --tests filters, the extra patterns added to the parser's and the engine's; no parser tests of its
   # own yet: the whole parser suite
   own=$(python3 -I "$T/own-tests.py" "$code") || exit 2
-  tasks=("${skip[@]}"); tools=0
+  tasks=(); tools=0 # a changed long class runs: left out, its filter would match nothing and fail
   grep -qx :arcanum-parser:jvmTest <<<"$own" || tasks+=(:arcanum-parser:jvmTest "${extra[@]}")
   while read -r word; do
     [ -n "$word" ] || continue

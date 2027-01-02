@@ -137,6 +137,16 @@ internal object Impossible {
         return scope.affected(objects).none { tapped == null || scope.act.state.obj(it)?.tapped == !tapped }
     }
 
+    // avr chunk 03b
+    /** Whether the card [id], in a graveyard or face up in exile, would stay there though [move] put it onto the battlefield (CR 303.4g, 614.17d). One elsewhere is
+     * asked about: not asking would tell what a hidden card is. */
+    private fun staysWhereItIs(scope: Scope, move: Effect.Move, id: ObjectId): Boolean {
+        val to = move.to
+        if (to.zone != Zone.Battlefield || to.attachedTo != null || to.faceDown || to.transformed || to.entersAs.isNotEmpty()) return false
+        val o = scope.act.state.obj(id)?.takeIf { it.zone == Zone.Graveyard || it.zone == Zone.Exile && !it.faceDown } ?: return false
+        return Actions.wouldNotEnter(scope.act, o.id, to.controller?.let { scope.players(it).firstOrNull() } ?: scope.actor)
+    }
+
     /**
      * Whether one [effect] can't be done at all, as everyone can see (m14 fixes 2: one done to all of a group with nothing in it can be, [toNone]):
      * - dtk sweep: a cast, a look ("You may look at each face-down creature …" with none), a move, a destruction, a sacrifice, a tap or untap of what has
@@ -148,6 +158,8 @@ internal object Impossible {
      *   (CR 701.27a), an exchange that can't be completed (CR 701.12a, b; of life totals, CR 701.12c, g), a draw by who can't draw that many (CR 121.2b, 121.3, 121.3a; an empty library
      *   doesn't matter), a discard from an empty hand, a life change of who can't have it (CR 119.7, 119.8), a copy of a spell that can't be copied
      *   (CR 707.10), a change to what has left (CR 400.7).
+     *
+     * - avr chunk 03b: putting a card everyone sees onto the battlefield that would stay where it is: an Aura with nothing to enchant (CR 303.4g, 608.2d).
      *
      * A card the text names that is there is asked about even when it can't be cast, and so are cards to cast or move looked for in a zone ("a spell from
      * your hand"): skipping those would tell what a hidden card is.
@@ -166,7 +178,8 @@ internal object Impossible {
         return when (effect) {
             is Effect.Cast -> !lookedFor(effect.objects) && scope.objects(effect.objects).none { Casts.canBeOnStack(state, it) }
             is Effect.LookAt -> scope.objects(effect.objects).isEmpty()
-            is Effect.Move -> !lookedFor(effect.objects) && scope.affected(effect.objects).none { state.obj(it) != null || it in state.stackItems }
+            is Effect.Move -> !lookedFor(effect.objects) && scope.affected(effect.objects).filter { state.obj(it) != null || it in state.stackItems }.let { there ->
+                there.all { staysWhereItIs(scope, effect, it) } }
             is Effect.Destroy -> permanents(effect.objects).isEmpty()
             is Effect.Sacrifice -> {
                 val by = effect.by?.let { scope.players(it).toSet() }

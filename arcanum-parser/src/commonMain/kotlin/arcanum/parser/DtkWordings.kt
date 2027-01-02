@@ -34,7 +34,9 @@ internal object Dtk {
     // dtk chunk 08a: "the number of cards exiled this way" about the cards an activation cost exiled (Corpseweft)
     val NUMBER_OF_CARDS_EXILED_THIS_WAY = Regex("""(twice )?the number of cards exiled this way""")
     // dtk chunk 08b: "Permanents you control can't be the targets of blue or black spells your opponents control this turn." (Display of Dominance)
-    val CANT_BE_TARGETS_OF_SPELLS_THIS_TURN = Regex("""(.+? you control) can't be the targets of (.+? spells(?: your opponents control)?) this turn\.""")
+    // zen chunk 01: "Target creature can't be the target of spells or abilities your opponents control this turn." (Vines of Vastwood)
+    val CANT_BE_TARGETS_THIS_TURN =
+        Regex("""(.+?) can't be the targets? of (.+? spells(?: your opponents control)?|spells or abilities your opponents control) this turn\.""")
     // dtk chunk 08b: "Volcanic Vision deals damage equal to that card's mana value to each creature your opponents control."
     val DEALS_THAT_CARDS_NUMBER_TO_EACH = Regex("""(.+?) deals damage equal to that card's (power|toughness|mana value) to each (.+)\.""")
     // dtk chunk 09: "That creature gains haste." with no duration (Swift Warkite)

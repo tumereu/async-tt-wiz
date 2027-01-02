@@ -98,7 +98,7 @@ internal object Spm {
     // bro: also "equipped creature", "… and has …"
     val ATTACHED_GETS_FOR_EACH_ATTACHED = Regex("""(?:Enchanted|Equipped) creature gets ([+-]\d+)/([+-]\d+) for each Aura and Equipment attached to it(?: and has (.+?))?\.""")
     // rvr chunk 01: also "equipped creature"
-    val ALL_DAMAGE_TO_YOU_TO_ENCHANTED = Regex("""All damage that would be dealt to you is dealt to (?:enchanted|equipped) creature instead\.""")
+    val ALL_DAMAGE_TO_YOU_TO = Regex("""All damage that would be dealt to you is dealt to ((enchanted|equipped) creature|[^.]+?) instead\.""")
     // rvr chunk 03: also "put that many +1/+1 counters on it instead" (a replacement, not a prevention)
     val PREVENT_DAMAGE_PUT_THAT_MANY_COUNTERS = Regex("""If damage would be dealt to (.+?), (prevent that damage and )?put that many (\+1/\+1) counters on (?:him|her|it|them)( instead)?\.""")
     val LOOK_AT_OPPONENTS_HAND_CHOOSE_CARD_TYPE = Regex("""As (.+?) enters, look at an opponent's hand, then choose (?:a card type other than (\w+)|any card name)\.""")

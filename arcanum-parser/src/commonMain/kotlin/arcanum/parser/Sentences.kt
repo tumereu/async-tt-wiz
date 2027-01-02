@@ -9728,9 +9728,10 @@ internal class Sentences(
         }
         // m20 chunk 03c: Kaalia: "You may reveal an Angel card, a Demon card, and/or a Dragon card from among them and put them into your hand."
         // after looking at the top cards: at most one card of each kind, each a different card (a card of two of the kinds counts as one of them)
+        // ala chunk 03: Gift of the Gargantuan: "a creature card and/or a land card", two kinds without commas
         M20.MAY_REVEAL_EACH_OF_FROM_AMONG.matchEntire(sentence)?.let { m ->
             val seen = Objects.Bound(context.seen ?: return null)
-            val kinds = m.groupValues[1].split(", and/or ", ", ").map { Filters.noun(it.removeArticle()) ?: return null }
+            val kinds = m.groupValues[1].split(", and/or ", " and/or ", ", ").map { Filters.noun(it.removeArticle()) ?: return null }
             val binds = kinds.indices.map { "revealed ${it + 1}" }
             context.picked = "revealed"
             return kinds.mapIndexed { i, kind ->
@@ -10088,6 +10089,11 @@ internal class Sentences(
         if (War.OPPONENTS_CANT_CAUSE_OWN_SEARCH.matches(line))
             return Ability.Static(listOf(Mechanic.CantSearchLibraries(ownLibraryOnly = true, onlyCausedByThemselves = true)),
                 affects = Affected.Players(Players.Each(PlayerFilter.Opponent)))
+        // ala chunk 03: Mindlock Orb: "Players can't search libraries." (the player searching, in any library and for anyone's spell, CR 101.2)
+        War.CANT_SEARCH_LIBRARIES.matchEntire(line)?.let { m ->
+            return Ability.Static(listOf(Mechanic.CantSearchLibraries()),
+                affects = Affected.Players(Players.Each(if (m.groupValues[1] == "Players") PlayerFilter.Any else PlayerFilter.Opponent)))
+        }
         // war chunk 04: Jiang Yanggu, Wildcrafter: 'Each creature you control with a +1/+1 counter on it has "{T}: Add one mana of any color."' (each
         // such creature, as 'Creatures you control have "…"' is read; which creatures have it is checked continually, CR 613.1f, 611.3a)
         War.EACH_HAS_QUOTED.matchEntire(line)?.takeIf { !it.groupValues[1].contains(" and ") }?.let { m ->
@@ -18870,8 +18876,13 @@ internal class Sentences(
             modify(m.groupValues[2].replaceFirstChar { it.uppercase() }, first, context)?.let { return it }
             // mom chunk 07: "Each opponent discards three cards, then mills three cards.": a half that is only a verb phrase keeps the subject
             val subject = Fdn.PLAYER_SUBJECT.find(m.groupValues[1])?.value?.takeIf { Fdn.VERB_PHRASE.containsMatchIn(m.groupValues[2]) }
-            val second = effect(if (subject != null) "$subject ${m.groupValues[2]}" else m.groupValues[2].replaceFirstChar { it.uppercase() }, context) ?: return null
-            return first + second
+            val targets = context.targets.size
+            effect(if (subject != null) "$subject ${m.groupValues[2]}" else m.groupValues[2].replaceFirstChar { it.uppercase() }, context)?.let { return first + it }
+            while (context.targets.size > targets) context.targets.removeAt(context.targets.lastIndex)
+            // ala chunk 03: "You return a creature card from your graveyard to your hand, draw three cards, then gain 5 life.": the subject "you" is
+            // kept too, as in the list before it
+            if (!m.groupValues[1].startsWith("You ") || !Vow.BASE_VERB_PHRASE.matches(m.groupValues[2])) return null
+            return first + (effect("You ${m.groupValues[2]}", context) ?: return null)
         } finally { if (attached != null && context.it == attached) context.it = outer }
     }
 
@@ -18927,8 +18938,10 @@ internal class Sentences(
             val first = effect(text.substring(0, at) + ".", context)
             // vow chunk 09: "You draw two cards, lose 2 life, then create a Blood token.": a bare verb phrase keeps the subject "you"
             val rest = text.substring(at + 2)
-            val second = first?.let { effect(rest.replaceFirstChar { c -> c.uppercase() } + ".", context)
-                ?: if (text.startsWith("You ") && Vow.BASE_VERB_PHRASE.matches(rest)) effect("You $rest.", context) else null }
+            // ala chunk 03: "Target opponent sacrifices a creature of their choice, discards three cards, then loses 5 life.": so does another player's
+            val subject = if (text.startsWith("You ")) "You".takeIf { Vow.BASE_VERB_PHRASE.matches(rest) }
+                else Fdn.PLAYER_SUBJECT.find(text)?.value?.takeIf { Fdn.VERB_PHRASE.containsMatchIn(rest) }
+            val second = first?.let { effect(rest.replaceFirstChar { c -> c.uppercase() } + ".", context) ?: subject?.let { effect("$it $rest.", context) } }
             if (first != null && second != null) return first + second
             while (context.targets.size > targets) context.targets.removeAt(context.targets.lastIndex)
             at = text.indexOf(", ", at + 2)
@@ -24204,7 +24217,8 @@ internal class Sentences(
                 "to its owner's graveyard" -> Destination(Zone.Graveyard)
                 // thb chunk 09a: "put all cards exiled with it onto the battlefield": under the control of the player putting them (CR 110.2a)
                 "onto the battlefield" -> Destination(Zone.Battlefield)
-                else -> Destination(Zone.Battlefield, controller = Players.OwnerOf(cards))
+                // ala chunk 03: Realm Razer: also "to the battlefield tapped" (CR 110.5b)
+                else -> Destination(Zone.Battlefield, tapped = " tapped " in m.groupValues[1], controller = Players.OwnerOf(cards))
             }
             return listOf(Step.Do(Effect.Move(cards, to)))
         }
@@ -24584,6 +24598,19 @@ internal class Sentences(
             }
             return steps + Step.Do(Effect.Move(Objects.Bound(last.chosenBind ?: return null), Destination(Zone.Hand))) +
                 Step.Do(Effect.Move(Objects.Bound(last.otherBind ?: return null), other))
+        }
+        // ala chunk 03: Brilliant Ultimatum: "You may play lands and cast spells from one of those piles. If you cast a spell this way, you cast it without
+        // paying its mana cost." You choose the pile, then play what you want of it in your order as this resolves (CR 608.2g); a land counts as the turn's
+        // land play and can't be played without one (CR 305.2a, b, 305.3)
+        if (sentence == "You may play lands and cast spells from one of those piles." && last is Effect.SeparatePiles && !last.faceDownPile) {
+            return steps + Step.ForEach(arcanum.api.Each.Objects(Objects.Bound(last.chosenBind ?: return null)), bind = "card", steps = listOf(
+                Step.May(listOf(Step.Do(Effect.Cast(Objects.Bound("card"), PlayKind.Play, caster = Players.You))), player = Players.You)))
+        }
+        if (sentence == "If you cast a spell this way, you cast it without paying its mana cost.") {
+            val each = steps.lastOrNull() as? Step.ForEach ?: return null
+            val may = each.steps.singleOrNull() as? Step.May ?: return null
+            val cast = ((may.steps.singleOrNull() as? Step.Do)?.effect as? Effect.Cast)?.takeIf { it.how == PlayKind.Play && !it.withoutPaying } ?: return null
+            return steps.dropLast(1) + each.copy(steps = listOf(may.copy(steps = listOf(Step.Do(cast.copy(withoutPaying = true))))))
         }
         // rtr chunk 10: "You may cast those cards without paying their mana costs." after exiling cards (CR 608.2g)
         if (sentence == "You may cast those cards without paying their mana costs.") {
@@ -26192,7 +26219,7 @@ internal class Sentences(
         val ENCHANTED_BECOMES_TAPPED = Regex("""enchanted (?:land|creature|permanent) becomes tapped""")
         // mkm chunk 01: also without "you may" and with "up to X" (Aurelia's Vindicator)
         val EXILE_UP_TO_TARGETS_AND_OR_CARDS = Regex("""(You may e|E)xile (up to \w+) (other )?target (.+?) from the battlefield (?:and/)?or (.+?) from (?:graveyards|a graveyard)\.""")
-        val RETURN_THE_EXILED_CARDS = Regex("""(?:Return|Put) (?:the exiled cards?|all cards exiled with it) (to their owners' hands|to its owner's graveyard|(?:to|onto) the battlefield under (?:their|its) owner's control|(?:to|onto) the battlefield under their owners' control|onto the battlefield)\.""") // stx chunk 05r: to its owner's graveyard; inr chunk 08: card; thb chunk 09a: onto the battlefield (under your control)
+        val RETURN_THE_EXILED_CARDS = Regex("""(?:Return|Put) (?:the exiled cards?|all cards exiled with it) (to their owners' hands|to its owner's graveyard|(?:to|onto) the battlefield under (?:their|its) owner's control|(?:to|onto) the battlefield(?: tapped)? under their owners' control|onto the battlefield)\.""") // stx chunk 05r: to its owner's graveyard; inr chunk 08: card; thb chunk 09a: onto the battlefield (under your control)
         // rtr chunk 01
         val SACRIFICE_IT_UNLESS_YOU = Regex("""Sacrifice (it|this \w+) unless you (.+)\.""")
         val EXCHANGE_CONTROL_OF_SELF_AND_TARGET = Regex("""(You may )?[Ee]xchange control of (.+) and target (.+)\.""")

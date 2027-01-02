@@ -1823,12 +1823,13 @@ internal class Sentences(
             abilityWord = m.groupValues[1].ifEmpty { null })
     }
 
-    /** dsk chunk 12: "[cost]: Choose one —" with its modes: a modal activated ability (CR 700.2). */
-    fun modalActivated(costText: String, choose: MatchResult, modeLines: List<String>): Ability.Activated? {
+    /** dsk chunk 12: "[cost]: Choose one —" with its modes: a modal activated ability (CR 700.2). [perTurn]: how many times it can be activated
+     * each turn, whichever modes are chosen (CR 602.5b); null: any number. */
+    fun modalActivated(costText: String, choose: MatchResult, modeLines: List<String>, perTurn: Int? = null): Ability.Activated? {
         val cost = cost(costText) ?: return null
         val modes = modes(choose, modeLines) ?: return null
         return Ability.Activated(cost, Instructions(modes = modes),
-            arcanum.api.ActivationRules(timing = arcanum.api.Timing.Any, activatedBy = PlayerFilter.You))
+            arcanum.api.ActivationRules(timing = arcanum.api.Timing.Any, activatedBy = PlayerFilter.You, perTurn = perTurn))
     }
 
     /** chunk 36: "pay {1} and discard a card": one cost of several parts joined by "and", each a cost part; null unless every part reads. */
@@ -7974,6 +7975,43 @@ internal class Sentences(
         M13.PUT_SELF_AND_TARGET_ON_LIBRARIES_SHUFFLED.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
             return shuffleSelfAndTarget(m.groupValues[2], context)
         }
+        return m12Effect(sentence, context)
+    }
+
+    /** m12: single-sentence effects; regexes in [M12]. */
+    private fun m12Effect(sentence: String, context: Context): List<Step>? {
+        // chunk 03b: Fireball: nobody divides anything (CR 601.2d doesn't apply), so a target may get 0; divided as it resolves among the targets still
+        // legal then (CR 608.2b: an illegal one isn't dealt damage, and the slot names only the legal ones)
+        M12.DIVIDED_EVENLY.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
+            val amount = if (m.groupValues[2] == "X") Value.Announced(name = "X") else Value.Fixed(m.groupValues[2].toInt())
+            context.anyTarget()
+            val slot = context.targets.removeAt(context.targets.lastIndex)
+            context.targets += slot.copy(min = Value.Fixed(0), max = null)
+            val targets = Value.Sum(listOf(Value.Count(Objects.Target(slot.name)), Value.CountPlayers(Players.Target(slot.name))))
+            return listOf(Step.Do(Effect.DealDamage(Recipients(target = slot.name), Value.DividedBy(amount, targets), source = Objects.Self)))
+        }
+        // chunk 03b: Monomania: the player chooses the card to keep as it resolves (CR 608.2d), then discards every other at once
+        M12.TARGET_CHOOSES_CARD_DISCARDS_THE_REST.matchEntire(sentence)?.let { m ->
+            val player = if (m.groupValues[1] == "player") context.targetPlayer() else context.targetOpponent()
+            val hand = handOf(player)
+            return listOf(Step.Choose(arcanum.api.Choice.Objects(hand, Value.Fixed(1), Value.Fixed(1)), bind = "kept", chooser = player),
+                Step.Do(Effect.Discard(player, Value.Fixed(1), ObjectFilter.Any, objects = Objects.Except(Objects.Each(hand), Objects.Bound("kept")))))
+        }
+        return null
+    }
+
+    /** m12: wordings of several sentences read as one; regexes in [M12]. */
+    private fun m12Whole(text: String): List<Step>? {
+        // chunk 03b: Scrambleverse: a random player for each, then every change of control at once, then all of them untap, those whose controller
+        // stayed the same too (CR 608.2c, 608.2f); the control has no end (CR 611.2a)
+        M12.EACH_TO_A_RANDOM_PLAYER_UNTAPPED.matchEntire(text)?.let { m ->
+            val each = Objects.Each(Filters.noun(m.groupValues[1]) ?: return@let)
+            val permanent = Objects.Bound("permanent")
+            return listOf(Step.ForEach(arcanum.api.Each.Objects(each), bind = "permanent", together = true, steps = listOf(
+                Step.Choose(arcanum.api.Choice.Player(PlayerFilter.Any), bind = "chosen", chooser = Players.You, atRandom = true),
+                Step.Do(Effect.ApplyMechanics(listOf(Mechanic.ControlledBy(Players.Bound("chosen"))), Affected.Objects(permanent), arcanum.api.Duration.Indefinitely)),
+                Step.Do(Effect.Untap(permanent)))))
+        }
         return null
     }
 
@@ -8014,7 +8052,7 @@ internal class Sentences(
                 modify = listOf(Modification.EntersWithCounters(Counters.kind(m.groupValues[2]) ?: return@let, Value.Fixed(1))))
             return listOf(Step.Do(flash.copy(mechanics = flash.mechanics + Mechanic.CantBeCountered + counter)))
         }
-        return null
+        return m12Whole(text)
     }
 
     /** ori: static lines; regexes in [Ori]. */
@@ -14654,6 +14692,8 @@ internal class Sentences(
         if (effect is Effect.Destroy && sentence in setOf("It can't be regenerated.", "They can't be regenerated.", "A creature destroyed this way can't be regenerated.")) {
             return steps.dropLast(1) + Step.Do(effect.copy(noRegeneration = true))
         }
+        // m12 chunk 03b: Combust: the damage before it (CR 615.12)
+        if (effect is Effect.DealDamage && sentence == "The damage can't be prevented.") return steps.dropLast(1) + Step.Do(effect.copy(cantBePrevented = true))
         // chunk 20: "If the sacrificed creature's toughness was 4 or greater, create two Food tokens instead."
         IF_INSTEAD.matchEntire(sentence)?.let { m ->
             // chunk 35: "If the creature had power 4 or greater": the trigger event's object as it last existed (CR 603.10a)
@@ -14731,7 +14771,17 @@ internal class Sentences(
                 if (last.affects !is arcanum.api.Affected.Objects || last.mechanics.singleOrNull() !is Mechanic.ModifyPowerToughness) return@let null
                 listOf(Step.Do(last.copy(mechanics = listOf(Mechanic.ModifyPowerToughness(Value.Fixed(g.groupValues[1].toInt()), Value.Fixed(g.groupValues[2].toInt()))))))
             }
-            val then = moved ?: changed ?: effect(m.groupValues[1] + ".", context) ?: return null
+            // m12 chunk 03b: Throne of Empires: "Create five of those tokens instead": the same token, another number
+            val more = OF_THOSE_TOKENS.matchEntire(m.groupValues[1].replaceFirstChar { it.lowercase() })?.let { t ->
+                val create = effect as? Effect.CreateToken ?: return@let null
+                listOf(Step.Do(create.copy(count = Value.Fixed(Numbers.count(t.groupValues[1]) ?: return@let null))))
+            }
+            // m12 chunk 03b: Scepter of Empires: "It deals 3 damage instead": the same damage to the same recipients, another amount
+            val dealt = SELF_DEALS_N.matchEntire(m.groupValues[1])?.takeIf { it.groupValues[1] == "It" || isSelf(it.groupValues[1]) }?.let { d ->
+                val usual = steps.lastOrNull().singleDamage() ?: return@let null
+                listOf(Step.Do(usual.copy(amount = insteadAmount(d.groupValues[2], usual.amount) ?: return@let null)))
+            }
+            val then = moved ?: changed ?: more ?: dealt ?: effect(m.groupValues[1] + ".", context) ?: return null
             val replaced = replacedSteps(steps, then)
             return steps.dropLast(replaced.size) + Step.If(condition, then = then, otherwise = replaced)
         }
@@ -30816,12 +30866,13 @@ internal class Sentences(
         Trk.CHOOSE_TARGET_WHENEVER_COMBAT_DAMAGE_THIS_TURN.matchEntire(text)?.let { m ->
             val filter = Filters.noun(m.groupValues[1]) ?: return null
             val slots = context.targets.size
+            // m12 chunk 03b: Hunter's Insight: "to a player or planeswalker"
             val event = EventPattern.Damage(ObjectFilter.Is(context.target(Filters.slotName(m.groupValues[1]), filter)),
-                arcanum.api.RecipientFilter(players = PlayerFilter.Any), combat = true)
+                arcanum.api.RecipientFilter(objects = ObjectFilter.Type(CardType.Planeswalker).takeIf { m.groupValues[2].isNotEmpty() }, players = PlayerFilter.Any), combat = true)
             val (savedEvent, savedMuch) = context.event to context.thatMuch
             context.event = event
             context.thatMuch = null
-            val then = try { effect(m.groupValues[2].replaceFirstChar { it.uppercase() }, context) } finally { context.event = savedEvent; context.thatMuch = savedMuch }
+            val then = try { effect(m.groupValues[3].replaceFirstChar { it.uppercase() }, context) } finally { context.event = savedEvent; context.thatMuch = savedMuch }
             if (then == null) { while (context.targets.size > slots) context.targets.removeAt(context.targets.size - 1); return null }
             return listOf(Step.Do(Effect.CreateDelayedTrigger(arcanum.api.Trigger.On(event), Instructions(steps = then), duration = arcanum.api.Duration.EndOfTurn,
                 repeats = true)))
@@ -31277,12 +31328,13 @@ internal class Sentences(
             // m19 chunk 01: Chromium, the Mutable: "becomes a Human with base power and toughness 1/1, loses all abilities, and gains hexproof"
             // (layer 6 in the order written: the loss, then the gain, CR 613.1f, 613.7)
             val loses = m.groupValues[6].startsWith(M19.LOSES_ALL_ABILITIES_AND_GAINS)
-            val keywords = mshKeywords(m.groupValues[5].ifEmpty {
+            // m12 chunk 03b: Skinshifter: "becomes a Plant with base power and toughness 0/8.", gaining nothing
+            val keywords = if (m.groupValues[5].isEmpty() && m.groupValues[6].isEmpty()) emptyList() else mshKeywords(m.groupValues[5].ifEmpty {
                 if (loses) m.groupValues[6].removePrefix(M19.LOSES_ALL_ABILITIES_AND_GAINS) else m.groupValues[6].removePrefix(", ").removePrefix(" and ")
             }) ?: return null
             return listOf(mshUntilEndOfTurn(Objects.Self, *listOfNotNull(Mechanic.SetTypes(addSubtypes = subtypes, replaceSubtypes = true),
                 Mechanic.SetPowerToughness(Value.Fixed(m.groupValues[3].toInt()), Value.Fixed(m.groupValues[4].toInt())), Mechanic.LoseAbilities().takeIf { loses },
-                Mechanic.GainAbilities(keywords)).toTypedArray()))
+                Mechanic.GainAbilities(keywords).takeIf { keywords.isNotEmpty() }).toTypedArray()))
         }
         // msh chunk 05: "For each nontoken creature you control, create a token that's a copy of that creature, except it isn't legendary."
         // (CR 707.9b)

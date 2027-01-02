@@ -55,7 +55,7 @@ internal object Rvr {
     // rvr chunk 04: Quicken
     val NEXT_SPELL_AS_THOUGH_FLASH = Regex("""The next (.+?) spell you cast this turn can be cast as though it had flash\.""")
     // rvr chunk 05: Revival // Revenge
-    val DOUBLE_YOUR_LIFE = Regex("""Double your life total\.""")
+    val DOUBLE_YOUR_LIFE = Regex("""Double (your|its controller's) life total\.""")
     val TARGET_LOSES_HALF = Regex("""Target (opponent|player) loses half their life, rounded (up|down)\.""")
     // rvr chunk 05: Massacre Girl
     val EACH_OTHER_THAN = Regex("""(.*?\b)(each|all|Each|All) (.+?) other than (.+?) (gets?|gains?|loses?|has|have)\b(.*)""")

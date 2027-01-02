@@ -1,0 +1,1 @@
+2: Cards you may play from outside the game now show at the end of your hand, so you can play them from there.

@@ -1,0 +1,1 @@
+2: A spell you begin to cast just as the other player undoes their move is dropped and can be cast again later: its panel no longer stays open with a cast that can't go out.

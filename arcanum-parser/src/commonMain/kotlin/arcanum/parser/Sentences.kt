@@ -7228,10 +7228,12 @@ internal class Sentences(
             return listOf(Step.Do(Effect.Attach(Objects.Self, arcanum.api.Recipients(objects = gtcSubject(m.groupValues[2], context) ?: return@let))))
         }
         // dtk chunk 08b: Display of Dominance: it changes no characteristics, so also permanents that come under your control later this turn (CR 611.2c)
-        Dtk.CANT_BE_TARGETS_OF_SPELLS_THIS_TURN.matchEntire(sentence)?.let { m ->
-            val theirs = Filters.noun(m.groupValues[1].replaceFirstChar { it.lowercase() }) ?: return@let
-            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.CantBeTargeted(by = Filters.noun(m.groupValues[2]) ?: return@let)),
-                Affected.Objects(Objects.Each(theirs)), arcanum.api.Duration.EndOfTurn)))
+        // zen chunk 01: a target or another subject, and spells or abilities of any kind, not hexproof ("your" is this effect's controller, CR 109.5)
+        Dtk.CANT_BE_TARGETS_THIS_TURN.matchEntire(sentence)?.let { m ->
+            val by = if (m.groupValues[2] == "spells or abilities your opponents control") ObjectFilter.ControlledBy(PlayerFilter.Opponent)
+                else Filters.noun(m.groupValues[2]) ?: return@let
+            val subject = gtcSubject(m.groupValues[1], context) ?: return@let
+            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.CantBeTargeted(by = by)), Affected.Objects(subject), arcanum.api.Duration.EndOfTurn)))
         }
         // dtk chunk 09: Swift Warkite: the creature the instructions put there, named or targeted before; no duration, so for as long as it stays (CR 611.2a)
         Dtk.THAT_GAINS.matchEntire(sentence)?.takeIf { " or " !in it.groupValues[1] }?.let { m ->
@@ -33671,11 +33673,18 @@ internal class Sentences(
     private fun dmrEffect(sentence: String, context: Context): List<Step>? {
         // dmr chunk 07: "Search target player's library for three cards and exile them." (simply a quantity: found if there are any, CR 701.23d);
         // "Then that player shuffles." follows
-        Dmr.SEARCH_TARGET_PLAYERS_LIBRARY_EXILE.matchEntire(sentence)?.let { m ->
-            val player = if (m.groupValues[1] == "player") context.targetPlayer() else context.targetOpponent()
+        // zen chunk 01: "up to" so many (as few as none, CR 701.23d), "that player's library", and the shuffle in the same sentence
+        Dmr.SEARCH_PLAYERS_LIBRARY_EXILE.matchEntire(sentence)?.let { m ->
+            val count = Value.Fixed(Numbers.count(m.groupValues[3]) ?: return@let)
+            val player = when (m.groupValues[1]) {
+                "target player" -> context.targetPlayer()
+                "target opponent" -> context.targetOpponent()
+                else -> context.player ?: context.lastPlayer ?: return null
+            }
             context.player = player
-            return listOf(Step.Do(Effect.Search(player, ObjectFilter.Any, max = Value.Fixed(Numbers.count(m.groupValues[2]) ?: return null), zones = listOf(Zone.Library),
-                bind = "found", searcher = Players.You)), Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Exile))))
+            return listOfNotNull(Step.Do(Effect.Search(player, ObjectFilter.Any, max = count, min = if (m.groupValues[2].isEmpty()) null else upToMin(ObjectFilter.Any),
+                zones = listOf(Zone.Library), bind = "found", searcher = Players.You)), Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Exile))),
+                Step.Do(Effect.Shuffle(player)).takeIf { m.groupValues[4].isNotEmpty() })
         }
         // dmr chunk 07: "discard it" (the card "it" names, from your hand, CR 701.9a)
         if (sentence == "Discard it.") context.it?.let { return listOf(Step.Do(Effect.Discard(Players.You, Value.Fixed(1), ObjectFilter.Any, objects = it))) }

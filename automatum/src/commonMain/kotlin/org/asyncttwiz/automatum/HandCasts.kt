@@ -741,7 +741,7 @@ object HandCasts {
         // A special action or an ability from the hand: its keyword ("Plot", "Foretell", "Cycling", "Swampcycling") or the
         // word before its dash ("Channel"); a plain "cost: effect" ability is "Activate"
         is Input.Activate -> if (input.ability == FORETELL) "Foretell"
-            else if (CastFlow.companionAction(definition, input.ability)) CastFlow.PUT_INTO_HAND
+            else if (CastFlow.companionAction(definition, input.ability)) CastFlow.COMPANION
             else CastFlow.abilityText(definition, input.ability, granted)?.let { text ->
                 // ZON-108 (owner, 2026-12-31): beside its {0}, a cost without mana by its words ("Cycling—Pay 2 life"): the chip's cost says none
                 if (input.paying?.let { manaOf(it) == null } == true) CastFlow.payingText(text, input.paying, input.paying).substringBefore('(').trim().trimEnd('.') else

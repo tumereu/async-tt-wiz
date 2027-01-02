@@ -220,6 +220,7 @@ class EoeChunk04WarpBlackRedGreenTest {
         warp("{1}{G}"),
     )
 
+    // CR 702.185a, 707.10: cast for its warp cost: the copy of a warped spell wasn't cast
     @Test
     fun maximumThrust() = card(
         name = "Maximum Thrust",
@@ -230,7 +231,10 @@ class EoeChunk04WarpBlackRedGreenTest {
         spell(
             untilEndOfTurn(target("creature"), pt(3, 2)),
             Step.If(
-                condition = Condition.Paid(keyword = Keyword.Warp.Kind, times = 1, of = target("creature")),
+                condition = Condition.And(listOf(
+                    Condition.Paid(keyword = Keyword.Warp.Kind, times = 1, of = target("creature")),
+                    Condition.CastFrom(zone = null, of = target("creature")),
+                )),
                 then = listOf(untilEndOfTurn(target("creature"), has(Keyword.Trample, Keyword.Haste))),
             ),
             targets = listOf(slot("creature", and(creature, you))),

@@ -8201,7 +8201,8 @@ internal class Sentences(
             val theirs = Filters.all(ObjectFilter.Or(listOf(ObjectFilter.InZone(Zone.Hand), ObjectFilter.Category(arcanum.api.ObjectCategory.Permanent))),
                 ObjectFilter.OwnedBy(PlayerFilter.Is(player)))
             return listOf(Step.ForEach(arcanum.api.Each.Players(Players.Each(PlayerFilter.Any)), "player", together = true, steps = listOf(
-                Step.Do(Effect.Move(Objects.Each(theirs), Destination(Zone.Library), postBind = "shuffled")),
+                // cr 66, CR 614.6: one a replacement effect sent elsewhere wasn't shuffled in
+                Step.Do(Effect.Move(Objects.Each(theirs), Destination(Zone.Library), postBind = "shuffled", arrivedOnly = true)),
                 Step.Do(Effect.Shuffle(player)),
                 Step.Do(Effect.Draw(player, Value.Count(Objects.Bound("shuffled")))))))
         }
@@ -22607,6 +22608,9 @@ internal class Sentences(
                 is Effect.Draw -> (last.postBind ?: "done this way").let { n -> Step.Do(last.copy(postBind = n)) to n }
                 // dtk sweep: likewise "Discard a card. When you do, …" with no card in hand (CR 609.3, 701.9a)
                 is Effect.Discard -> (last.postBind ?: "done this way").let { n -> Step.Do(last.copy(postBind = n)) to n }
+                // cr 66: likewise "… connives X. When it connives this way, …" with X 0 or no target chosen: nothing connived (CR 701.50e)
+                is Effect.Action -> if (last.action !is arcanum.api.KeywordAction.Connive) null
+                    else (last.bind ?: "done this way").let { n -> Step.Do(last.copy(bind = n)) to n }
                 is Effect.Move -> if (last.objects is Objects.Target || last.to.zone == Zone.Battlefield) null
                     else (last.postBind ?: "done this way").let { n -> Step.Do(last.copy(postBind = n)) to n }
                 else -> null
@@ -32058,7 +32062,7 @@ internal class Sentences(
             val you = ObjectFilter.ControlledBy(PlayerFilter.You)
             val owned = ObjectFilter.OwnedBy(PlayerFilter.You)
             val partner = Filters.all(attacking, Filters.noun(m.groupValues[2]) ?: return null, ObjectFilter.Named(m.groupValues[3]), you, owned)
-            return listOf(Step.If(arcanum.api.Condition.And(listOf(arcanum.api.Condition.ObjectMatches(Objects.Self, Filters.all(attacking, you, owned)),
+            return listOf(Step.If(arcanum.api.Condition.And(listOf(arcanum.api.Condition.ObjectMatches(Objects.Self, Filters.all(ObjectFilter.InZone(Zone.Battlefield), attacking, you, owned)),
                 arcanum.api.Condition.Exists(partner, atLeast = 1))), then = meldSteps(partner, m.groupValues[4])))
         }
         return null
@@ -44047,7 +44051,7 @@ internal class Sentences(
             val meld = meldSteps(partner, m.groupValues[7])
             return Ability.Triggered(trigger, Instructions(steps = if (pay == null) meld else listOf(
                 Step.Pay(pay, payer = Players.You, bind = "paid"), Step.If(arcanum.api.Condition.Did("paid"), then = meld))),
-                interveningIf = arcanum.api.Condition.And(also + listOf(arcanum.api.Condition.ObjectMatches(Objects.Self, Filters.all(you, ObjectFilter.OwnedBy(PlayerFilter.You))),
+                interveningIf = arcanum.api.Condition.And(also + listOf(arcanum.api.Condition.ObjectMatches(Objects.Self, MELD_BOTH_OWN_AND_CONTROL),
                     arcanum.api.Condition.Exists(partner, atLeast = 1))))
         }
         // "{3}{R}{R}, {T}: If you both own and control this land and a creature named Hanweir Garrison, exile them, then meld them into Hanweir, the Writhing Township."
@@ -44057,7 +44061,7 @@ internal class Sentences(
             val partner = Filters.all(Filters.noun(m.groupValues[3]) ?: return null, ObjectFilter.Named(m.groupValues[4]), you, ObjectFilter.OwnedBy(PlayerFilter.You))
             val rules = if (m.groupValues[6].isEmpty()) rules() else rules().copy(timing = arcanum.api.Timing.Sorcery)
             return Ability.Activated(cost(m.groupValues[1]) ?: return null, Instructions(steps = listOf(Step.If(
-                arcanum.api.Condition.And(listOf(arcanum.api.Condition.ObjectMatches(Objects.Self, Filters.all(you, ObjectFilter.OwnedBy(PlayerFilter.You))),
+                arcanum.api.Condition.And(listOf(arcanum.api.Condition.ObjectMatches(Objects.Self, MELD_BOTH_OWN_AND_CONTROL),
                     arcanum.api.Condition.Exists(partner, atLeast = 1))), then = meldSteps(partner, m.groupValues[5])))), rules)
         }
         // "When Ragnarok dies, destroy target permanent and return target nonlegendary permanent card from your graveyard to the battlefield."
@@ -44070,6 +44074,10 @@ internal class Sentences(
         }
         return null
     }
+    // cr 66
+    /** "you both own and control [this]" in a meld ability: only what is on the battlefield has a controller (CR 109.4), so not this object as it last existed. */
+    private val MELD_BOTH_OWN_AND_CONTROL = Filters.all(ObjectFilter.InZone(Zone.Battlefield), ObjectFilter.ControlledBy(PlayerFilter.You), ObjectFilter.OwnedBy(PlayerFilter.You))
+
     private fun meldSteps(partner: ObjectFilter, into: String): List<Step> = listOf(
         Step.Choose(arcanum.api.Choice.Objects(partner, Value.Fixed(1), Value.Fixed(1)), bind = "partner", chooser = Players.You),
         Step.Do(Effect.Move(Objects.Union(listOf(Objects.Self, Objects.Bound("partner"))), Destination(Zone.Exile), postBind = "exiled")),
@@ -44500,12 +44508,13 @@ internal class Sentences(
                     Instructions(steps = listOf(Step.Do(Effect.Sacrifice(tokens, by = Players.You)))))))
         }
         // "Target creature you control gets +3/+2 until end of turn. If that creature was cast for its warp cost, it also gains trample and haste
-        // until end of turn." (CR 702.185a: its warp cost was paid for the spell it was)
+        // until end of turn." (CR 702.185a: its warp cost was paid for the spell it was; cr 73, CR 707.10: which was cast, not a copy of one that was)
         Eoe.GETS_IF_WARPED_ALSO_GAINS.matchEntire(sentence)?.let { m ->
             val target = context.target(Filters.slotName(m.groupValues[1]), Filters.noun(m.groupValues[1]) ?: return null)
             val keywords = m.groupValues[4].split(LazyRegexes.AND_LIST).map { OracleParser.keyword(it.trim()) ?: return null }
             return listOf(eoeUntilEndOfTurn(target, Mechanic.ModifyPowerToughness(Value.Fixed(m.groupValues[2].toInt()), Value.Fixed(m.groupValues[3].toInt()))),
-                Step.If(arcanum.api.Condition.Paid(arcanum.api.Keyword.Warp.Kind, times = 1, of = target), then = listOf(
+                Step.If(arcanum.api.Condition.And(listOf(arcanum.api.Condition.Paid(arcanum.api.Keyword.Warp.Kind, times = 1, of = target),
+                    arcanum.api.Condition.CastFrom(zone = null, of = target))), then = listOf(
                     eoeUntilEndOfTurn(target, Mechanic.GainAbilities(keywords)))))
         }
         // "Invasive Maneuvers deals 3 damage to target creature. It deals 5 damage instead if you control a Spacecraft."
@@ -46522,7 +46531,7 @@ internal class Sentences(
             val aura = ObjectFilter.Sub(arcanum.api.SubtypeRef.Literal(Subtype("Aura")))
             val permanentCard = Filters.noun("permanent card") ?: return null
             return listOf(Step.Do(Effect.Move(Objects.Each(Filters.all(ObjectFilter.Category(arcanum.api.ObjectCategory.Permanent), ObjectFilter.OwnedBy(PlayerFilter.You))),
-                Destination(Zone.Library), postBind = "shuffled")),
+                Destination(Zone.Library), postBind = "shuffled", arrivedOnly = true)), // cr 66, CR 614.6
                 Step.Do(Effect.Shuffle(Players.You)),
                 Step.Do(Effect.Reveal(Objects.LibraryCards(Players.You, Value.Count(Objects.Bound("shuffled")), fromTop = true), bind = "revealed")),
                 Step.Do(Effect.Move(Objects.Where(revealed, Filters.all(permanentCard, ObjectFilter.Not(aura))), Destination(Zone.Battlefield))),
@@ -47888,7 +47897,7 @@ internal class Sentences(
                 Step.Do(Effect.CreateToken(arcanum.api.TokenSpec.CopyOf(Objects.Bound("exiled"), except), Value.Fixed(1), Players.You, tapped = true,
                     attacking = arcanum.api.AttackTarget.Chosen, bind = "token")),
                 Step.Do(Effect.CreateDelayedTrigger(arcanum.api.Trigger.On(EventPattern.StepBegins(arcanum.api.TurnStep.End, PlayerFilter.Any)), Instructions(steps = listOf(
-                    Step.If(arcanum.api.Condition.Not(arcanum.api.Condition.ObjectMatches(Objects.Self, MechanicWordings.yourRingBearer)),
+                    Step.If(arcanum.api.Condition.Not(arcanum.api.Condition.ObjectMatches(Objects.Self, MechanicWordings.isYourRingBearer)),
                         then = listOf(Step.Do(Effect.Move(Objects.Bound("token"), Destination(Zone.Exile))))))))))
         }
         // ltr chunk 06: "Exile all creature cards from target player's graveyard. You may cast spells from among those cards for as long as they remain
@@ -48790,6 +48799,19 @@ internal fun renameTargetSlot(step: Step, from: String, to: String): Step {
  * DefinitionChecks does, to reach every nested value. */
 private fun Instructions.withX(x: Value): Instructions {
     val json = kotlinx.serialization.json.Json
+    return json.decodeFromJsonElement(Instructions.serializer(), withX(json.encodeToJsonElement(Instructions.serializer(), this), x))
+}
+
+/** cr 73, CR 702.37f, 702.168e: this ability of a permanent whose morph or disguise cost has an X, with any X it doesn't say itself the one chosen for that cost
+ * (the engine keeps it on the permanent, [Value.CastX]). An ability with an X of its own (one activated for {X}) keeps that. */
+internal fun Ability.withXOfTurningUp(): Ability {
+    if (this is arcanum.api.Keyword || this is Ability.Unparsed || this is Ability.Activated && "X" in instructions.announced) return this
+    val json = kotlinx.serialization.json.Json
+    return json.decodeFromJsonElement(Ability.serializer(), withX(json.encodeToJsonElement(Ability.serializer(), this), Value.CastX(of = Objects.Self)))
+}
+
+private fun withX(element: kotlinx.serialization.json.JsonElement, x: Value): kotlinx.serialization.json.JsonElement {
+    val json = kotlinx.serialization.json.Json
     val announced = json.encodeToJsonElement(Value.serializer(), Value.Announced(name = "X"))
     val replacement = json.encodeToJsonElement(Value.serializer(), x)
     fun replace(e: kotlinx.serialization.json.JsonElement): kotlinx.serialization.json.JsonElement = when {
@@ -48802,7 +48824,7 @@ private fun Instructions.withX(x: Value): Instructions {
         e is kotlinx.serialization.json.JsonArray -> kotlinx.serialization.json.JsonArray(e.map { replace(it) })
         else -> e
     }
-    return json.decodeFromJsonElement(Instructions.serializer(), replace(json.encodeToJsonElement(Instructions.serializer(), this)))
+    return replace(element)
 }
 
 /**

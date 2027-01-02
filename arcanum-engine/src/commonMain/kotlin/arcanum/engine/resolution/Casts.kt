@@ -190,12 +190,18 @@ internal object Casts {
 
     /** [id] cast by [caster] on [effect]'s terms in one of these [ways], [by] asking what the cast asks; null when it can't be cast. */
     private fun castAs(by: Act, scope: Scope, effect: Effect.Cast, caster: PlayerId, id: ObjectId, ways: Ways): ObjectId? {
-        // mh3 chunk 02: the cost's amounts are the resolving ability's ("an amount of {E} equal to its mana value": the exiled card's), fixed
-        // now, as the casting plan doesn't know the ability's names (CR 608.2h)
+        // mh3 chunk 02: the cost's amounts are the resolving ability's, fixed now, as the casting plan doesn't know the ability's names (CR 608.2h)
         val e = scope.eval()
+        // cr 73, CR 601.2f, 719.3b: but what is about the card cast ("an amount of {E} equal to its mana value") is the spell's, which the card is as the total
+        // cost is determined: a prototyped one's, an Adventure's, a half's
+        fun amount(v: arcanum.api.Value): arcanum.api.Value = when {
+            v is arcanum.api.Value.Of && e.objects(v.objects) == listOf(id) -> v.copy(objects = arcanum.api.Objects.Affected)
+            v is arcanum.api.Value.Times -> v.copy(value = amount(v.value))
+            else -> arcanum.api.Value.Fixed(e.value(v))
+        }
         val cost = effect.cost?.let { c -> c.copy(parts = c.parts.map { p -> when (p) {
-            is arcanum.api.CostPart.PayEnergy -> p.copy(amount = arcanum.api.Value.Fixed(e.value(p.amount)))
-            is arcanum.api.CostPart.PayLife -> p.copy(amount = arcanum.api.Value.Fixed(e.value(p.amount)))
+            is arcanum.api.CostPart.PayEnergy -> p.copy(amount = amount(p.amount))
+            is arcanum.api.CostPart.PayLife -> p.copy(amount = amount(p.amount))
             else -> p
         } }) }
         return arcanum.engine.casting.Casting.castByEffect(by, caster, id, effect.withoutPaying, cost, effect.transformed, effect.manaAsAnyType, effect.costChange,

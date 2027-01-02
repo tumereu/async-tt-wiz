@@ -54,10 +54,10 @@ setup() { # setup <case>: the case's own folders, stubs and throwaway repository
 # $DAEMONS: the pids of stand-ins for Kotlin daemons; while it exists, a build whose own has gone starts one
 if [ -e "$DAEMONS" ] && ! { [ -s "$DAEMONS.own" ] && kill -0 "$(cat "$DAEMONS.own")" 2>/dev/null; }; then
     # shellcheck disable=SC2086 # the daemon's arguments, one word each
-    setsid bash -c 'sleep 120; :' daemon ${1#*=} >/dev/null 2>&1 6>&- 7>&- &
+    setsid bash -c 'sleep 120; :' daemon $ATW_KOTLIN_MARK >/dev/null 2>&1 6>&- 7>&- &
     echo $! | tee "$DAEMONS.own" >>"$DAEMONS"
 fi
-shift # the gate's Kotlin daemon options
+[[ $1 != -Pkotlin.daemon.jvmargs=* ]] || shift # from a copy of the gate from before 2027-01-02
 lanes=$(find . -name 'lane-*' -not -path './.git/*' | sed 's|.*/lane-||; s|\..*||' | sort | xargs)
 echo "$lanes | $*" >>"$STAGES"
 if [[ " $* " == *" -PtestCards=record "* ]]; then

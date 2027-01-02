@@ -392,7 +392,8 @@ run_slot() { # run_slot <gradle arguments...>: the stage's build, into $out, wit
     # stays bloated for 3 minutes is stopped, so the build fails like a killed daemon and gets the out-of-memory retry
     # instead of hanging
     stop_daemon
-    (cd "$wt" && "$slot" "$@") >"$out" 2>&1 &
+    # the mark tells the gate's Kotlin daemon from workers' (gate_daemon)
+    (cd "$wt" && ATW_KOTLIN_MARK="-Datw.kotlin.daemon=merge-gate -Datw.kotlin.daemon.worktree=$wt" "$slot" "$@") >"$out" 2>&1 &
     local pid=$! hot=0
     while kill -0 "$pid" 2>/dev/null; do
         sleep 10
@@ -414,9 +415,6 @@ stage() { # stage <name> <gradle arguments...>: fails (after saying why) when th
     n=$((n + 1))
     local out=$run/$n-$name.log t0=$SECONDS rc
     say "[$name] gradle $*"
-    # The gate compiles with a Kotlin daemon of its own: sharing the machine's daemon with workers' builds ran it out of
-    # memory on the web build (2026-11-19), a failure that says nothing about the branch.
-    set -- "-Pkotlin.daemon.jvmargs=-Xmx7g -Datw.kotlin.daemon=merge-gate -Datw.kotlin.daemon.worktree=$wt" "$@"
     run_slot "$@"
     rc=$?
     # A Kotlin daemon killed mid-compile (the build slice's memory cap) makes the plugin fall back to compiling without

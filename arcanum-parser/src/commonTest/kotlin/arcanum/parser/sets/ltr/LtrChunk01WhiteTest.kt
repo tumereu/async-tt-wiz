@@ -171,9 +171,9 @@ class LtrChunk01WhiteTest {
         text = """When this creature enters, create a Food token. When you do, target creature you control gets +1/+1 until end of turn for each Food you control. (A Food token is an artifact with "{2}, {T}, Sacrifice this token: You gain 3 life.")""",
         pt = "2/3",
     ) parsesTo abilities(
-        triggered(entersSelf, createFood(), doing(Effect.ReflexiveTrigger(Instructions(
+        triggered(entersSelf, create(food, bind = "done this way"), Step.If(Condition.NonEmpty("done this way"), then = listOf(doing(Effect.ReflexiveTrigger(Instructions(
             targets = listOf(slot("creature", creatureYouControl)),
-            steps = listOf(untilEndOfTurn(target("creature"), Mechanic.ModifyPowerToughness(foods, foods))))))),
+            steps = listOf(untilEndOfTurn(target("creature"), Mechanic.ModifyPowerToughness(foods, foods))))))))),
     )
 
     // CR 120.3: the damaged creature is the event's object

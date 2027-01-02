@@ -6,6 +6,7 @@ import arcanum.parser.cube.card
 import arcanum.parser.cube.cardFaces
 import arcanum.parser.cube.parsesTo
 import arcanum.api.ObjectFilter
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /** Chunk 7: Equipment (attach on an attack alone, a pump counting its own resolutions, keywords of the cards it exiled, tap on attach), mill and
@@ -233,10 +234,10 @@ class NeoChunk07EquipMillScryTest {
             "• Exile target noncreature card from a graveyard. When you do, put a +1/+1 counter on target creature you control.",
         ) to abilities(
             Ability.Triggered(attacksSelf, Instructions(modes = modes(
-                mode(move(target("card"), Zone.Exile, postBind = "exiled"), reflexive(create(spirit)),
+                mode(move(target("card"), Zone.Exile, postBind = "exiled").thisWay(), ifThen(Condition.NonEmpty("exiled"), reflexive(create(spirit))),
                     targets = listOf(slot("card", creatureCardInAGraveyard))),
-                mode(move(target("card"), Zone.Exile, postBind = "exiled"),
-                    reflexive(counters(target("creature")), targets = listOf(slot("creature", creatureYouControl))),
+                mode(move(target("card"), Zone.Exile, postBind = "exiled").thisWay(),
+                    ifThen(Condition.NonEmpty("exiled"), reflexive(counters(target("creature")), targets = listOf(slot("creature", creatureYouControl)))),
                     targets = listOf(slot("card", and(not(creature), inZone(Zone.Graveyard))))),
             ))),
         ),

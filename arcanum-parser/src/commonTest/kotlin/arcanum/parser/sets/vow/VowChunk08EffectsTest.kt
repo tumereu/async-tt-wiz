@@ -250,7 +250,7 @@ class VowChunk08EffectsTest {
         Ability.Triggered(Trigger.On(listOf(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), to = Zone.Battlefield),
             EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), from = Zone.Battlefield, to = Zone.Graveyard))), Instructions(steps = listOf(
             Step.Choose(Choice.Objects(and(another, not(ObjectFilter.Is(Objects.SelfAfter)), cardFilter, inZone(Zone.Graveyard)), n(1), n(1)), bind = "chosen", chooser = Players.You),
-            move(Objects.Bound("chosen"), Zone.Exile, postBind = "exiled"),
+            move(Objects.Bound("chosen"), Zone.Exile, postBind = "exiled").thisWay(),
             ifThen(Condition.NonEmpty("exiled"), doing(Effect.ReflexiveTrigger(Instructions(modes = modes(
                 mode(doing(Effect.RemoveCounters(target("permanent"), null, Value.Of(NumericProperty.ManaValue, exiled, Combine.Total))),
                     targets = listOf(slot("permanent", permanentFilter))).copy(text = "Remove X counters from target permanent, where X is the mana value of the exiled card."),

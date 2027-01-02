@@ -121,12 +121,12 @@ class Chunk31EntersLibraryAndGraveyardTest {
             instructions = Instructions(
                 steps = listOf(
                     Step.Pay(
-                        cost = Cost(listOf(CostPart.Exile(CostObjects.These(Objects.EventObject(EventRole.After)), from = Zone.Graveyard))),
+                        cost = Cost(listOf(CostPart.Exile(CostObjects.These(Objects.EventObject(EventRole.After)), from = Zone.Graveyard, postBind = "moved this way"))),
                         bind = "paid",
                         payer = Players.You,
                     ),
                     Step.If(
-                        condition = Condition.Did("paid"),
+                        condition = paidInto(Zone.Exile),
                         then = listOf(Step.Do(Effect.ReflexiveTrigger(Instructions(
                             targets = listOf(objectSlot("card", ObjectFilter.And(listOf(ObjectFilter.Type(CardType.Creature)) + inYourGraveyard))),
                             steps = listOf(Step.Do(Effect.Move(Objects.Target("card"), to = Destination(Zone.Hand)))),

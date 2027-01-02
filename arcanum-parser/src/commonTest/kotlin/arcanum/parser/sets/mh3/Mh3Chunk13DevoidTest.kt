@@ -23,6 +23,7 @@ import arcanum.api.Trigger
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.anyOneColor
 import arcanum.parser.cube.card
+import arcanum.parser.cube.paidInto
 import arcanum.parser.cube.parsesTo
 import arcanum.parser.cube.thisWayAsItWas
 import kotlin.test.Test
@@ -231,8 +232,8 @@ class Mh3Chunk13DevoidTest {
         devoid,
         spell(move(target("permanent"), Zone.Hand), targets = listOf(slot("permanent", and(nonland, permanentFilter, ObjectFilter.ControlledBy(PlayerFilter.Not(PlayerFilter.You)))))),
         triggered(youCast(and(ObjectFilter.Colorless, spellFilter, manaValue(Comparison.AtLeast, 7))),
-            Step.Pay(cost(CostPart.Exile(CostObjects.Self, from = Zone.Graveyard)), payer = Players.You, bind = "paid"),
-            ifThen(Condition.Did("paid"), reflexive(move(Objects.Each(and(nonland, permanentFilter, ObjectFilter.ControlledBy(PlayerFilter.Not(PlayerFilter.You)))), Zone.Hand))),
+            Step.Pay(cost(CostPart.Exile(CostObjects.Self, from = Zone.Graveyard, postBind = "moved this way")), payer = Players.You, bind = "paid"),
+            ifThen(paidInto(Zone.Exile), reflexive(move(Objects.Each(and(nonland, permanentFilter, ObjectFilter.ControlledBy(PlayerFilter.Not(PlayerFilter.You)))), Zone.Hand))),
             functionsIn = listOf(Zone.Graveyard)),
     )
 

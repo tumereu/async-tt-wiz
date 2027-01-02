@@ -77,7 +77,8 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - A reflexive "When you do" needs its action done (CR 603.12): `Blb.DO_THEN_WHEN_YOU_DO`'s `done` list gives the action a
   postBind + `If(NonEmpty)` (add there any action that can do nothing: an empty library mills and draws nothing, CR
   701.17b); an "any number"/"up to N" choice is `If(NonEmpty(bind))`, an attach `If(Exists(...))`, a search
-  `If(Searched(...))`. "You may X. If you do, Y. If you don't, Z." is one `If(Did, then = Y, otherwise = Z)`.
+  `If(Searched(...))`. Moves, token creations and payments that move something must also have got there, not been replaced
+  (CR 603.2g, 614.6): `Sentences.onlyWhenItHappened` adds that to all of them. "You may X. If you do, Y. If you don't, Z." is one `If(Did, then = Y, otherwise = Z)`.
 - An exile on a card that refers to cards "exiled with" it remembers them (`Sentences.remembersExile`, CR 607.2a), a
   replacement's exiles too (`ChangeDestination.remember`); on a transforming card every exile on either face links to
   "exiled with" on the other (one object, CR 607.1b). "target card exiled with <self>" needs `InZone(Exile)` or the engine

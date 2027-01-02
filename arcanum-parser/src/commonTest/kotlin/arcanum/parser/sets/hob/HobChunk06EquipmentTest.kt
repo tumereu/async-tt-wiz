@@ -125,8 +125,8 @@ class HobChunk06EquipmentTest {
         pt = "1/4",
     ) parsesTo abilities(
         triggered(entersSelf, create(axe, bind = "token"),
-            Step.Do(Effect.ReflexiveTrigger(Instructions(targets = listOf(slot("creature", creatureYouControl)),
-                steps = listOf(Step.Do(Effect.Attach(Objects.Bound("token"), toObjects(target("creature"))))))))),
+            Step.If(Condition.NonEmpty("token"), then = listOf(Step.Do(Effect.ReflexiveTrigger(Instructions(targets = listOf(slot("creature", creatureYouControl)),
+                steps = listOf(Step.Do(Effect.Attach(Objects.Bound("token"), toObjects(target("creature"))))))))))),
         triggered(attacksSelf, gains(Objects.Each(and(creature, attacking, ObjectFilter.Attached(attachments = equipment))), Keyword.DoubleStrike)),
     )
 

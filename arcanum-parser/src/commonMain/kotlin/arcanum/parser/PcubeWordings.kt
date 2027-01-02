@@ -8,4 +8,8 @@ internal object Pcube {
     val EACH_OPPONENT_ATTACKING_DOES_THE_SAME = Regex("""Each opponent attacking that player does the same\.""")
     // pcube chunk 03: Start the TARDIS, after "Surveil 2, then draw a card."
     const val YOU_MAY_PLANESWALK = "You may planeswalk."
+    // pcube chunk 04: General Marhault Elsdragon, "it gets +3/+3 until end of turn for each creature blocking it"
+    val BLOCKING_IT = Regex("""(.+) blocking it""")
+    // pcube chunk 04: in "on target creature equal to its power": a number that may be the target's
+    val ITS_OR_THAT = Regex("""\b(?:its|that)\b""")
 }

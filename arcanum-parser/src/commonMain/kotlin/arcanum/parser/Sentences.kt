@@ -6421,11 +6421,9 @@ internal class Sentences(
         // mid chunk 06: "Put a number of ember counters on this creature equal to the amount of mana spent to cast that spell." (the number as it
         // resolves; the spell the trigger is about, CR 601.2h, 122.1)
         // ths chunk 06c: also "on it", the object "it" names as in "Put a +1/+1 counter on it."
-        Mid.PUT_NUMBER_OF_COUNTERS_EQUAL_TO.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[2]) || it.groupValues[2] == "it" }?.let { m ->
-            val kind = Counters.kind(m.groupValues[1]) ?: return null
-            val on = if (m.groupValues[2] != "it") Objects.Self
-                else context.it ?: Objects.Self.takeIf { context.event == null && context.targets.isEmpty() && !isSpell } ?: return null
-            return listOf(Step.Do(Effect.PutCounters(on, kind, context.value(m.groupValues[3]) ?: return null)))
+        // pcube chunk 04: also "on target creature you control"
+        Mid.PUT_NUMBER_OF_COUNTERS_EQUAL_TO.matchEntire(sentence)?.let { m ->
+            putNumberOfCounters(m.groupValues[1], m.groupValues[2], m.groupValues[3], context)?.let { return it }
         }
         // mid chunk 06: "Then if this creature has seven or more ember counters on it, remove them and transform this creature." (every counter of
         // that kind, then the rest; checked as this part of the ability resolves, CR 608.2c)
@@ -7243,6 +7241,33 @@ internal class Sentences(
             return arcanum.api.Trigger.On(EventPattern.Attack(ObjectFilter.Any, target = RecipientFilter(players = PlayerFilter.Is(Players.AttachedTo(Objects.Self)))),
                 oneOrMore = true)
         return null
+    }
+
+    /** mid chunk 06: "Put a number of [kind] counters on [on] equal to [amount].": on this object, "it" or, pcube chunk 04, a target. The number is
+     * counted once, as the instruction is followed (CR 608.2h). */
+    private fun putNumberOfCounters(kind: String, on: String, amount: String, context: Context): List<Step>? {
+        val counter = Counters.kind(kind) ?: return null
+        val noun = on.removePrefix("target ")
+        if (noun == on) {
+            val objects = when {
+                isSelf(on) -> Objects.Self
+                on == "it" -> context.it ?: Objects.Self.takeIf { context.event == null && context.targets.isEmpty() && !isSpell }
+                else -> null
+            } ?: return null
+            return listOf(Step.Do(Effect.PutCounters(objects, counter, context.value(amount, exiledCard) ?: return null)))
+        }
+        // pcube chunk 04: The Aesir Escape Valhalla, "on target creature you control equal to the mana value of the exiled card" (CR 607.2a). An "its" or
+        // "that" in the number could mean the target: unread rather than misread. The slot is added last, so giving up leaves none behind
+        if (Pcube.ITS_OR_THAT.containsMatchIn(amount)) return null
+        val number = context.value(amount, exiledCard) ?: return null
+        val target = context.target(Filters.slotName(noun), Filters.noun(noun) ?: return null)
+        return listOf(Step.Do(Effect.PutCounters(target, counter, number)))
+    }
+
+    /** pcube chunk 04: how many "creature blocking it" counts, "it" being [it]: only the creatures blocking that object (CR 509.1g), not one that has
+     * left combat since (CR 506.4); null for any other [phrase]. */
+    private fun countBlocking(phrase: String, it: Objects): Value? = Pcube.BLOCKING_IT.matchEntire(phrase)?.let { m ->
+        Filters.noun(m.groupValues[1])?.let { noun -> Value.Count(Objects.Each(Filters.all(noun, ObjectFilter.Blocking(it)))) }
     }
 
     /** pcube: sentences that change or add to the steps before them; wordings in [Pcube]. */
@@ -21707,7 +21732,12 @@ internal class Sentences(
                 Step.Choose(arcanum.api.Choice.Objects(filter, min = Value.Fixed(0), max = Value.Fixed(1)), bind = "chosen", chooser = Players.You),
                 Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Exile), untilLeaves = Objects.Self)))
         }
-        EXILED_TO_HAND.matchEntire(sentence)?.let { return listOf(Step.Do(Effect.Move(exiledCard ?: return null, Destination(Zone.Hand)))) }
+        // pcube chunk 04: The Aesir Escape Valhalla, also "Return this Saga and the exiled card to their owner's hand.": both at once, each to its
+        // own owner's hand (CR 400.3)
+        EXILED_TO_HAND.matchEntire(sentence)?.takeIf { it.groupValues[1].isEmpty() || isSelf(it.groupValues[1]) }?.let { m ->
+            val card = exiledCard ?: return null
+            return listOf(Step.Do(Effect.Move(if (m.groupValues[1].isEmpty()) card else Objects.Union(listOf(Objects.Self, card)), Destination(Zone.Hand))))
+        }
         EXILED_OWNER_CREATES.matchEntire(sentence)?.let { m ->
             val exiled = exiledCard ?: return null
             val (count, token) = Tokens.spec(m.groupValues[1]) ?: return null
@@ -27114,7 +27144,7 @@ internal class Sentences(
         val TARGET_REVEALS_HAND_YOU_CHOOSE = Regex("""(Target opponent|That player) reveals their hand and you choose an? (.+) from it\.""")
         val MAY_EXILE_FROM_IT_UNTIL_LEAVES = Regex("""You may exile an? (.+) from it until (.+) leaves the battlefield\.""")
         val YOU_MAY_PLAY_EXILED_FREE = Regex("""[Yy]ou may (play|cast) the exiled card without paying its mana cost\.""")
-        val EXILED_TO_HAND = Regex("""(?:Return|Put) the exiled card (?:to|into) its owner's hand\.""")
+        val EXILED_TO_HAND = Regex("""(?:Return|Put) (?:(.+) and )?the exiled card (?:to|into) (?:its|their) (?:owner's|owners') hands?\.""")
         val EXILED_OWNER_CREATES = Regex("""The exiled card's owner creates (.+ tokens?)\.""")
         val UP_TO_ONE_TARGET = Regex("""(Exile|Destroy) up to one (other )?target (.+)\.""")
         val DAMAGE_EQUAL_TO_POWER = Regex("""(.+) deals damage equal to its power to any target\.""")
@@ -28064,7 +28094,8 @@ internal class Sentences(
             val asCast = Neo.YOU_CONTROLLED_AS_YOU_CAST.matchEntire(m.groupValues[4])
             val count = if (asCast != null) Value.AsCast(Value.Count(Filters.objects(asCast.groupValues[1] + " you control") ?: return null))
                 // znr chunk 06: also "for each creature in your party" (a number, not objects, CR 700.8a)
-                else Filters.objects(m.groupValues[4])?.let { Value.Count(it) } ?: perEach(m.groupValues[4]) ?: return null
+                // pcube chunk 04: also "for each creature blocking it"
+                else countBlocking(m.groupValues[4], it) ?: Filters.objects(m.groupValues[4])?.let { Value.Count(it) } ?: perEach(m.groupValues[4]) ?: return null
             fun times(n: Int) = if (n == 0) Value.Fixed(0) else if (n == 1) count else Value.Times(count, n)
             return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.ModifyPowerToughness(times(m.groupValues[2].toInt()), times(m.groupValues[3].toInt()))),
                 Affected.Objects(it), arcanum.api.Duration.EndOfTurn)))

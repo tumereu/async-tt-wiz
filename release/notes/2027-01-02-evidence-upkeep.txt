@@ -1,0 +1,1 @@
+3: A cumulative upkeep paid by collecting evidence is now paid in full or not at all.

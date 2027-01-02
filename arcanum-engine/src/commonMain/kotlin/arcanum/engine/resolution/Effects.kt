@@ -3050,13 +3050,21 @@ internal object Effects {
                 if (graveyard.sumOf { e.property(property, it) } < needed) scope.bind(bind, NamedValue.Objects(emptyList()))
                 else {
                     val chosen = act.chooseReaching(scope.actor, scope.self, graveyard, if (needed > 0) 1 else 0,
-                        arcanum.api.Total(property, arcanum.api.Value.Fixed(needed)), "Exile to collect evidence $needed")
-                    val moved = Actions.moveTo(act, cause, chosen, Zone.Exile)
-                    scope.bind(bind, NamedValue.Objects(chosen.mapNotNull { moved[it] }))
-                    act.record(Change.Happened(GameEvent.KeywordActionDone(KeywordActionKind.CollectEvidence, scope.actor)))
+                        arcanum.api.Total(property, arcanum.api.Value.Fixed(needed)), evidenceText(needed))
+                    collected(scope, chosen, bind)
                 }
             }
         }
+    }
+
+    // cr 68
+    internal fun evidenceText(needed: Int): String = "Exile to collect evidence $needed"
+
+    /** The actor collects evidence by exiling [chosen] (CR 701.59a), named [bind]. */
+    internal fun collected(scope: Scope, chosen: List<ObjectId>, bind: String?) {
+        val moved = Actions.moveTo(scope.act, scope.cause, chosen, Zone.Exile)
+        scope.bind(bind, NamedValue.Objects(chosen.mapNotNull { moved[it] }))
+        scope.act.record(Change.Happened(GameEvent.KeywordActionDone(KeywordActionKind.CollectEvidence, scope.actor)))
     }
 
     /** CR 701.44a: [controller] reveals their top card; a land goes to their hand, otherwise a +1/+1 counter on [explorer] (none if it has left, CR

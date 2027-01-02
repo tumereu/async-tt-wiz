@@ -37,7 +37,10 @@ internal class CardList(val code: String, val groups: List<CardGroup>) {
     }
 
     companion object {
-        fun file(code: String) = File(ParserToolPaths.setPlans, "$code/names.txt")
+        fun file(code: String): File = file(File(ParserToolPaths.setPlans, code))
+
+        /** The names of the list planned in the folder [plan]. */
+        fun file(plan: File): File = File(plan, "names.txt")
 
         /** The card list [code] names, or null when it has none (a set). */
         fun of(code: String): CardList? = file(code).takeIf { it.isFile }?.let { parse(code, it.readLines()) }

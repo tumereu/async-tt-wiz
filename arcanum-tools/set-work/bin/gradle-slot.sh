@@ -3,10 +3,11 @@
 # once than its memory takes. Shared by every checkout on this machine through $ATW_LOCKS (default
 # ~/projects/atw-cache/locks). Waits up to 3 hours.
 # Room is counted in memory, not in a number of builds: a build asks for its peak, $need GB (see below), and starts when
-# that plus what the running ones asked for fits $L/build-memory-gb (default 32), and that plus what the build cgroup
+# that plus what the running ones asked for fits $L/build-memory-gb (default 28), and that plus what the build cgroup
 # really uses fits the cgroup's cap ($cap). The first is more than the cap because peaks are short and seldom meet: two
-# large builds side by side, each peaking at 10-12 GB, used 13 GB on average and 20 at most (2027-01-02). It starts in
-# one of 4 slots ($L/heavy-<n>.lock, held while it runs; $L/heavy-<n>.need says what it asked for).
+# large builds side by side, each peaking at 10-12 GB, used 13 GB on average and 20 at most; a small one beside them cost
+# the merge gate its compiler within the hour (2027-01-02), so that no longer fits. It starts in one of 4 slots
+# ($L/heavy-<n>.lock, held while it runs; $L/heavy-<n>.need says what it asked for).
 # Waiters take turns by their tickets in $L/queue, oldest first; the merge gate (one at a time, under the merge lock) is
 # always first. Every caller gets the same limits: when each brought its own (ARCANUM_GRADLE_SLOTS, now ignored), a
 # waiter that could only try taken slots held up everyone behind it for hours with other slots free (2027-01-01).
@@ -30,7 +31,7 @@ L=${ATW_LOCKS:-$HOME/projects/atw-cache/locks}
 Q=$L/queue
 mkdir -p "$Q"
 slots=4
-total=$(cat "$L/build-memory-gb" 2>/dev/null); [[ $total =~ ^[1-9][0-9]*$ ]] || total=32
+total=$(cat "$L/build-memory-gb" 2>/dev/null); [[ $total =~ ^[1-9][0-9]*$ ]] || total=28
 cap=24
 poll=${ATW_SLOT_POLL:-5} stall=${ATW_BUILD_STALL:-1800}
 begin=$SECONDS; end=$((SECONDS + 10800))
@@ -51,6 +52,7 @@ for a in "$@"; do
   esac
 done
 ((filtered)) && suite=0
+((suite)) && need=14 # its four test JVMs: 13.3 GB in the merge gate (2027-01-02)
 case " $* " in *" help "|*" checkFeatureCatalog ") [[ " $* " == *" :"* ]] || need=3 ;; esac # these compile nothing
 ((filtered)) || case " $* " in *:arcanum-parser:jvmTest*|*:arcanum-engine:jvmTest*) need=12 heap=7g ;; esac
 ((need <= total)) || need=$total
@@ -176,7 +178,11 @@ working() { # a test JVM, or a tool the build started, is running: silence is no
   return 1
 }
 watch_output() { # stops the build when it hangs
-  while sleep $((stall > 120 ? 60 : 1)); do
+  local p
+  while sleep $((stall > 120 ? 10 : 1)); do
+    # When memory runs out, the kernel should kill a lane's build before the merge gate's: lanes' daemons are marked for it
+    # (oom_score_adj 500), and the slot's Gradle daemon the gate takes over can be a lane's.
+    [ -z "$order" ] || for p in $(daemons "$slot"); do echo 0 >"/proc/$p/oom_score_adj"; done
     (($(date +%s) - $(stat -c %Y "$out") < stall)) && continue
     working && continue
     : >"$out.hung"

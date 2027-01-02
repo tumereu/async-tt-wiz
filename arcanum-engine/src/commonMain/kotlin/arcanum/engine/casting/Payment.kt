@@ -1061,9 +1061,10 @@ internal object Payment {
             divided = plan.item.divided + plan.wholeShares(), timestamp = s.nextTimestamp(), cast = null)
         // CR 702.47a: the spliced cards are revealed (and stay so until the spell leaves the Stack, CR 701.20a: [REVEALED_FOR_COST])
         if (plan.spliced.isNotEmpty()) recorder.record(Change.Happened(GameEvent.Revealed(plan.player, plan.spliced.map { it.card })))
-        // CR 601.2i: the spell becomes cast
-        recorder.record(Change.StackItemAdded(item, null, listOf(Meaning.Cast)), targeting = plan.snap)
+        // CR 601.2i: the spell becomes cast; cr 68, CR 611.2f: with what an effect gives the next spell, so its "when you cast this spell" abilities
+        // (storm, cascade) trigger
         NextSpells.useUp(recorder, id)
+        recorder.record(Change.StackItemAdded(item, null, listOf(Meaning.Cast)), targeting = plan.snap)
         arcanum.engine.prepare.Prepare.onCast(recorder, id) // fra: CR 723.3c
         // CR 700.14: each player's own mana counts for them, an assisting player's too
         spentOnSpells(recorder, plan.player, own.size)

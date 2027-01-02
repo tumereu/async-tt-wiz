@@ -185,7 +185,8 @@ internal object Targeting {
         return when (val m = applied.mechanic) {
             is Mechanic.CantBeTargeted -> spellMatches(e, m.by, controller, source, item, pendingKind) &&
                 (m.fromSource == null || (source != null && e.matches(m.fromSource!!, source)))
-            is Mechanic.Protection -> source != null && e.matches(m.from, source)
+            is Mechanic.Protection -> source != null && e.matches(m.from, source) ||
+                arcanum.engine.casting.Targets.fromPlayers(m.from)?.let { spellMatches(e, it, controller, source, item, pendingKind) } == true
             else -> false
         }
     }

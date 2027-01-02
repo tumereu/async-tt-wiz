@@ -48075,10 +48075,9 @@ internal class Sentences(
             val last = steps.lastOrNull() as? Step.Do ?: return@let
             val move = last.effect as? Effect.Move ?: return@let
             if (move.to.zone != Zone.Exile) return@let
-            val bind = move.postBind ?: "exiled"
             val objects = Filters.objects(m.groupValues[1].replaceFirstChar { it.lowercase() }) ?: return@let
-            return steps.dropLast(1) + Step.Do(move.copy(postBind = bind)) +
-                ltrUntilEndOfTurn(objects, Mechanic.GainAbilities(listOf(arcanum.api.Keyword.Protection(ObjectFilter.Shares(arcanum.api.SharedQuality.Color, Objects.Bound(bind))))))
+            // cr 68: "that creature" is the permanent as it last was on the battlefield, not the card in exile (a face-down one was colorless)
+            return steps + ltrUntilEndOfTurn(objects, Mechanic.GainAbilities(listOf(arcanum.api.Keyword.Protection(ObjectFilter.Shares(arcanum.api.SharedQuality.Color, move.objects)))))
         }
         // ltr chunk 06: "Draw two cards. If the sacrificed creature was legendary, draw three cards instead." (the additional cost's creature as it last
         // existed, CR 608.2h)

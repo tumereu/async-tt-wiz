@@ -155,6 +155,15 @@ internal object Targets {
         }
     }
 
+    // cr 68
+    /** The players a protection ability [from] them names ("protection from each of your opponents"), as whose spells and abilities it keeps off, whoever
+     * controls an ability's source (CR 702.16k, 113.8); null for any other quality. */
+    fun fromPlayers(from: ObjectFilter): ObjectFilter? = when (from) {
+        is ObjectFilter.ControlledBy -> from
+        is ObjectFilter.Or -> from.any.mapNotNull(::fromPlayers).takeIf { it.isNotEmpty() }?.let { ObjectFilter.Or(it) }
+        else -> null
+    }
+
     fun protectedFrom(snap: Snapshot, ref: TargetRef, item: ObjectId, source: ObjectId?): Boolean {
         val mechanics = when (ref) {
             is TargetRef.Object -> snap.view[ref.id]?.mechanics.orEmpty()
@@ -171,7 +180,7 @@ internal object Targets {
             val e = snap.evaluator(applied.controller, self = applied.source ?: (ref as? TargetRef.Object)?.id, names = applied.names)
             when (val m = applied.mechanic) {
                 is Mechanic.CantBeTargeted -> e.matches(m.by, item) && (m.fromSource == null || e.matches(m.fromSource!!, sourceObject))
-                is Mechanic.Protection -> e.matches(m.from, sourceObject)
+                is Mechanic.Protection -> e.matches(m.from, sourceObject) || fromPlayers(m.from)?.let { e.matches(it, item) } == true
                 else -> false
             }
         }

@@ -1,6 +1,7 @@
 package arcanum.parser.sets.pcube
 
 import arcanum.api.Ability
+import arcanum.api.AbilityLabel
 import arcanum.api.ActivationRules
 import arcanum.api.Affected
 import arcanum.api.CardType
@@ -241,3 +242,17 @@ val enchantedPlayer: Players = Players.AttachedTo(Objects.Self)
 fun equip(cost: String): Keyword = Keyword.Equip(manaCost(cost))
 /** The creature this Equipment is attached to ("equipped creature", CR 301.5a). */
 val equipped: Objects = Objects.AttachedTo(Objects.Self)
+
+// ---- pcube chunk 03
+
+/** "surveil N" (CR 701.25a) */
+fun surveil(count: Int): Step = Step.Do(Effect.Surveil(Players.You, n(count)))
+
+// ---- pcube chunk 04
+
+/** "Power-up — [cost]: [effect]" (CR 702.193a): the label adds "activate only once" and the cost reduction. */
+fun powerUp(cost: String, vararg steps: Step): Ability =
+    Ability.Activated(manaCost(cost), Instructions(steps = steps.toList()), anyTime, label = AbilityLabel.PowerUp)
+/** A Saga's chapter ability (CR 715.2b). */
+fun chapter(number: Int, vararg steps: Step, targets: List<TargetSlot> = emptyList()): Ability =
+    Ability.Triggered(Trigger.Chapter(listOf(number)), Instructions(targets = targets, steps = steps.toList()))

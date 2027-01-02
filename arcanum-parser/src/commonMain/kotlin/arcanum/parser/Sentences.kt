@@ -4404,6 +4404,10 @@ internal class Sentences(
         is EventPattern.Block -> Objects.EventObject(if (event.perAttacker && event.attacker !is ObjectFilter.Is) EventRole.OtherCombatant else EventRole.Object)
         is EventPattern.BecomesBlocked -> Objects.EventObject(if (event.perBlocker && event.blocker !is ObjectFilter.Is) EventRole.OtherCombatant else EventRole.Object)
         is EventPattern.Damage -> Objects.EventObject(damageThatRole(event))
+        // pcube chunk 02: a step has no object: in "At the beginning of the upkeep of enchanted creature's controller, … that creature" it is the enchanted
+        // one (pcube sweep: in its modes too)
+        is EventPattern.StepBegins -> if (event.whose == PlayerFilter.Is(Players.ControllerOf(Objects.AttachedTo(Objects.Self)))) Objects.AttachedTo(Objects.Self)
+            else Objects.EventObject(EventRole.Object)
         else -> Objects.EventObject(role = EventRole.Object)
     }
 
@@ -5316,7 +5320,8 @@ internal class Sentences(
         context.difference = conditionDifference // afr
         // chunk 25
         context.event = event
-        context.it = event?.let { if (it is EventPattern.ZoneChange) Objects.EventObject(arcanum.api.EventRole.After) else Objects.EventObject(role = EventRole.Object) }
+        // pcube fixes: a discarded card is the new object where it went too ("When … causes you to discard this card, return it to your hand", CR 400.7e, 701.9a)
+        context.it = event?.let { if (it is EventPattern.ZoneChange || it is EventPattern.Discard) Objects.EventObject(arcanum.api.EventRole.After) else Objects.EventObject(role = EventRole.Object) }
         // chunk 30: a step has no object, so "it" is this object ("return it to your hand")
         if (event is EventPattern.StepBegins || event is EventPattern.Expend) context.it = Objects.Self
         // ltr chunk 12: a scry has no object ("Whenever you scry, if Thranduil is tapped, you may untap it"): it is this object
@@ -5348,9 +5353,6 @@ internal class Sentences(
         if (stateTriggerSelf) context.it = Objects.Self // fdn
         // chunk 20
         context.that = that
-        // pcube chunk 02: a step has no object: "At the beginning of the upkeep of enchanted creature's controller, … that creature": the enchanted one
-        if (event is EventPattern.StepBegins && that is Objects.EventObject && event.whose == PlayerFilter.Is(Players.ControllerOf(Objects.AttachedTo(Objects.Self))))
-            context.that = Objects.AttachedTo(Objects.Self)
         // ogw fixes: "Whenever you cast a spell that targets only a single creature, … that creature": the one it targeted as it was cast, not the spell
         namedTarget(event, text)?.let { if (it != Objects.Self) context.that = it; context.it = it }
         // lci chunk 04: what "it" names, given by the caller (the card a reflexive trigger's "this way" discarded)
@@ -5384,6 +5386,14 @@ internal class Sentences(
                         steps.clear(); steps += cleft
                         context.previous = targetsFrom to stepsFrom
                         continue
+                    }
+                    // pcube sweep: "that creature" is the one the sentences before named, where the trigger has no other object
+                    val thatNamed = thatNamedBefore(all, index, that, context)
+                    if (thatNamed != null) {
+                        context.that = thatNamed
+                        // some readers take "that creature" from "it": so is it too, unless the sentence says "it" first
+                        val said = THAT_PERMANENT.find(sentence)?.range?.first ?: 0
+                        if (!IT_OR_ITS.containsMatchIn(sentence.substring(0, said))) context.it = thatNamed
                     }
                     // hou sweep: "that creature" of a later sentence is the one just picked, not the trigger's own object
                     val aboutPicked = if (saysPicked(sentence, steps, context)) context.it to context.that else null
@@ -5420,6 +5430,10 @@ internal class Sentences(
                         if (put != null) {
                             if (context.it == put) context.it = aboutPut.first
                             if (context.that == put) context.that = aboutPut.second
+                        }
+                        if (thatNamed != null) {
+                            if (context.it == thatNamed) context.it = itBefore
+                            if (context.that == thatNamed) context.that = that
                         }
                         context.manifested = null
                         // "Return that creature to your hand at the beginning of the next end step.": [afterMove] names what the move put there itself
@@ -5738,6 +5752,20 @@ internal class Sentences(
             else -> false
         }
         else -> false
+    }
+
+    /** pcube sweep: what "that creature" (or another kind of permanent) in the sentence at [index] of [all] names when the ability has no object of its own it
+     * could be: a step has none, and in a trigger about this object it is never this object, which is "this creature" or "it" (CR 608.2c). The object the
+     * sentences before named as "it" ("Reveal the top card of your library. If it's a creature card, put it onto the battlefield. That creature gains
+     * haste …"), or the enchanted or equipped permanent the sentence before was about ("Untap equipped creature. That creature gains vigilance …", also in
+     * an activated ability). [that]: what it names otherwise; null: leave it so, as with a target or a trigger about another object. */
+    private fun thatNamedBefore(all: List<String>, index: Int, that: Objects?, context: Context): Objects? {
+        if (index == 0 || context.that != that || !THAT_PERMANENT.containsMatchIn(all[index]) || context.targets.any { it.what is TargetKind.Objects }) return null
+        val triggered = that is Objects.EventObject && (context.event is EventPattern.StepBegins || onlyThisNamed(context))
+        val activated = that == null && context.event == null && !isSpell
+        if (!triggered && !activated) return null
+        if (triggered && (context.it is Objects.Bound || context.it == Objects.AttachedTo(Objects.Self))) return context.it
+        return Objects.AttachedTo(Objects.Self).takeIf { namesOnlyAttached(all[index - 1]) }
     }
 
     /** rvr chunk 07: a delayed trigger returning "the exiled card" that this same ability exiled holds the card as a bound object (CR 603.7c),
@@ -6448,11 +6476,9 @@ internal class Sentences(
         // mid chunk 06: "Put a number of ember counters on this creature equal to the amount of mana spent to cast that spell." (the number as it
         // resolves; the spell the trigger is about, CR 601.2h, 122.1)
         // ths chunk 06c: also "on it", the object "it" names as in "Put a +1/+1 counter on it."
-        Mid.PUT_NUMBER_OF_COUNTERS_EQUAL_TO.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[2]) || it.groupValues[2] == "it" }?.let { m ->
-            val kind = Counters.kind(m.groupValues[1]) ?: return null
-            val on = if (m.groupValues[2] != "it") Objects.Self
-                else context.it ?: Objects.Self.takeIf { context.event == null && context.targets.isEmpty() && !isSpell } ?: return null
-            return listOf(Step.Do(Effect.PutCounters(on, kind, context.value(m.groupValues[3]) ?: return null)))
+        // pcube chunk 04: also "on target creature you control"
+        Mid.PUT_NUMBER_OF_COUNTERS_EQUAL_TO.matchEntire(sentence)?.let { m ->
+            putNumberOfCounters(m.groupValues[1], m.groupValues[2], m.groupValues[3], context)?.let { return it }
         }
         // mid chunk 06: "Then if this creature has seven or more ember counters on it, remove them and transform this creature." (every counter of
         // that kind, then the rest; checked as this part of the ability resolves, CR 608.2c)
@@ -7272,6 +7298,33 @@ internal class Sentences(
         return null
     }
 
+    /** mid chunk 06: "Put a number of [kind] counters on [on] equal to [amount].": on this object, "it" or, pcube chunk 04, a target. The number is
+     * counted once, as the instruction is followed (CR 608.2h). */
+    private fun putNumberOfCounters(kind: String, on: String, amount: String, context: Context): List<Step>? {
+        val counter = Counters.kind(kind) ?: return null
+        val noun = on.removePrefix("target ")
+        if (noun == on) {
+            val objects = when {
+                isSelf(on) -> Objects.Self
+                on == "it" -> context.it ?: Objects.Self.takeIf { context.event == null && context.targets.isEmpty() && !isSpell }
+                else -> null
+            } ?: return null
+            return listOf(Step.Do(Effect.PutCounters(objects, counter, context.value(amount, exiledCard) ?: return null)))
+        }
+        // pcube chunk 04: The Aesir Escape Valhalla, "on target creature you control equal to the mana value of the exiled card" (CR 607.2a). An "its" or
+        // "that" in the number could mean the target: unread rather than misread. The slot is added last, so giving up leaves none behind
+        if (Pcube.ITS_OR_THAT.containsMatchIn(amount)) return null
+        val number = context.value(amount, exiledCard) ?: return null
+        val target = context.target(Filters.slotName(noun), Filters.noun(noun) ?: return null)
+        return listOf(Step.Do(Effect.PutCounters(target, counter, number)))
+    }
+
+    /** pcube chunk 04: how many "creature blocking it" counts, "it" being [it]: only the creatures blocking that object (CR 509.1g), not one that has
+     * left combat since (CR 506.4); null for any other [phrase]. */
+    private fun countBlocking(phrase: String, it: Objects): Value? = Pcube.BLOCKING_IT.matchEntire(phrase)?.let { m ->
+        Filters.noun(m.groupValues[1])?.let { noun -> Value.Count(Objects.Each(Filters.all(noun, ObjectFilter.Blocking(it)))) }
+    }
+
     /** pcube: sentences that change or add to the steps before them; wordings in [Pcube]. */
     private fun pcubeModify(sentence: String, steps: List<Step>, context: Context): List<Step>? {
         // pcube chunk 02: "Each opponent attacking that player does the same.": your opponents who, as this resolves, control a creature attacking
@@ -7289,6 +7342,10 @@ internal class Sentences(
             } ?: return null
             return steps + Step.Do(same)
         }
+        // pcube chunk 03: "You may planeswalk.": only in a Planechase game (CR 701.31a, 901.3), which no game here is. An impossible option can't be
+        // chosen (CR 608.2d), so there is nothing to ask and nothing happens: no step. Only after other instructions, and only this whole sentence:
+        // "planeswalk" alone stays unread
+        if (sentence == Pcube.YOU_MAY_PLANESWALK && steps.isNotEmpty()) return steps.toList()
         return null
     }
 
@@ -19020,12 +19077,13 @@ internal class Sentences(
     /** m13 sweep: the equipped or enchanted creature, when it is the one object [text] names, so that an "it" after it is that creature (CR 608.2c) and not this
      * Equipment or Aura, nor (m13 fixes) the object a trigger is about ("Whenever another creature you control dies, put a +1/+1 counter on equipped creature. It
      * gains trample until end of turn."), unless [text] names that one too ("... and untap that creature") or [next], what follows, asks what it was ("If it was
-     * a Goblin, ..."); [targetsFrom]: how many targets were named before [text]. */
+     * a Goblin, ..."); [targetsFrom]: how many targets were named before [text]. pcube fixes: also when "it" already is that creature, as reading [text] may leave
+     * it, for a caller reading what follows on its own ("Untap enchanted permanent. When you do, it gains vigilance until end of turn."). */
     private fun attachedNamed(text: String, context: Context, targetsFrom: Int, next: String? = null): Objects? {
         val moved = (context.event as? EventPattern.ZoneChange)?.objects
         val attached = Objects.AttachedTo(Objects.Self)
         val unnamed = when (context.it) {
-            null, Objects.Self -> true
+            null, Objects.Self, attached -> true
             is Objects.EventObject -> moved == ObjectFilter.Is(Objects.Self) ||
                 moved != ObjectFilter.Is(attached) && !M13.NAMES_TRIGGER_OBJECT.containsMatchIn(text) && next?.let { M13.ASKS_WHAT_IT_WAS.containsMatchIn(it) } != true
             else -> false
@@ -19034,8 +19092,9 @@ internal class Sentences(
     }
 
     /** m13 sweep: whether [text] names the equipped or enchanted creature and neither a target, this object nor an "it"; m13 fixes: not in a quoted
-     * ability, whose equipped creature is another object's ('Create ... an Equipment token with "Equipped creature gets +1/+1."'). */
-    private fun namesOnlyAttached(text: String): Boolean = !isSpell && Ltr.NAMES_ATTACHED.containsMatchIn(text.replace(M13.QUOTED, "")) && !TARGET_WORD.containsMatchIn(text) &&
+     * ability, whose equipped creature is another object's ('Create ... an Equipment token with "Equipped creature gets +1/+1."'); pcube sweep: also an
+     * enchanted permanent, artifact, land or planeswalker. */
+    private fun namesOnlyAttached(text: String): Boolean = !isSpell && Pcube.NAMES_ATTACHED.containsMatchIn(text.replace(M13.QUOTED, "")) && !TARGET_WORD.containsMatchIn(text) &&
         !IT_WORD.containsMatchIn(text) && self.none { text.contains(it, ignoreCase = true) }
 
     /** thb fixes: "[move target X to a public zone], then [B]" where [B] says "it" or "that card": [first] with the moved card bound
@@ -21828,7 +21887,12 @@ internal class Sentences(
                 Step.Choose(arcanum.api.Choice.Objects(filter, min = Value.Fixed(0), max = Value.Fixed(1)), bind = "chosen", chooser = Players.You),
                 Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Exile), untilLeaves = Objects.Self)))
         }
-        EXILED_TO_HAND.matchEntire(sentence)?.let { return listOf(Step.Do(Effect.Move(exiledCard ?: return null, Destination(Zone.Hand)))) }
+        // pcube chunk 04: The Aesir Escape Valhalla, also "Return this Saga and the exiled card to their owner's hand.": both at once, each to its
+        // own owner's hand (CR 400.3)
+        EXILED_TO_HAND.matchEntire(sentence)?.takeIf { it.groupValues[1].isEmpty() || isSelf(it.groupValues[1]) }?.let { m ->
+            val card = exiledCard ?: return null
+            return listOf(Step.Do(Effect.Move(if (m.groupValues[1].isEmpty()) card else Objects.Union(listOf(Objects.Self, card)), Destination(Zone.Hand))))
+        }
         EXILED_OWNER_CREATES.matchEntire(sentence)?.let { m ->
             val exiled = exiledCard ?: return null
             val (count, token) = Tokens.spec(m.groupValues[1]) ?: return null
@@ -22992,6 +23056,10 @@ internal class Sentences(
                     counted = damage?.let { reflexive.copy(steps = listOf(Step.Do(it.copy(amount = Value.Count(Objects.Bound(anyNumber.bind)))))) } ?: reflexive
                     if (counted.steps.toString().contains("EventAmount")) return@let
                 }
+                // pcube fixes: one chosen untapped already, or whose stun counter was removed instead, wasn't untapped (CR 701.26b, 603.2g)
+                ((first.lastOrNull() as? Step.Do)?.effect as? Effect.Untap)?.let { onlyWhenDone(it) }?.let { (action, happened) ->
+                    return first.dropLast(1) + action + Step.If(happened, then = listOf(reflexiveTrigger(reflexive, m.groupValues[3])))
+                }
                 return first + Step.If(arcanum.api.Condition.NonEmpty(anyNumber.bind), then = listOf(reflexiveTrigger(counted, m.groupValues[3])))
             }
             // mom sweep: likewise after moving "up to N" targets ("Return up to one target creature card … When you do"): none chosen, none
@@ -23027,6 +23095,10 @@ internal class Sentences(
             }
             if (done != null) return first.dropLast(1) + done.first +
                 Step.If(arcanum.api.Condition.NonEmpty(done.second), then = listOf(reflexiveTrigger(reflexive, m.groupValues[3])))
+            // pcube fixes: likewise "Untap enchanted permanent. When you do, …" of what was untapped already (CR 701.26b), and the others there
+            (first.lastOrNull() as? Step.Do)?.let { onlyWhenDone(it.effect) }?.let { (action, happened) ->
+                return first.dropLast(1) + action + Step.If(happened, then = listOf(reflexiveTrigger(reflexive, m.groupValues[3])))
+            }
             return first + reflexiveTrigger(reflexive, m.groupValues[3])
         }
         // blb chunk 09: "you may cast target instant or sorcery card with mana value equal to the number of coin counters on this
@@ -27265,7 +27337,7 @@ internal class Sentences(
         val TARGET_REVEALS_HAND_YOU_CHOOSE = Regex("""(Target opponent|That player) reveals their hand and you choose an? (.+) from it\.""")
         val MAY_EXILE_FROM_IT_UNTIL_LEAVES = Regex("""You may exile an? (.+) from it until (.+) leaves the battlefield\.""")
         val YOU_MAY_PLAY_EXILED_FREE = Regex("""[Yy]ou may (play|cast) the exiled card without paying its mana cost\.""")
-        val EXILED_TO_HAND = Regex("""(?:Return|Put) the exiled card (?:to|into) its owner's hand\.""")
+        val EXILED_TO_HAND = Regex("""(?:Return|Put) (?:(.+) and )?the exiled card (?:to|into) (?:its|their) (?:owner's|owners') hands?\.""")
         val EXILED_OWNER_CREATES = Regex("""The exiled card's owner creates (.+ tokens?)\.""")
         val UP_TO_ONE_TARGET = Regex("""(Exile|Destroy) up to one (other )?target (.+)\.""")
         val DAMAGE_EQUAL_TO_POWER = Regex("""(.+) deals damage equal to its power to any target\.""")
@@ -28215,7 +28287,8 @@ internal class Sentences(
             val asCast = Neo.YOU_CONTROLLED_AS_YOU_CAST.matchEntire(m.groupValues[4])
             val count = if (asCast != null) Value.AsCast(Value.Count(Filters.objects(asCast.groupValues[1] + " you control") ?: return null))
                 // znr chunk 06: also "for each creature in your party" (a number, not objects, CR 700.8a)
-                else Filters.objects(m.groupValues[4])?.let { Value.Count(it) } ?: perEach(m.groupValues[4]) ?: return null
+                // pcube chunk 04: also "for each creature blocking it"
+                else countBlocking(m.groupValues[4], it) ?: Filters.objects(m.groupValues[4])?.let { Value.Count(it) } ?: perEach(m.groupValues[4]) ?: return null
             fun times(n: Int) = if (n == 0) Value.Fixed(0) else if (n == 1) count else Value.Times(count, n)
             return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.ModifyPowerToughness(times(m.groupValues[2].toInt()), times(m.groupValues[3].toInt()))),
                 Affected.Objects(it), arcanum.api.Duration.EndOfTurn)))
@@ -37948,6 +38021,52 @@ internal class Sentences(
         return Step.If(only.condition, then = listOf(Step.Do(Effect.ReflexiveTrigger(reflexive))))
     }
 
+    /** pcube fixes: an instructed action that changes nothing when it can't be done to what it names, and how what follows asks whether it was:
+     * tapping what isn't untapped or untapping what isn't tapped (CR 701.26a, b), destroying what is indestructible (CR 702.12b), transforming what
+     * can't transform (CR 701.27d), removing counters there are none of (CR 609.3), attaching to what it is attached to already (CR 701.3b), dealing
+     * damage that is 0, all prevented or dealt to something else instead (CR 120.8, 615.6, 614.9), a fight without both creatures (CR 701.14b; one whose
+     * damage is prevented was still fought). Nothing done is no event, and a prevented or replaced one never happened (CR 603.2g, 614.6), so "When you do"
+     * doesn't trigger (CR 603.12), also after "you may": unlike "If you do", it doesn't ask what was chosen (CR 118.12). Null for any other action, and for one on all of a group ("untap all creatures
+     * you control"), which is carried out however many there were to do it to (CR 118.12, 608.2f). */
+    private fun onlyWhenDone(effect: Effect): Pair<Step, arcanum.api.Condition>? {
+        val name = "done this way"
+        fun some(named: String): arcanum.api.Condition = arcanum.api.Condition.NonEmpty(named)
+        return when (effect) {
+            is Effect.Tap -> if (allOfAGroup(effect.objects)) null else (effect.bind ?: name).let { Step.Do(effect.copy(bind = it)) to some(it) }
+            is Effect.Untap -> if (allOfAGroup(effect.objects)) null else (effect.bind ?: name).let { Step.Do(effect.copy(bind = it)) to some(it) }
+            is Effect.Destroy -> if (allOfAGroup(effect.objects)) null else (effect.postBind ?: name).let { Step.Do(effect.copy(postBind = it)) to some(it) }
+            is Effect.Transform -> if (allOfAGroup(effect.objects)) null else (effect.bind ?: name).let { Step.Do(effect.copy(bind = it)) to some(it) }
+            is Effect.RemoveCounters -> if (!effect.distributed && allOfAGroup(effect.objects)) null else (effect.bind ?: name).let {
+                Step.Do(effect.copy(bind = it)) to arcanum.api.Condition.Compare(Value.Bound(it), arcanum.api.Comparison.AtLeast, Value.Fixed(1)) }
+            is Effect.DealDamage -> if (effect.parts.any { part -> part.to.objects?.let(::allOfAGroup) == true }) null else (effect.postBind ?: name).let {
+                Step.Do(effect.copy(postBind = it)) to anyDealtDamage(effect.parts.map { part -> part.to }, it) }
+            is Effect.Attach, is Effect.Fight ->
+                Step.Pay(steps = listOf(Step.Do(effect)), payer = Players.You, mandatory = true, bind = name) to arcanum.api.Condition.Did(name)
+            else -> null
+        }
+    }
+
+    /** pcube fixes: whether any of [meant], what an instruction deals damage to, is among what it was actually dealt to, named [dealt]
+     * ([Effect.DealDamage.postBind]): not what it was dealt to instead (CR 614.6, 614.9). */
+    private fun anyDealtDamage(meant: List<Recipients>, dealt: String): arcanum.api.Condition {
+        val conditions = meant.flatMap { to ->
+            val objects = listOfNotNull(to.objects, to.target?.let { Objects.Target(it) })
+            val players = listOfNotNull(to.players, to.target?.let { Players.Target(it) })
+            objects.map { arcanum.api.Condition.Compare(Value.Count(Objects.Where(Objects.Bound(dealt), ObjectFilter.Is(it))), arcanum.api.Comparison.AtLeast, Value.Fixed(1)) } +
+                players.map { arcanum.api.Condition.PlayerExists(PlayerFilter.And(listOf(PlayerFilter.Is(Players.Bound(dealt)), PlayerFilter.Is(it))), atLeast = 1) }
+        }
+        return conditions.singleOrNull() ?: arcanum.api.Condition.Or(conditions)
+    }
+
+    /** pcube fixes: whether [objects] are all of a group described ("all creatures you control"), not particular ones ("it", "target creature"). */
+    private fun allOfAGroup(objects: Objects): Boolean = when (objects) {
+        is Objects.Each, is Objects.AttachmentsOf -> true
+        is Objects.Where -> allOfAGroup(objects.objects)
+        is Objects.Except -> allOfAGroup(objects.base)
+        is Objects.Union -> objects.parts.any { allOfAGroup(it) }
+        else -> false
+    }
+
     /** mh3 chunk 10: whether [filter] admits only creatures ("another creature", "a nontoken creature"). */
     private fun mh3NamesCreatures(filter: ObjectFilter): Boolean = when (filter) {
         is ObjectFilter.Type -> filter == ObjectFilter.Type(CardType.Creature)
@@ -38012,10 +38131,15 @@ internal class Sentences(
                 // khm chunk 17: "you may exile another creature card from your graveyard. When you do, … shares a creature type with the exiled
                 // card": the exile names the card the reflexive trigger reads (CR 603.12, 608.2h)
                 val exiledPart = (parts.singleOrNull() as? CostPart.Exile)?.takeIf { it.postBind == null && m.groupValues[2].contains("the exiled card") }
+                // pcube fixes: "you may untap a tapped creature you control. When you do, …": not when a stun counter was removed instead (CR 122.1d, 603.2g,
+                // 614.6), as in [onlyWhenDone]; "If you do" asks only whether it was paid (CR 118.11, 118.12)
+                val untaps = parts.any { it is CostPart.UntapObjects }
                 val payParts = if (exiledPart != null) listOf(exiledPart.copy(postBind = "exiled"))
-                    else if (sacrificePart == null) parts else listOf(sacrificePart.copy(preBind = SACRIFICED))
+                    else if (sacrificePart != null) listOf(sacrificePart.copy(preBind = SACRIFICED))
+                    else parts.map { if (it is CostPart.UntapObjects) it.copy(bind = "done this way") else it }
+                val paid = arcanum.api.Condition.Did("paid")
                 return listOf(Step.Pay(Cost(payParts), bind = "paid", payer = Players.You),
-                    Step.If(arcanum.api.Condition.Did("paid"), then = listOf(reflexiveTrigger(reflexive, m.groupValues[2]))))
+                    Step.If(if (untaps) arcanum.api.Condition.And(listOf(paid, arcanum.api.Condition.NonEmpty("done this way"))) else paid, then = listOf(reflexiveTrigger(reflexive, m.groupValues[2]))))
             }
         }
         return null

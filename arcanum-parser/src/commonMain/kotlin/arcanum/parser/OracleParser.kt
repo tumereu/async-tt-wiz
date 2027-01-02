@@ -25,7 +25,7 @@ object OracleParser {
      * wording newly read, a definition shaped differently, a fix), so stored definitions made by an older parser are
      * parsed again.
      */
-    const val VERSION: Int = 442
+    const val VERSION: Int = 445
     /**
      * Every subtype the pinned Comprehensive Rules list (CR 205.3g–m, 205.3q), as the parser reads them: what a host
      * offers when a player chooses a subtype from no given list (CR 205.3m: "choose a creature type" may name any creature
@@ -536,6 +536,9 @@ object OracleParser {
             val read = if (ability is Ability.Activated) ability.copy(instructions = thatPlayerOfTheTarget(ability.instructions)) else ability
             result[i] = read.takeUnless(arcanum.api.DefinitionChecks::readsEventPlayerWithoutEvent) ?: Ability.Unparsed(raws[i])
         }
+        // pcube sweep: a step has no object (CR 603.2): a trigger on one whose "that creature" wasn't found in the text before it stays unread
+        result.indices.forEach { i -> if (raws[i].contains("at the beginning of", ignoreCase = true) && arcanum.api.DefinitionChecks.readsObjectOfStep(result[i]))
+            result[i] = Ability.Unparsed(raws[i]) }
         // A spell resolves as one object (CR 608.2b): if any of its lines can't be read, none of its spell text or
         // casting costs is automated; they stay as printed for the players.
         if (isSpell && result.any { it is Ability.Unparsed }) {

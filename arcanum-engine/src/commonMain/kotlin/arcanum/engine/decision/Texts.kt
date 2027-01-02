@@ -183,8 +183,9 @@ internal object Texts {
 
     private val PAY = Regex("""\bpay""", RegexOption.IGNORE_CASE)
 
-    /** A sentence telling what follows a choice to pay ("If you do, …", "When you do, …", "If they don't, …"; aer chunk 02: "If you pay, …"). */
-    private val FOLLOW = Regex("""^(If|When)\s+(you|they|that player)\s+(do|does|don't|doesn't|did|didn't|pay|pays)\b""")
+    /** A sentence telling what follows a choice to pay ("If you do, …", "When you do, …", "If they don't, …"; aer chunk 02: "If you pay, …"; pcube sweep:
+     * "If the player does, …"). */
+    private val FOLLOW = Regex("""^(If|When)\s+(you|they|that player|the player)\s+(do|does|don't|doesn't|did|didn't|pay|pays)\b""")
 
     /** A triggered ability's trigger condition before its first comma ("When this creature enters, "). */
     private val CONDITION = Regex("""^(When|Whenever|At)\b[^,]*,\s+""")

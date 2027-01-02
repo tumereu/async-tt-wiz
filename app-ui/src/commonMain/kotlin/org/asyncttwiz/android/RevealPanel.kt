@@ -131,6 +131,8 @@ fun RevealPanel(play: TableBoard, viewer: String, reveal: GameDevice.Reveal, nam
     if (reveal.answers != null) return PerObjectRevealPanel(play, viewer, reveal, names, dismiss)
     // STK-291: a finished vote shows its votes
     if (reveal.votes != null) return VoteResultPanel(play, viewer, reveal, names, dismiss)
+    // STK-297: piles picked at random show every player's piles and the picks
+    if (reveal.piles != null) return PilePicksPanel(play, viewer, reveal, names, dismiss)
     var hidden by remember(reveal) { mutableStateOf(false) }
     val inspector = remember(reveal) { ChoiceInspector() }
     val locate = LocalBoardLocate.current

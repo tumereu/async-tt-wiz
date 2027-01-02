@@ -1,0 +1,1 @@
+3: A creature that enters blocking or prepared now gets its own enters ability that asks for that.

@@ -104,10 +104,10 @@ fun VoteResultPanel(play: TableBoard, viewer: String, reveal: GameDevice.Reveal,
     }
 }
 
-/** A permanent voted for that the board has no card of any more (a token exiled, CR 111.7), by its [name], with its picture while the game keeps it and
- * its owner's frame ([own]: the viewer's). */
-private fun goneCard(play: TableBoard, key: String, name: String?, own: Boolean = true): ChoiceCardData {
-    val shown = name ?: org.asyncttwiz.protocol.Faults.placeholder("VotesPanel", "permanent voted for without a name", "A card", mapOf("row" to key))
+/** A permanent a panel shows ([what]: voted for) that the board has no card of any more (a token exiled, CR 111.7), by its [name], with its picture
+ * while the game keeps it and its owner's frame ([own]: the viewer's). */
+internal fun goneCard(play: TableBoard, key: String, name: String?, own: Boolean = true, what: String = "permanent voted for"): ChoiceCardData {
+    val shown = name ?: org.asyncttwiz.protocol.Faults.placeholder("VotesPanel", "$what without a name", "A card", mapOf("row" to key))
     val definition = play.definitions.firstOrNull { d -> d.definition.faces.firstOrNull()?.name == shown }?.definition
     return ChoiceCardData(key, null, shown, definition?.faces?.firstOrNull()?.tableArtwork(0)?.forTable(), true, true, own)
 }

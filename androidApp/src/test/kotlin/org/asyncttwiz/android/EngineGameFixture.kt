@@ -237,6 +237,8 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         const val VERDICT = "Ember Verdict"
         const val GOAT_GIFT = "Goat for You"
         const val BEAR_GIFT = "Bear for You"
+        /** STK-296 (Whims of the Fates' wording): each player's permanents into three piles, one of each sacrificed at random. */
+        const val CAPRICE = "Ember Caprice"
         /** STK-292 (Doomsday's wording): a free search of one's library and graveyard for five cards, the rest exiled. */
         const val WINNOWING = "Ember Winnowing"
         /** TBL-254 (Painter's Servant's wording): a free creature whose chosen colour every card is in addition to its other colours. */
@@ -480,6 +482,8 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
             "control. Exile each permanent with the most votes or tied for most votes."),
         free("goat-gift", Choices.GOAT_GIFT, "Sorcery", "Target opponent creates a 1/1 white Goat creature token."),
         free("bear-gift", Choices.BEAR_GIFT, "Sorcery", "Target opponent creates a 2/2 green Bear creature token."),
+        free("caprice", Choices.CAPRICE, "Sorcery", "Starting with you, each player separates all permanents they control into three piles. Then each " +
+            "player chooses one of their piles at random and sacrifices those permanents. (Piles can be empty.)"),
         free("winnowing", Choices.WINNOWING, "Sorcery", "Search your library and graveyard for five cards and exile the rest. Put the chosen " +
             "cards on top of your library in any order. You lose half your life, rounded up."),
         free("tinter", Choices.TINTER, "Artifact Creature — Scarecrow", "As this creature enters, choose a color.\nAll cards that aren't on the " +

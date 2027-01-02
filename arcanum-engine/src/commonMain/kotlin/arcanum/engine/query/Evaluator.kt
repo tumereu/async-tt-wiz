@@ -323,7 +323,10 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             ?: selfMemory(objects.name).takeIf { objects.name in arcanum.api.KeywordExpansions.COST_NAMES }
             // snc fixes: and, for a spell's own triggered ability while it is on the Stack ("When you cast this spell"), the spell's
             ?: ctx.self?.takeIf { objects.name in arcanum.api.KeywordExpansions.COST_NAMES }?.let { state.stackItems[it]?.names?.get(objects.name) })
-        is Objects.Remembered -> boundObjects(if (objects.ofCreator) creatorMemory(objects.key) else selfMemory(objects.key))
+        is Objects.Remembered -> remembered(objects).let { ids ->
+            if (objects.key != Objects.Remembered.EXILED && objects.key != Objects.Remembered.IMPRINTED) ids
+            else ids.filter { state.obj(it) != null || takenFromExileByThis(it) }
+        }
         // inr chunk 05: an effect that outlasts its trigger finds the event's objects by name ("it doesn't untap during its controller's
         // next untap step" after an attack trigger)
         is Objects.EventObject -> ctx.event?.objects?.filter { it.role == objects.role }?.flatMap { it.ids }
@@ -458,6 +461,22 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         is ObjectFilter.Blocking, is ObjectFilter.BlockedBy,
         is ObjectFilter.Attached, is ObjectFilter.ThisTurn, is ObjectFilter.ThisCombat -> matches(filter, id) == result
         else -> true
+    }
+
+    /** What [objects] keeps, also cards that have left exile since. */
+    private fun remembered(objects: Objects.Remembered): List<ObjectId> =
+        boundObjects(if (objects.ofCreator) creatorMemory(objects.key) else selfMemory(objects.key))
+
+    /** bng sweep, CR 608.2h: whether the spell or ability resolving is itself what moved [id], which is gone, out of exile ("Put the exiled card into your
+     * hand. You lose life equal to the exiled card's mana value."). */
+    private fun takenFromExileByThis(id: ObjectId): Boolean {
+        val item = ctx.stackItem?.id ?: return false
+        board.readingLog()
+        for (i in state.log.indices.reversed()) {
+            val change = state.log[i].change as? arcanum.engine.change.Change.ZoneChange ?: continue
+            if (change.moves.any { it.before.id == id }) return change.by?.item == item
+        }
+        return false
     }
 
     private fun boundObjects(value: NamedValue?): List<ObjectId> = when (value) {
@@ -690,7 +709,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             // "another" is neither the source nor the new object it became (CR 400.7, 603.10a): a dies trigger's "another creature card
             // from your graveyard" never offers this card
             is ObjectFilter.Not -> !matches(filter.filter, id) && !(filter.filter == IS_SELF && id in objects(Objects.SelfAfter))
-            is ObjectFilter.Is -> id in objects(filter.objects)
+            // bng sweep: a card played from exile is known as the one it was there ("Whenever you play a card exiled with this creature")
+            is ObjectFilter.Is -> id in ((filter.objects as? Objects.Remembered)?.let(::remembered) ?: objects(filter.objects))
             is ObjectFilter.Category -> when (filter.category) {
                 // dsk gaps: a copy of a card isn't a card (CR 109.1)
                 ObjectCategory.Card -> (o != null && (!o.isToken || board.testedAsCard(id)) && !o.copyOfCard) || (o == null && lki(id)?.token == false)

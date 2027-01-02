@@ -1,21 +1,25 @@
 package arcanum.parser
 
+import arcanum.api.Comparison
 import arcanum.api.Condition
 import arcanum.api.EventPattern
 import arcanum.api.Measure
 import arcanum.api.ObjectCategory
 import arcanum.api.ObjectFilter
+import arcanum.api.Objects
 import arcanum.api.PlayerFilter
 import arcanum.api.Players
+import arcanum.api.Value
 import arcanum.api.Zone
 
-/** zen: phrases read by [Conditions]: what the Traps ask about the turn so far. */
+/** zen: phrases read by [Conditions]: what the Traps ask about the turn so far and about the combat. */
 internal object ZenPhrases {
     private const val BY_AN_OPPONENT = "by a spell or ability an opponent controlled"
     private val HAD_ENTER = Regex("""an opponent had (?:an?|(\w+) or more) (.+?) enter the battlefield under their control this turn""")
     private val HAD_CARDS_PUT_INTO_GRAVEYARD = Regex("""an opponent had (\w+) or more (?:(.+) )?cards put into their graveyard from anywhere this turn""")
     private val SPELL_WAS_COUNTERED = Regex("""an? ((?:.+ )?spell) you cast this turn was countered $BY_AN_OPPONENT""")
     private val PERMANENT_WAS_DESTROYED = Regex("""an? (.+?) under your control was destroyed this turn $BY_AN_OPPONENT""")
+    private val ARE_ATTACKING = Regex("""(?:exactly (\w+)|(\w+) or more) (\w+) (?:is|are) attacking""")
 
     private val opponentControlled = ObjectFilter.ControlledBy(PlayerFilter.Opponent)
 
@@ -48,6 +52,12 @@ internal object ZenPhrases {
         PERMANENT_WAS_DESTROYED.matchEntire(text)?.let { m ->
             val noun = Filters.noun(m.groupValues[1]) ?: return null
             return happened(EventPattern.Destroyed(Filters.all(noun, ObjectFilter.ControlledBy(PlayerFilter.You)), causedBy = opponentControlled))
+        }
+        // zen chunk 04b: "exactly one creature is attacking", "four or more creatures are attacking": now, whoever or whatever each attacks (CR 508.1k, 506.4)
+        ARE_ATTACKING.matchEntire(text)?.let { m ->
+            val attackers = Filters.noun("attacking " + m.groupValues[3]) ?: return null
+            if (m.groupValues[1].isEmpty()) return Condition.Exists(attackers, atLeast = Numbers.count(m.groupValues[2]) ?: return null)
+            return Condition.Compare(Value.Count(Objects.Each(attackers)), Comparison.Equal, Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null))
         }
         return null
     }

@@ -14794,6 +14794,8 @@ internal class Sentences(
         // dka chunk 03: "If that artifact is put into a graveyard this way, this creature deals 3 damage to that artifact's controller." after "(you may)
         // destroy target artifact": if it was destroyed and put into a graveyard, a token too (CR 111.7, 608.2c); nothing when the
         // destruction was declined or didn't happen (CR 702.12b), or an effect sent it elsewhere (CR 614.6)
+        // zen chunk 04b: Kalitas, Bloodchief of Ghet, "If that creature dies this way, …": the same (CR 700.4), and "that creature" is it as it last
+        // existed (CR 608.2h)
         Dka.IF_THAT_IS_PUT_INTO_GRAVEYARD_THIS_WAY.matchEntire(sentence)?.let { m ->
             val may = steps.lastOrNull() as? Step.May
             val last = if (may != null) may.steps.singleOrNull() else steps.lastOrNull()
@@ -14801,8 +14803,12 @@ internal class Sentences(
             // "that artifact": the one target the destruction names
             val slot = (destroy.objects as? Objects.Target)?.slot?.takeIf { it.substringAfterLast(' ') == m.groupValues[1] } ?: return@let
             if (context.targets.none { it.name == slot && it.max == Value.Fixed(1) }) return@let
-            val then = effect(m.groupValues[2].replaceFirstChar { it.uppercase() }, context) ?: return@let
+            val outer = context.it
+            if (m.groupValues[2] == "dies") context.it = Objects.Bound("destroyed")
+            val then = effect(m.groupValues[3].replaceFirstChar { it.uppercase() }, context)
+            context.it = outer
             val destroyed = Step.Do(destroy.copy(preBind = "destroyed", arrivedOnly = true))
+            if (then == null) return@let
             return steps.dropLast(1) + (may?.copy(steps = listOf(destroyed)) ?: destroyed) +
                 Step.If(arcanum.api.Condition.Compare(Value.Count(Objects.Bound("destroyed")), arcanum.api.Comparison.AtLeast, Value.Fixed(1)), then = then)
         }
@@ -22223,8 +22229,8 @@ internal class Sentences(
         return raw.fold(mutableListOf()) { acc, printed ->
             // jou chunk 05: "Create a black Zombie creature token. Its power is equal to that card's power and its toughness is equal to that card's toughness.":
             // the token's own values, set as it is created (CR 111.3), so one instruction
-            if (acc.lastOrNull()?.let { it.startsWith("Create a") && it.endsWith(" creature token.") } == true && Jou.ITS_PT_EQUAL_TO_THAT_CARDS.matches(printed)) {
-                acc[acc.size - 1] = acc.last().removeSuffix(".") + " with power equal to that card's power and toughness equal to that card's toughness."
+            if (acc.lastOrNull()?.let { Jou.CREATE_A_CREATURE_TOKEN.matches(it) } == true) Jou.ITS_PT_EQUAL_TO_THAT_CARDS.matchEntire(printed)?.let { m ->
+                acc[acc.size - 1] = acc.last().removeSuffix(".") + " with power equal to that ${m.groupValues[1]}'s power and toughness equal to that ${m.groupValues[1]}'s toughness."
                 return@fold acc
             }
             // aer chunk 02: Lightning Runner, "you may pay eight {E}. If you pay, …" is "If you do, …" (CR 118.12)
@@ -27750,6 +27756,15 @@ internal class Sentences(
             return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.SetTypes(addSubtypes = listOf(arcanum.api.SubtypeRef.Literal(Subtype(subtype))))),
                 Affected.Objects(it), arcanum.api.Duration.AsLongAs(arcanum.api.Condition.ObjectMatches(it, ObjectFilter.HasCounter(kind, atLeast = 1))))))
         }
+        // zen chunk 04b: 'For as long as that land has a blaze counter on it, it has "At the beginning of your upkeep, …"' (an ability added for as long
+        // as the counter is there, CR 113.10, 611.2b; "your" is its controller, CR 109.5)
+        BlbGaps.HAS_QUOTED_FOR_AS_LONG_AS_COUNTER.matchEntire(sentence)?.let { m ->
+            val it = gapIt(context) ?: return@let
+            val kind = Counters.kind(m.groupValues[1]) ?: return@let
+            val granted = sosQuotedAbility(m.groupValues[2]) ?: return@let
+            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.GainAbilities(listOf(granted))), Affected.Objects(it),
+                arcanum.api.Duration.AsLongAs(arcanum.api.Condition.ObjectMatches(it, ObjectFilter.HasCounter(kind, atLeast = 1))))))
+        }
         // "Whenever that creature deals combat damage this turn, [effect]": a delayed trigger that triggers each time this turn
         // (CR 603.7b), about the creature named now (603.7c); "it" in it is the creature dealing the damage
         BlbGaps.WHENEVER_THAT_CREATURE_THIS_TURN.matchEntire(sentence)?.let { m ->
@@ -27985,6 +28000,7 @@ internal class Sentences(
         val TARGET_UNTIL = Regex("""(?:[Uu]p to (\w+) (?:(other) )?target|(Another )?[Tt]arget) (.+?) ((?:gets [+-]\d+/[+-]\d+ and )?(?:loses all abilities|can't be blocked|can't block|can't attack|has base power and toughness).*?|gets [+-]\d+/[+-]\d+ and loses [a-z]+|gains [a-z ,]+?) (until end of turn|until your next turn|this turn)\.""")
         // neo chunk 10: also "If it isn't a Vehicle, it has base power and toughness 4/4." (no end: for as long as the object stays, CR 611.2a)
         val IF_ITS_A_IT_ALSO = Regex("""If it(?:'s| (isn't)) an? (.+?), it (?:also )?(.+?)(?: (until end of turn|until your next turn))?\.""")
+        val HAS_QUOTED_FOR_AS_LONG_AS_COUNTER = Regex("""For as long as that (?:land|creature|permanent) has an? (\S+) counter on it, it has "([^"]+)"\.?""") // zen chunk 04b
         val TYPE_FOR_AS_LONG_AS_COUNTER = Regex("""It's an? (\S+) in addition to its other types for as long as it has an? (\S+) counter on it\.""")
         // frf chunk 04a: Arcbond: "Whenever that creature is dealt damage this turn, …"
         val WHENEVER_THAT_CREATURE_THIS_TURN = Regex("""Whenever that creature (?:deals (combat )?damage|(is dealt damage)) this turn, (.+)""")

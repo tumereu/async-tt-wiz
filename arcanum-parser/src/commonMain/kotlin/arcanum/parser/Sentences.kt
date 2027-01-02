@@ -5356,6 +5356,13 @@ internal class Sentences(
                     val aboutPut = context.it to context.that
                     context.manifested = put
                     if (put != null) { context.that = put; context.it = put }
+                    // dka sweep: "each … destroyed this way" after several such instructions is about all of them (CR 608.2c): unread rather than read as the last one's
+                    if (saysEachOfSeveral(sentence, steps)) return null
+                    // dka sweep: "unattach this Equipment. Put a +1/+1 counter on that creature.": after a sentence about this object "that creature" is still the
+                    // trigger's, also for the readers that take it from "it" (CR 608.2c), unless the sentence says "it" of this object first
+                    val triggering = context.that?.takeIf { aboutPicked == null && put == null && context.it == Objects.Self && it is Objects.EventObject &&
+                        THAT_PICKED.find(sentence)?.let { said -> !IT_OR_ITS.containsMatchIn(sentence.substring(0, said.range.first)) } == true }
+                    if (triggering != null) context.it = triggering
                     // bng fixes: "Put the exiled card into its owner's hand. You lose life equal to its mana value.": the exiled card's (CR 607.2a, 608.2c)
                     val exiledMoved = if (context.it == null || context.it == Objects.Self || context.it is Objects.EventObject) looksBackAtExiledCard(all, index) else null
                     // put onto the battlefield it is a permanent by now (CR 400.7j), which nothing here names: unread rather than misread
@@ -5377,6 +5384,7 @@ internal class Sentences(
                             if (context.it == put) context.it = aboutPut.first
                             if (context.that == put) context.that = aboutPut.second
                         }
+                        if (triggering != null && context.it == triggering) context.it = Objects.Self
                         context.manifested = null
                         // "Return that creature to your hand at the beginning of the next end step.": [afterMove] names what the move put there itself
                         val naming = all.drop(index + 1).filter { namesPut(it) && !it.startsWith("Return that ") }
@@ -21923,6 +21931,32 @@ internal class Sentences(
         } ?: Dmr.IS_COLOR_AND_SUBTYPE_IN_ADDITION.matchEntire(sentence)?.takeIf { !it.groupValues[1].startsWith("All ") && context.it == moved }
             ?.let { dmrColorAndSubtype(it) } ?: return null
         return steps.dropLast(1) + Step.Do(move.copy(to = move.to.copy(entersAs = move.to.entersAs + mechanics)))
+    }
+
+    /** dka sweep: whether [sentence] is about each object several of the [steps] before it did the same to, of which only the last can be named. */
+    private fun saysEachOfSeveral(sentence: String, steps: List<Step>): Boolean {
+        val done = Dka.EACH_DONE_THIS_WAY.find(sentence)?.groupValues?.get(1) ?: return false
+        val several = steps.mapNotNull { (it as? Step.Do)?.effect }.filter { e ->
+            val toGraveyard = done.startsWith("put into ")
+            when (e) {
+                is Effect.Move -> done == "exiled" && e.to.zone == Zone.Exile
+                is Effect.Destroy -> done == "destroyed" || toGraveyard
+                is Effect.Sacrifice -> done == "sacrificed" || toGraveyard
+                is Effect.Discard -> done == "discarded" || toGraveyard
+                is Effect.Mill -> done == "milled" || toGraveyard
+                else -> false
+            }
+        }
+        return several.dropLast(1).any { e ->
+            when (e) {
+                is Effect.Move -> e.preBind == null && e.postBind == null
+                is Effect.Destroy -> e.preBind == null && e.postBind == null
+                is Effect.Discard -> e.preBind == null && e.postBind == null
+                is Effect.Mill -> e.preBind == null && e.postBind == null
+                is Effect.Sacrifice -> e.postBind == null
+                else -> false
+            }
+        }
     }
 
     /** blb chunk 02: [sentence] about what the step before moved ("return that card", "put into your graveyard this way"),

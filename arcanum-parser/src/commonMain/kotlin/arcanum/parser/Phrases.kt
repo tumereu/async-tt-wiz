@@ -786,7 +786,15 @@ internal object Filters {
     fun hasKeyword(keyword: arcanum.api.Keyword): ObjectFilter = ObjectFilter.HasKeyword(keyword.kind, keyword.quality)
 
     fun all(vararg filters: ObjectFilter): ObjectFilter =
-        permanentOutsideBattlefield(ObjectFilter.And(filters.flatMap { if (it is ObjectFilter.And) it.all else listOf(it) }))
+        permanentOutsideBattlefield(ObjectFilter.And(otherThanAttached(filters.flatMap { if (it is ObjectFilter.And) it.all else listOf(it) })))
+
+    /** dka sweep: "each other creature that shares a creature type with enchanted creature", "another target creature that shares a color with equipped creature":
+     * other than that creature, not than this Aura or Equipment, which is none (CR 303.4, 608.2c). */
+    private fun otherThanAttached(parts: List<ObjectFilter>): List<ObjectFilter> {
+        val attached = Objects.AttachedTo(Objects.Self)
+        if (parts.none { it is ObjectFilter.Shares && it.objects == attached }) return parts
+        return parts.map { if (it == ObjectFilter.Not(ObjectFilter.Is(Objects.Self))) ObjectFilter.Not(ObjectFilter.Is(attached)) else it }
+    }
 
     /** cr 50: [spells] "you cast", read as spells you control, as the spells you cast (CR 601.2i): not a copy of one (CR 707.10), nor a spell another player
      * cast that you gained control of. */

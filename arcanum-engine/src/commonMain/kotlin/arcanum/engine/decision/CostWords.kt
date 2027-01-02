@@ -46,6 +46,41 @@ internal object CostWords {
         return listed(parts.take(1) + parts.drop(1).map { p -> p.replaceFirstChar { it.lowercase() } })
     }
 
+    // dka
+    /** [cost] as a keyword's line says it after the keyword when it is only mana ("{2}", "{2} or {B}"), else null. */
+    fun mana(cost: Cost): String? = when (val part = cost.parts.singleOrNull()) {
+        is CostPart.Mana -> part.cost.toString().takeIf { part.times == null && part.timesChosenAs == null }
+        is CostPart.OneOf -> part.options.map { mana(it) ?: return null }.joinToString(" or ")
+        else -> null
+    }
+
+    /** [cost] as a keyword's line prints it after the dash ("Sacrifice an artifact", "{2}, Pay 2 life"), an amount known only as it is paid said as it is found;
+     * null when a part of it says something these words don't. */
+    fun printed(cost: Cost): String? = cost.parts.map { part ->
+        when (part) {
+            is CostPart.Mana -> mana(Cost(listOf(part)))
+            CostPart.TapSelf -> "{T}"
+            CostPart.UntapSelf -> "{Q}"
+            else -> {
+                var known = true
+                val said = of(part) { amount -> (amount as? Value.Fixed)?.value ?: 0.also { known = false } }
+                if (known) said else if (part == PAY_ITS_POWER) "Pay life equal to this creature's power" else null
+            }
+        } ?: return null
+    }.ifEmpty { return null }.joinToString(", ")
+
+    private val PAY_ITS_POWER = CostPart.PayLife(Value.Of(arcanum.api.NumericProperty.Power, Objects.Self, arcanum.api.Combine.Single))
+
+    /** The noun of one permanent [filter] asks for, without an article ("legendary creature", "Shaman, Warlock, or Wizard"); null without words for it. */
+    fun noun(filter: ObjectFilter): String? {
+        if (filter is ObjectFilter.CommanderOf) return "commander"
+        val parts = (filter as? ObjectFilter.And)?.all ?: listOf(filter)
+        if (parts.any { it is ObjectFilter.CommanderOf }) return "commander"
+        val all = words(filter, Zone.Battlefield) ?: return null
+        val kinds = if (all.either.size > 2) Words(all.before, listOf(TYPE to all.either.dropLast(1).joinToString(", ") + ", or " + all.either.last()), after = all.after) else all
+        return kinds.said(Amount(1), Zone.Battlefield)?.substringAfter(' ')
+    }
+
     private fun of(part: CostPart, value: (Value) -> Int): String? {
         fun amount(of: Value): Amount = if (of is Value.Announced) Amount(null, of.name) else Amount(value(of))
         fun objects(what: CostObjects, zone: Zone, state: String? = null, whose: String? = null): String? =

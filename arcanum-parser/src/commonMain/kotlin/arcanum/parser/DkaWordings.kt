@@ -25,4 +25,7 @@ internal object Dka {
     val GAINS_ACTIVATED_ABILITIES_OF_THAT = Regex("""(.+?) gains all activated abilities of (?:that card|it) until end of turn\.""")
     // dka chunk 06: after "Destroy up to three target creatures and/or other planeswalkers."
     val RETURN_EACH_PUT_INTO_A_GRAVEYARD_THIS_WAY = Regex("""[Rr]eturn each (.*?card) put into a graveyard this way to the battlefield under your control\.""")
+
+    // sweep: what is said of each object an instruction did that to ("Return each card put into a graveyard this way …", "the number of cards milled this way")
+    val EACH_DONE_THIS_WAY = Regex("""\b(?:[Ee]ach|[Ee]very|[Aa]ll|number of) [^.]*?\b(exiled|destroyed|milled|sacrificed|discarded|put into (?:a|your|their) graveyards?) this way\b""")
 }

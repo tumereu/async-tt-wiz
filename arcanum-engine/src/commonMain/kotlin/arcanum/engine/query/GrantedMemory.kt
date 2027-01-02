@@ -57,6 +57,10 @@ internal object GrantedMemory {
      * own linked ability asked. */
     fun ofACopy(names: Bindings): Boolean = COPIED in names.values
 
+    /** dka, CR 607.5: whether [names]' ability is one its object has from another object (by a copy effect, "has all activated abilities of", or gained as an effect
+     * resolved): the costs its object was cast with were asked by the object's own abilities, never by one linked to it. */
+    fun fromAnother(names: Bindings): Boolean = ofACopy(names) || PAIR in names.values
+
     /** The object whose memory an ability reads, and the pair it belongs to there (null: the object's own). */
     private class Place(val holder: ObjectId, val pair: String?)
 

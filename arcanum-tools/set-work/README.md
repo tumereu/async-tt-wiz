@@ -168,8 +168,8 @@ the brackets (`<wt>` and `<plan>` as absolute paths) and send them exactly.
     - Accept: every check green, every changed supported card named with a reason, nothing left in `fixes.md`. Then merge
       `set/<code>` to master by the project's merge rule (here: sets merge as soon as they are accepted) with
       `bin/merge-to-master.sh <code>` (in `<wt>`; the chunk merge's checks plus the set's `setSupport`).
-    - The set is done once a green rotating run covers that merge: `scripts/master-verify.sh --covers <merge commit>` says so
-      (exit 0). Don't wait for it with a running agent; a failure the run finds in the set's work is fixed and merged like a
+    - The set is done once a rotating run covers that merge with no failure traced to the set, other failures or not:
+      `scripts/master-verify.sh --covers <merge commit>` says so (exit 0). Don't wait for it with a running agent; a failure the run finds in the set's work is fixed and merged like a
       chunk, and the next run has to cover that merge. Then write `<plan>/DONE` (one line: merge commit, date, set, card
       counts; `set-tests.sh` stops watching the set's cards) and remove the worktree.
 

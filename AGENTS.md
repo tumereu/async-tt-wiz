@@ -154,7 +154,7 @@ you update the catalog to match; everywhere else the catalog wins.
   master to exactly that tested merge only if all pass (documentation-only merges:
   the catalog check; `--light`: only the given `--extra` checks), then pushes master to origin. No whole suite, androidApp
   suite or e2e runs in a merge (owner, 2027-01-02): the rotating run covers them, so run what your change can break before
-  you hand it over, and a set is done once a green rotating run covers its close. Workers never merge to master. A git hook refuses every other
+  you hand it over, and a set is done once a rotating run covers its close with no failure traced to that set. Workers never merge to master. A git hook refuses every other
   update of master (a plain merge, fast-forward or commit on master); enable it once
   per clone with `git config core.hooksPath "$(git rev-parse --show-toplevel)/.githooks"`
   in the main checkout. Emergency override, coordinator only:

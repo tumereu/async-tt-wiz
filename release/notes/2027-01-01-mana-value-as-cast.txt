@@ -1,0 +1,1 @@
+3: Rules fix: when you pay energy or life equal to a spell's mana value, a card cast prototyped or as its Adventure now costs that version's mana value.

@@ -158,6 +158,28 @@ class ControlledTurnScreenTest {
         assertTrue(k.bob.shown!!.line.any { it.decidedFor == k.other }, "the events say they were decided for him")
     }
 
+    // TRN-172, TRN-174 (CR 514.1, 724.5): Bob's discard at the end of the controlled turn is Alice's to choose, on her table only: his has no panel,
+    // also when her result suggestion has brought it on to that very point
+    @Test fun aliceChoosesBobsDiscard() {
+        val k = controlled(EngineGameFixture.Choices.SWAY)
+        k.playOn("Bob's main phase, Alice's move") { bobsMain(k) && k.alice.device.status == GameDevice.Status.YourMove }
+        assertTrue(k.controlToolkit.automatumStep(TableActionIntent.End(k.scope)), "End turn")
+        k.playOn("Bob's discard") { k.state().pending?.decision is arcanum.engine.decision.Decision.ChooseObjects && k.alice.device.status == GameDevice.Status.YourMove }
+        assertEquals(k.other, k.state().pending?.decision?.player)
+        show(k, k.f.a)
+        says("Discard · 0")
+        captureShot("$SCREENSHOTS/controlled-turn/5-discard-alice.png",
+            "Alice's phone at the end of Bob's turn, which she controls: he has eight cards in hand, and the panel asks her which one he discards.")
+        assertNull(k.bob.play().engine?.state?.pending, "Bob's table stands where the turn began")
+        show(k, k.f.b)
+        says("Discard · 0", 0)
+        k.alice.suggest(arcanum.engine.setup.GameResult.Draw)
+        k.playOn("the suggestion on Bob's table") { k.bob.play().engine?.state?.pending != null }
+        show(k, k.f.b)
+        says("Discard · 0", 0)
+        assertNull(k.bobToolkit.flows.answering, "the choice isn't his")
+    }
+
     // TRN-172, TRN-173, TRN-174 (CR 724.2): Ember Reins: Bob plays his main phase himself, Alice only his combat
     @Test fun aliceControlsBobsCombat() {
         val k = controlled(EngineGameFixture.Choices.REINS)

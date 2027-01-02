@@ -106,6 +106,27 @@ class ControlledTurnDeviceTest {
         assertEquals(20, sim.server.state().engine.player(sim.alice).life)
     }
 
+    // TRN-172, TRN-174 (CR 514.1, 724.5): Alice ends the turn with Bob's eight cards in hand: his discard is hers to choose. All she did is pass,
+    // which a live table shows at once (HIS-095), but not his: it stays where the turn began until the turn is over
+    @Test
+    fun theirDiscardIsTheControllers() {
+        val sim = controlled(sway)
+        val bob = sim.device(sim.bob)
+        val began = bob.session.localHead
+        sim.endsTurn(sim.alice)
+        val discard = assertIs<arcanum.engine.decision.Decision.ChooseObjects>(sim.server.state().engine.pending?.decision)
+        assertEquals(sim.bob, discard.player)
+        assertEquals(GameDevice.Status.YourMove to sim.bob, sim.device(sim.alice).status to sim.device(sim.alice).seat)
+        assertTrue(!bob.showPasses(), "his table doesn't follow her passes")
+        assertEquals(began, bob.session.localHead)
+        assertNull(bob.model.engine.pending)
+        assertEquals(GameDevice.Status.Waiting(GameDevice.Wait.Controlled(combat = false)), bob.status)
+        sim.sends(sim.alice, Input.Answer(discard.id, arcanum.engine.decision.Answer.Objects(discard.options.take(1))))
+        assertEquals(Triple(3, sim.alice, TurnStep.PrecombatMain), sim.at())
+        assertEquals(1, sim.server.state().engine.player(sim.bob).graveyard.size)
+        assertTrue(!bob.session.behind, "his table has played the turn back")
+    }
+
     // TRN-176: what Alice did for Bob is hers to Undo, free: nobody else has seen it; Bob's device goes on waiting
     @Test
     fun undoInTheControlledTurnIsFree() {

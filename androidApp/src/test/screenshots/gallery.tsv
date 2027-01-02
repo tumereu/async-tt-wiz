@@ -764,3 +764,4 @@ number	item	screenshot	catalog	decisions	sequence
 1185	A decision of the viewer's own in that turn, their blocks: the table turned to their side	controlled-turn/3-own-blocks-alice.png	TRN-173 CMB-034		Controlling a turn
 1186	Only the other player's combat controlled: declaring their attackers	controlled-turn/4-combat-alice.png	TRN-172 TRN-173		Controlling a turn
 1187	The same moment for the player whose combat it is	controlled-turn/4-combat-bob.png	TRN-174		Controlling a turn
+1188	A choice of the controlled player's, the discard at their cleanup step, asked of the viewer	controlled-turn/5-discard-alice.png	TRN-172		Controlling a turn

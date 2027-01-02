@@ -1851,11 +1851,12 @@ class GameDevice(
      * HIS-095 (§29.2, smoke 2026-11-04): the other player's passes reaching a device that showed everything before them (its
      * live game at the head) show at once instead of playing back: events that are only priority passes (what they led to
      * included, such as a spell resolving), with no table change and nowhere playback would stop before them. Never while
-     * catching up, drafting or with the device's own events pending. True when it showed any.
+     * catching up, drafting or with the device's own events pending, nor in a turn of this player's that another one controls
+     * (TRN-174: an End turn there is only passes). True when it showed any.
      */
     fun showPasses(): Boolean {
         var shown = false
-        while (!needsReload && !catchUp && !session.drafting && session.pending.isEmpty() && session.behind && !viewHolds()) {
+        while (!needsReload && !catchUp && !session.drafting && session.pending.isEmpty() && session.behind && !viewHolds() && controlledNow() == null) {
             val next = session.buffered.first()
             if (!passesOnly(next) || stopAt(next) != null) break
             session.showNext()

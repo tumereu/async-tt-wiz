@@ -355,6 +355,11 @@ class EngineTableRoutes(val viewer: String, private val game: () -> EngineGame?,
     override fun choiceHeld(): String? = choiceHold()
 
     override fun notAskedWhereItRests(decision: arcanum.engine.decision.Decision, play: TableBoard): String? {
+        // TRN-172, TRN-174 (CR 724.5): a controlled player's question is their controller's to answer, on the controller's table
+        play.engine?.let { view ->
+            val decider = arcanum.engine.Host.decider(view.state, decision.player)
+            if (decider != view.actor) return "it is ${decider.value.take(8)}'s to answer, who controls ${decision.player.value.take(8)}"
+        }
         // STK-261 (problem report 6NTXY5): the player's own action's early board, shown before the device answers the question it
         // opened by itself (their remembered order of triggers after a land play): it never rests there
         val published = game()?.observedShown

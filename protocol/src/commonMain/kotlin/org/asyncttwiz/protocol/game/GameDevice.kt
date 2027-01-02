@@ -2317,7 +2317,7 @@ class GameDevice(
         if (Host.decider(s, holder) != me || asksAbout(session.drafted)) return false
         if (endTurn == s.turn.number) return true
         val check by lazy { model.passCheck(holder) }
-        return (Stops.passes(mode, s, holder) { check.ownSkipOn } && !actedInStep(s, holder)) ||
+        return (Stops.passes(mode, s, holder, model.keptView()) { check.ownSkipOn } && !actedInStep(s, holder)) ||
             (check.asSet && !Stops.stop(s, holder))
     }
 
@@ -2694,7 +2694,7 @@ class GameDevice(
      * began, the setting doesn't count: where their mode stops, the device waits for them.
      */
     private fun assumesAtOnce(s: GameState, holder: PlayerId, m: GameModel = model): Boolean {
-        if (Stops.passes(theirMode(s), s, holder) { m.passCheck(holder).ownSkipOn } && !actedInStep(s, holder)) return true
+        if (Stops.passes(theirMode(s), s, holder, m.keptView()) { m.passCheck(holder).ownSkipOn } && !actedInStep(s, holder)) return true
         if (pointOwner(session.events + session.pending, s) != me) return false
         return settingAssumes(settings.assume, s, holder, me) { noMana(s, holder, m) }
     }

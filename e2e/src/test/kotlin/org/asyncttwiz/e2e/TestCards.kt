@@ -196,6 +196,9 @@ object TestCards {
     val mirrorstone = card("Ember Mirrorstone", "Artifact", "{0}", "{T}: Add one mana of any type that a land you control could produce.")
     /** STK-287: a land that makes {C} or {R}. */
     val ashFlats = card("Ashen Flats", "Land", rulesText = "{T}: Add {C}.\n{T}: Add {R}.")
+    /** STK-300: a land with an ability usable only during the end of combat step (CR 511.1, 602.5b). */
+    val cinderDunes = card("Cinder Dunes", "Land — Desert",
+        rulesText = "{T}: Add {C}.\n{T}: This land deals 1 damage to target attacking creature. Activate only during the end of combat step.")
     /** STK-263: one colour or more chosen at once as its ability resolves (CR 105.1). */
     val dyestone = card("Ember Dyestone", "Artifact", "{0}", "{T}: Target creature becomes the color or colors of your choice until end of turn.")
     val boost = card("Mountain Hymn", "Enchantment", "{0}", "Whenever you tap a Mountain for mana, add an additional {R}.")

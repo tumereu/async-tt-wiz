@@ -3549,6 +3549,11 @@ internal class Sentences(
             condition = arcanum.api.Condition.And(listOf(arcanum.api.Condition.YourTurn, arcanum.api.Condition.StepIs(arcanum.api.TurnStep.Upkeep)))
             text = text.removeRange(m.range).trim()
         }
+        // cubes4 chunk 01: "Activate only during the end of combat step." (CR 511.1, 602.5b): any player's turn
+        Cubes4.ACTIVATE_ONLY_DURING_END_OF_COMBAT.find(text)?.let { m ->
+            condition = arcanum.api.Condition.StepIs(arcanum.api.TurnStep.EndOfCombat)
+            text = text.removeRange(m.range).trim()
+        }
         // blb gaps 2: "For each mana in this ability's activation cost, you may tap an untapped creature you control rather than
         // pay that mana." (another way to pay its mana)
         var payManaBy = emptyList<arcanum.api.ManaPaymentWay>()
@@ -19361,6 +19366,13 @@ internal class Sentences(
                 } ?: ObjectFilter.Any
             return listOfNotNull(SOURCE_OF_YOUR_CHOICE.takeIf { chosen },
                 Step.Choose(arcanum.api.Choice.Color(), bind = "color", chooser = Players.You).takeIf { ofColor }, apply(listOf(Mechanic.Prevention(EventPattern.Damage(by, to, combat = combat))), null))
+        }
+        // cubes4 chunk 02: "Prevent all damage that sources of the color of your choice would deal this turn." (to anyone; the colour is chosen as it
+        // resolves, CR 608.2d, a source's judged as it would deal damage, CR 609.7b)
+        Cubes4.PREVENT_ALL_DAMAGE_BY_CHOSEN_COLOR.matchEntire(sentence)?.let { m ->
+            return listOf(Step.Choose(arcanum.api.Choice.Color(), bind = "color", chooser = Players.You),
+                apply(listOf(Mechanic.Prevention(EventPattern.Damage(ObjectFilter.OfColor(ColorRef.Chosen("color")), arcanum.api.RecipientFilter(),
+                    combat = true.takeIf { m.groupValues[1].isNotEmpty() }))), null))
         }
         // mom chunk 12: "Prevent all damage that black and/or red sources would deal to creatures you control this turn." (CR 615.1a; a source is
         // a permanent, spell or card dealing damage, CR 120.1, 609.7)

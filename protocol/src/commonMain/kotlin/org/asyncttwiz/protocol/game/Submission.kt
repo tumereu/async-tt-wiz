@@ -555,14 +555,15 @@ object Stops {
     /**
      * Whether [mode] passes [player]'s priority on [state] (STK-036): never in Control; in Normal wherever it isn't their
      * [stop] or [pause]; in Quick also at a pause where they can't respond ([ownSkipOn]: their own cards judged, asked
-     * only there). Their own device passes for them by it, and the other player's device assumes their pass by it.
+     * only there). Their own device passes for them by it, and the other player's device assumes their pass by it. [view]:
+     * [state]'s, when the caller has it.
      */
-    fun passes(mode: ResponseMode, state: GameState, player: PlayerId, ownSkipOn: () -> Boolean): Boolean {
+    fun passes(mode: ResponseMode, state: GameState, player: PlayerId, view: arcanum.engine.view.View? = null, ownSkipOn: () -> Boolean): Boolean {
         if (stop(state, player)) return false
         return when (mode) {
             ResponseMode.FullControl -> false
-            ResponseMode.Normal -> !pause(state, player)
-            ResponseMode.AutoSkip -> !pause(state, player) || ownSkipOn()
+            ResponseMode.Normal -> !pause(state, player, view)
+            ResponseMode.AutoSkip -> !pause(state, player, view) || ownSkipOn()
         }
     }
 
@@ -572,17 +573,40 @@ object Stops {
         if (player in state.askedEveryChoice) ResponseMode.FullControl else set
 
     /** [player]'s pause on [state]: the other player's spell or ability on top of the Stack (whoever controls it now, [StackControl]: CR
-     * 112.2), the other player's attack, blocks (both players), the other player's end step. */
-    fun pause(state: GameState, player: PlayerId): Boolean {
+     * 112.2), the other player's attack, blocks (both players), the other player's end step, and their end of combat step while
+     * [player] can use something only then ([onlyNow], STK-300). [view]: [state]'s, when the caller has it. */
+    fun pause(state: GameState, player: PlayerId, view: arcanum.engine.view.View? = null): Boolean {
         val top = state.stack.lastOrNull()
         if (top != null) return StackControl.of(state, top) != player
         val attacking = state.combat?.attackers?.isNotEmpty() == true
         return when (state.turn.step) {
             arcanum.api.TurnStep.DeclareAttackers -> attacking && state.turn.active != player
             arcanum.api.TurnStep.DeclareBlockers -> attacking
+            arcanum.api.TurnStep.EndOfCombat -> state.turn.active != player && onlyNow(state, player, view)
             arcanum.api.TurnStep.End -> state.turn.active != player
             else -> false
         }
+    }
+
+    /** Whether [player] can now activate an ability of a permanent that can be activated in no other step ("Activate only during the
+     * end of combat step", CR 602.5b): its costs can be paid and it has what it needs to target. The options are searched only when
+     * a permanent has such an ability. */
+    private fun onlyNow(state: GameState, player: PlayerId, view: arcanum.engine.view.View?): Boolean {
+        val seen = view ?: arcanum.engine.Engine.view(state)
+        val abilities = state.battlefield.flatMap { id ->
+            seen[id]?.characteristics?.abilities.orEmpty()
+                .filter { a -> (a.ability as? arcanum.api.Ability.Activated)?.rules?.condition?.let { onlyIn(it, state.turn.step) } == true }
+                .map { id to it.origin }
+        }
+        return abilities.isNotEmpty() && arcanum.engine.Engine.options(state, player, seen, EnginePreferences.of(state))
+            .any { it is Input.Activate && (it.source to it.ability) in abilities }
+    }
+
+    /** Whether [condition] holds in no step but [step]. */
+    private fun onlyIn(condition: arcanum.api.Condition, step: arcanum.api.TurnStep): Boolean = when (condition) {
+        is arcanum.api.Condition.StepIs -> condition.step == step
+        is arcanum.api.Condition.And -> condition.all.any { onlyIn(it, step) }
+        else -> false
     }
 }
 

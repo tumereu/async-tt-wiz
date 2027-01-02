@@ -239,6 +239,26 @@ class ReauditCr75ScenariosTest {
         }
     }
 
+    // ---- 7. "Targets only a single permanent or player": a player who left is ignored (CR 115.9b, 115.9c, 608.2b)
+
+    private val tidings = Cards.invent("Hollow Tidings C75", "{2}{B}", "Sorcery", "Target player discards two cards.")
+    private val kiss = Cards.invent("Borrowed Words C75", "{2}{U}{U}", "Instant", "Gain control of target spell that targets only a single permanent or player. Draw a card.")
+
+    @Test
+    fun aTargetedPlayerWhoLeftDoesntCount() {
+        for (leaves in listOf(true, false)) scenario(players = 3) {
+            libraries()
+            turn(6, active = carol)
+            carol.hand(tidings)
+            alice.hand(kiss)
+            carol.castsWithoutCosts(tidings, target = "bob")
+            alice.castsWithoutCosts(kiss, target = tidings)
+            if (leaves) perform(Input.Concede(bob.id))
+            resolve()
+            assertEquals(if (leaves) 0 else 1, state.player(alice.id).hand.size, "left: $leaves")
+        }
+    }
+
     // ---- 8. "When the third plan counter is put on this enchantment" (CR 122.7)
 
     private val uprising = Cards.invent("Uprising of Gears C75", "{3}{B}", "Enchantment — Plan", """
@@ -275,7 +295,8 @@ class ReauditCr75ScenariosTest {
         playOut()
         advanceTo(TurnStep.DeclareAttackers)
         perform(Input.DeclareAttackers(alice.id, listOf(giant to bob, bear to bob, ogre to carol).map { (attacker, player) -> Attack(card(attacker), TargetRef.Player(player.id)) }))
-        advanceTo(TurnStep.EndOfCombat)
+        advanceTo(TurnStep.CombatDamage)
+        assertEquals(2, decision<Decision.OrderTriggers>().triggers.size)
         playOut()
         assertEquals(listOf(20, 12, 12), players.map { life(it) })
     }

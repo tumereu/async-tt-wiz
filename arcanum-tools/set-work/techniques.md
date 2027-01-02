@@ -178,8 +178,8 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - "If [condition settled at cast: main phase, kicked, paid], [targeted effect]": those target slots
   are `onlyIf` (CR 601.2c). In "If kicked, ... instead", a slot only one version names is `onlyIf` that version (kicked or
   not); one both name stays unconditional. "Kicker {A} and/or {B}" is two kicker costs, "kicked twice" `Paid(times = 2)`.
-  "(its|this spell's) <keyword> cost was paid" = `Condition.Paid(kind, Self)` for any keyword (`KeywordKind.byId`); not
-  madness or miracle, cast by their own trigger's `Effect.Cast`, which records no keyword.
+  "(its|this spell's) <keyword> cost was paid" = `Condition.Paid(kind, Self)` for any keyword (`KeywordKind.byId`),
+  madness and miracle too (their trigger's `Effect.Cast` records the keyword).
 - "deals damage equal to N ... and you gain that much life" binds `DealDamage.amountBind` (the amount told, before
   prevention and replacement, CR 608.2h); `DealDamage.bind` is the damage actually dealt ("the damage dealt this way").
 - "<player> skips their next <step> step" = `ApplyMechanics(SkipStep, Players(p), Indefinitely, uses = 1)`; each skip
@@ -357,6 +357,8 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   holding only `Choose` steps (`DefinitionChecks` allows just that); a name bound in it then holds every player's objects.
 - "If a source/creature would deal damage ..., prevent that damage and [effect]": `Prevention.perSource` (once for each source);
   "If damage would be dealt ..." stays once per event. A shield's "If damage is prevented this way": `PreventDamage.additional`.
+- An intervening "if" that matches an object (`Condition.ObjectMatches` on `Self` or the event's object) reads last known
+  information once it has left: add `ObjectFilter.InZone(Zone.Battlefield)` where it must still be there (CR 603.4).
 
 ## Engine scenarios
 - All setup (`battlefield`, `hand`, `library`, `life`, `turn`, `attach`, `effect`, `put`) comes before the first move;
@@ -510,7 +512,7 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   player holds priority (assert the controller's is listed, or the test is vacuous). `paying = listOf("Island")` may pick
   another player's Island.
 - Reveal as drawn (miracle, "reveal the first card you draw") = `Mechanic.RevealFirstDraw` + a linked `Reveal(thisWay =
-  true)` trigger (CR 607.2h): `Actions.draw` asks `ChooseObjects` of the card still in the library (`chooses(name)`).
+  true)` trigger (CR 607.2h): `Actions.draw` asks a `Decision.May` (`Answer.YesNo`) about the card still in the library.
   Mandatory or on your own turns only: its two flags. A card drawn while a spell is cast or an ability activated stays face
   down until then (CR 121.8, `Act.underway`): whatever pays costs in an `Act` of its own passes `underway` on.
 - Targets that depend on each other (a later slot's filter names an earlier slot's target) are offered only where they fit
@@ -586,6 +588,10 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - What was chosen before costs are paid is judged again after: an attacker or blocker that left to pay never attacked or blocked
   (CR 508.1k, 509.1g), while a target sacrificed to pay did become the target (CR 601.2c). Probe costs that take the chosen object.
 - What a permanent enters as (attacking, blocking, prepared, tribute paid) is part of entering: its own enters "if" must see it.
+- `castsWithoutCosts` doesn't reset the count of passes (CR 117.4): after others have passed, one more pass resolves the
+  spell. Where priority goes round above the new spell, use `casts` with lands.
+- With 3 players every defending player declares blockers in APNAP order, `carol.blocks()` with none too; who may block whom
+  in one line: `attacksToBlocks(alice, a, b)`, then `pairsOf(bob)` (sets/bng). The legend rule asks `Decision.LegendRule`.
 
 ## Test conventions
 - Tokens made by one effect (a `ForEach` of only `CreateToken`, a together batch, "each player creates") enter as one

@@ -25,7 +25,7 @@ object OracleParser {
      * wording newly read, a definition shaped differently, a fix), so stored definitions made by an older parser are
      * parsed again.
      */
-    const val VERSION: Int = 425
+    const val VERSION: Int = 434
     /**
      * Every subtype the pinned Comprehensive Rules list (CR 205.3g–m, 205.3q), as the parser reads them: what a host
      * offers when a player chooses a subtype from no given list (CR 205.3m: "choose a creature type" may name any creature
@@ -446,11 +446,15 @@ object OracleParser {
             }
             // dsk chunk 12: an activated ability with modes ("[cost]: Choose one —", CR 700.2)
             val activatedChoose = if (!isSpell && line.contains(": ")) CHOOSE.matchEntire(line.substringAfter(": ")) else null
-            if (activatedChoose != null && i < lines.size && lines[i].startsWith("• ")) {
+            // m12 chunk 03b: "{G}: Choose one. Activate only once each turn." with the restriction before the modes (CR 602.5b)
+            val onceEachTurn = if (!isSpell && activatedChoose == null && line.contains(": "))
+                M12.CHOOSE_ACTIVATE_ONCE_EACH_TURN.matchEntire(line.substringAfter(": "))?.let { CHOOSE.matchEntire("Choose ${it.groupValues[1]} —") } else null
+            val chooseModes = activatedChoose ?: onceEachTurn
+            if (chooseModes != null && i < lines.size && lines[i].startsWith("• ")) {
                 val modeLines = mutableListOf<String>()
                 while (i < lines.size && lines[i].startsWith("• ")) modeLines += REMINDER.replace(lines[i++].removePrefix("• "), "").trim()
                 val printed = (listOf(raw.trim()) + modeLines.map { "• $it" }).joinToString("\n")
-                result += sentences.modalActivated(line.substringBefore(": "), activatedChoose, modeLines) ?: Ability.Unparsed(printed)
+                result += sentences.modalActivated(line.substringBefore(": "), chooseModes, modeLines, perTurn = 1.takeIf { onceEachTurn != null }) ?: Ability.Unparsed(printed)
                 raws += printed
                 continue
             }

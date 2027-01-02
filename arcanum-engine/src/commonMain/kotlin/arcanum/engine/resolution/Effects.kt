@@ -116,11 +116,12 @@ internal object Effects {
                     // CR 122.1c: shield counters replace the destruction as the batch moves (Actions.move)
                     val ok = ids.filter { id -> view[id]?.has { it == Mechanic.Indestructible } != true }
                     batch += Batched(scope, ok.map { PlannedMove(it, Zone.Graveyard, meanings = listOf(Meaning.Destroyed)) }, effect.postBind, effect.noRegeneration,
-                        destroyed = effect.preBind)
+                        then = { moved -> destroyedIntoGraveyard(scope, effect, moved) }, destroyed = effect.preBind)
                 } else {
                     val moved = Actions.destroy(act, cause, ids, effect.noRegeneration)
                     scope.bind(effect.preBind, NamedValue.Objects(moved.keys.toList()))
                     scope.bind(effect.postBind, NamedValue.Objects(moved.values.toList()))
+                    destroyedIntoGraveyard(scope, effect, moved)
                 }
             }
             is Effect.Sacrifice -> {
@@ -1217,6 +1218,16 @@ internal object Effects {
         scope.bind(effect.postBind, moved.named(there.keys.toList()).copy(ids = there.values.flatten()))
     }
 
+    /** dka: [Effect.Destroy.arrivedOnly]: of the permanents [effect] destroyed ([moved]: old id to new), its names keep only those put into a graveyard
+     * (CR 608.2c, 614.6), a token too, which is there until state-based actions are checked (CR 111.7). */
+    private fun destroyedIntoGraveyard(scope: Scope, effect: Effect.Destroy, moved: Map<ObjectId, ObjectId>) {
+        if (!effect.arrivedOnly) return
+        val ids = (scope.names[effect.preBind ?: effect.postBind ?: return] as? NamedValue.Objects)?.ids.orEmpty()
+        val there = moved.filter { (before, after) -> (before in ids || after in ids) && scope.act.state.obj(after)?.zone == Zone.Graveyard }
+        scope.bind(effect.preBind, NamedValue.Objects(there.keys.toList()))
+        scope.bind(effect.postBind, NamedValue.Objects(there.values.toList()))
+    }
+
     /** hou fixes, CR 400.7j: a card among [ids] that a replacement effect sent to another public zone than [effect] moves it to is found there by the rest
      * of the effect: the names it had follow it ("If you didn't put the revealed card onto the battlefield this way, put it into your hand"). Not a
      * permanent or a spell: what is said of it later ("its controller") is about it as it last existed (CR 608.2h). */
@@ -2076,7 +2087,9 @@ internal object Effects {
         scope.event?.objects?.forEach { r -> names = names.with(arcanum.engine.query.Evaluator.eventObjects(r.role), NamedValue.Objects(r.ids)) }
         // gtc backfill: a copy of the object an event names ("become a copy of that card", the card put into a graveyard) is
         // found now and kept by name (D37): the event is gone when the copy effect is applied later (CR 707.2)
-        val fixed = mechanics.map { fix(e, it) }.map { thisAbility(scope, it) }.map { abilitiesAsResolved(e, it) }.map { m ->
+        val fixed = mechanics.map { fix(e, it) }.map { thisAbility(scope, it) }.mapIndexed { index, m ->
+            abilitiesAsResolved(e, m) { ability, from -> names = names.with(arcanum.engine.query.GrantedMemory.lentAs(index, ability), NamedValue.Option(from.toString())) }
+        }.map { m ->
             if (m !is Mechanic.CopyOf || !m.objects.toString().contains("EventObject")) return@map m
             val of = e.objects(m.objects).firstOrNull() ?: return@map m
             names = names.with(COPY_OF, NamedValue.Objects(listOf(of)))
@@ -2195,10 +2208,19 @@ internal object Effects {
 
     /** hou chunk 06: a [Mechanic.GainAbilitiesOf] fixed as the effect is created ([Mechanic.GainAbilitiesOf.asResolved]): the keyword abilities of
      * its kinds its objects have now, each instance as it is ("hexproof from white" stays that, CR 702.11d), kept for the effect's duration
-     * whatever later happens to those objects (CR 608.2h, 611.2c). */
-    private fun abilitiesAsResolved(e: Evaluator, m: Mechanic): Mechanic {
+     * whatever later happens to those objects (CR 608.2h, 611.2c). dka: or the activated abilities they have now, or had as they last existed (a spell that
+     * has left the Stack): [lent] is told which object each came from, by its place among the abilities gained. */
+    private fun abilitiesAsResolved(e: Evaluator, m: Mechanic, lent: (ability: Int, from: ObjectId) -> Unit): Mechanic {
         if (m !is Mechanic.GainAbilitiesOf || !m.asResolved) return m
-        val kinds = m.onlyKeywords.orEmpty()
+        val kinds = m.onlyKeywords ?: return Mechanic.GainAbilities(e.objects(m.objects).flatMap { from ->
+            val has = e.characteristics(from)
+            arcanum.engine.view.lentAbilities(m, e, from, has?.abilities.orEmpty()) { e.controllerOf(from) }.map { inst ->
+                // a keyword's activated ability has no words of its own: the keyword's, which its new object doesn't have
+                val ability = inst.ability
+                from to if (ability is arcanum.api.Ability.Activated && ability.text == null)
+                    ability.copy(text = arcanum.engine.decision.Texts.of(ability, inst.origin, has)) else ability
+            }
+        }.mapIndexed { i, (from, ability) -> ability.also { lent(i, from) } })
         return Mechanic.GainAbilities(e.objects(m.objects).flatMap { id ->
             e.characteristics(id)?.abilities.orEmpty().mapNotNull { (it.ability as? arcanum.api.Keyword)?.takeIf { k -> k.kind in kinds } }
         }.distinct())

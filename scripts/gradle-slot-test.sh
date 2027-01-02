@@ -3,11 +3,11 @@
 # with locks, a queue and a memory reading of the test's own: no real build, slot or daemon is touched. The cases run side
 # by side, about 20 seconds in all. A failed run keeps its folder (named at the end) for a look.
 #   scripts/gradle-slot-test.sh [case...]    cases: room default order gate suite real lost lost_twice stale hung silent_test
-#                                            stopped old (default: all)
+#                                            other_heap stopped old (default: all)
 set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
 slot_script=$here/arcanum-tools/set-work/bin/gradle-slot.sh
-small=":arcanum-tools:setPlan" # asks for 8 GB
+small=":arcanum-tools:setPlan" # asks for 5 GB
 large=":webApp:webDist" # asks for 12 GB
 
 setup() { # setup <case>: its checkout (the stub notes each run's name, sleeps $SLEEP s and does what the file plan's next line says)
@@ -46,6 +46,7 @@ check() { if eval "$2"; then echo "ok    $name: $1"; else echo "FAIL  $name: $1"
 SLEEP=; export SLEEP
 
 case_room() { # builds start while their memory fits, whatever slots the caller names
+    echo 15 >"$c/locks/build-memory-gb"
     export SLEEP=4 ARCANUM_GRADLE_SLOTS=1
     build a $small; build b $small; build d $small; build e $small
     until_true '[ "$(grep -c start "$c/events")" = 3 ]'; sleep 0.5
@@ -55,10 +56,10 @@ case_room() { # builds start while their memory fits, whatever slots the caller 
     check "each slot has its own daemons' folder" '[ "$(grep -o "kotlin-[0-9]" "$c/args" | sort -u | wc -l)" = 3 ]'
     check "nothing is left behind" '[ -z "$(ls "$c/locks/queue")$(ls "$c/locks" | grep -e need -e gradle-out)" ]'
 }
-case_default() { # with no setting: two small ones fit beside a large one, nothing beside two large ones
+case_default() { # with no setting: three small ones fit beside a large one, nothing beside two large ones
     rm "$c/locks/build-memory-gb"; export SLEEP=4
-    build a $large; build b $small; build d $small
-    check "a large and two small ones run at once" 'until_true "started a && started b && started d"'
+    build a $large; build b $small; build d $small; build g $small
+    check "a large and three small ones run at once" 'until_true "started a && started b && started d && started g"'
     wait
     build e $large; build f $large; until_true 'started e && started f'
     build small $small; sleep 0.8
@@ -123,11 +124,19 @@ case_silent_test() { # a silent build with a test JVM running is left alone
     export ATW_BUILD_STALL=1 SLEEP=4
     # a stand-in for the slot's Gradle daemon, with a child that stands for the test JVM
     mkdir -p "$c/bin"; ln -s "$(command -v bash)" "$c/bin/java"
-    "$c/bin/java" -c 'sleep 25; :' "-XX:ErrorFile=$c/locks/kotlin-1/hs_err_%p.log" GradleDaemon &
+    "$c/bin/java" -c 'sleep 25; :' "-XX:ErrorFile=$c/locks/kotlin-1/hs_err_%p.log" -Xmx1536m GradleDaemon &
     local daemon=$!
     build a $small
     check "it ran to its end, once" 'exits a 0 && runs a 1'
     pkill -P $daemon; kill $daemon
+}
+case_other_heap() { # an idle Gradle daemon the build can't use, its heap being another, is stopped
+    mkdir -p "$c/bin"; ln -s "$(command -v bash)" "$c/bin/java"
+    "$c/bin/java" -c 'sleep 25; :' "-XX:ErrorFile=$c/locks/kotlin-1/hs_err_%p.log" -Xmx2g GradleDaemon &
+    local daemon=$!
+    build a $small
+    check "it is gone when the build has run" 'exits a 0 && ! kill -0 '$daemon' 2>/dev/null'
+    pkill -P $daemon; kill $daemon 2>/dev/null
 }
 case_stopped() { # stopping gradle-slot.sh stops its build and frees the slot
     printf 'hang\n' >"$c/plan-a"
@@ -151,7 +160,7 @@ if [ "${1:-}" = --one ]; then # one case, in a process of its own
     "case_$name"
     exit $bad
 fi
-[ $# -gt 0 ] || set -- room default order gate suite real lost lost_twice stale hung silent_test stopped old
+[ $# -gt 0 ] || set -- room default order gate suite real lost lost_twice stale hung silent_test other_heap stopped old
 root=$(mktemp -d "${TMPDIR:-/tmp}/gradle-slot-test.XXXXXX") || exit 2
 pids=()
 for t in "$@"; do "$0" --one "$root" "$t" & pids+=($!); done

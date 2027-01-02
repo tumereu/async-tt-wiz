@@ -165,6 +165,38 @@ class ControlAssumptionsTest : E2e() {
         assertTrue(alice.leaks.leaks.isEmpty())
     }
 
+    // HIS-182, HIS-187, HIS-097 (owner, 2027-01-01: "they cannot cast in response to creature entering, before i move to combat"): Bob, live
+    // and in Control, lets Alice's Ember Dasher resolve: the priority is hers then (CR 117.3b), his comes as she goes to combat. Her phone
+    // assumes his pass there and goes on, yet he has his priority in her main phase and casts his Ember Ambusher (flash) at it: her table goes
+    // back to her main phase with the Ambusher on the Stack
+    @Test fun aFlashCreatureIsCastInHerMainPhaseAfterHerPhoneWentToCombat() {
+        startGame(TestDeck("Dashers", listOf(TestCards.mountain to 20, TestCards.dasher to 20)),
+            TestDeck("Ambushers", listOf(TestCards.mountain to 20, TestCards.ambusher to 20)),
+            bobSettings = PlaySettings(mode = ResponseMode.FullControl),
+            deal = { a, b -> "Ember Dasher" in hand(a) && "Ember Ambusher" in hand(b) })
+        bothOpen()
+        alice.tap("Keep")
+        bob.tap("Keep")
+        stepsUntil(alice, "Alice's Main 1", along = listOf(bob)) { inMain(alice) && quiet() }
+        alice.playFromHand("Ember Dasher", this)
+        waitUntil("Bob's priority at her Dasher") { bob.stepArrow() == "Resolve" && bob.settled(this) }
+        bob.tap("Resolve")
+        waitUntil("the Dasher on the battlefield, her priority") { alice.field("Ember Dasher").isNotEmpty() && inMain(alice) && bob.settled(this) }
+        assertEquals(alice.me, bob.state.priority.holder, "after it resolved the priority is hers on Bob's table too")
+        alice.tap("To combat")
+        waitUntil("Alice's phone past his priority") { assumedPasses(alice, bob).isNotEmpty() && alice.state.turn.step == TurnStep.DeclareAttackers }
+        waitUntil("Bob's priority in her main phase") {
+            bob.state.let { it.turn.step == TurnStep.PrecombatMain && it.priority.holder == bob.me && it.stack.isEmpty() } && bob.stepArrow() != null && bob.settled(this)
+        }
+        bob.playFromHand("Ember Ambusher", this)
+        waitUntil("Alice's table back in her main phase, saying he responded") {
+            alice.branchLogged() && alice.status == GameDevice.Status.CatchUp && alice.state.turn.step == TurnStep.PrecombatMain
+        }
+        stepsUntil(alice, "the Ambusher on the battlefield, still her main phase", along = listOf(bob)) { alice.field("Ember Ambusher", bob.me).isNotEmpty() }
+        assertEquals(TurnStep.PrecombatMain, alice.state.turn.step)
+        assertFalse(bob.refusalSeen, "his cast is taken")
+    }
+
     // HIS-096, HIS-179, HIS-182, TRN-070, TRN-157, TRN-058 (owner 2026-11-07, scenarios 3 and 4; regression): the same with "Assume resolves" Never:
     // each of Bob's priorities in her turn is a wait (Never and his Control both stop), also as she passes her main phase
     // after her spell, right after her attack and at her end step; while it waits it is Bob's move

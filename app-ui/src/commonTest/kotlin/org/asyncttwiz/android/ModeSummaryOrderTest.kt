@@ -36,6 +36,20 @@ class ModeSummaryOrderTest {
         assertEquals("You gain 3 life. · Scry 2.", label)
     }
 
+    // Problem report G9GAL7: a finished cast still open lists its payment by what pays, with nothing reported as missing
+    @Test
+    fun anAnsweredPaymentIsNamedByWhatPays() {
+        val faults = mutableListOf<org.asyncttwiz.protocol.Fault>()
+        val sink = org.asyncttwiz.protocol.Faults.sink
+        org.asyncttwiz.protocol.Faults.sink = { faults += it }
+        try {
+            fun label(vararg uses: ManaUse) = answerLabel(Questions, tableBoard(TableStatesFixture.initial), emptyMap(), modes, Answer.ManaPayment(uses.toList()))
+            assertEquals("2 life", label(ManaUse.Life(0)))
+            assertEquals("No mana", label())
+            assertEquals(emptyList(), faults.map { it.key })
+        } finally { org.asyncttwiz.protocol.Faults.sink = sink }
+    }
+
     // STK-040: with entwine the count fits for the printed number or for all of them (CR 702.42a), and the title says so
     @Test
     fun entwineTakesThePrintedNumberOrAll() {

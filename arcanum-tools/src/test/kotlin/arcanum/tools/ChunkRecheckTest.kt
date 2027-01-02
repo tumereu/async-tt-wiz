@@ -87,13 +87,33 @@ class ChunkRecheckTest {
         assertFalse("## Ploom Warden" in File(own, "chunks/01a.md").readText())
     }
 
-    @Test fun onlyAPlanDoneSinceThisOneWasMadeCounts() {
-        val own = plan("AAA", "Ploom Warden", "Ploom Elder")
-        val made = File(own, "digest.md").lastModified()
-        File(plan("BBB", "Ploom Warden"), "DONE").apply { writeText("x"); setLastModified(made + 60_000) }
-        File(plan("CCC", "Ploom Elder"), "DONE").apply { writeText("x"); setLastModified(made - 60_000) }
+    @Test fun aSupportedSetsCardLeaves() {
+        val own = plan("AAA", "Ploom Warden", "Ploom Elder", "Ploom Scout", "Ploom Ghost")
+        File(plan("BBB", "Ploom Warden"), "DONE").writeText("x")
+        printings("CCC Third Set" to "Ploom Elder", "AAA Own Set" to "Ploom Scout").writeTo(plans)
         recheck("AAA")
-        assertEquals(listOf("Ploom Elder"), cards(own), "CCC was done when AAA was planned")
+        assertEquals(listOf("Ploom Scout", "Ploom Ghost"), cards(own), "its own printing doesn't count")
         assertEquals(listOf("SUPPORTED", "done with BBB"), row(own, "Ploom Warden"))
+        assertEquals(listOf("SUPPORTED", "printed in CCC Third Set, a supported set"), row(own, "Ploom Elder"))
     }
+
+    @Test fun aSupportedSetsCardThatDoesNotPlayStays() {
+        val printings = printings("CCC Third Set" to "Ploom Riddle")
+        val own = plan("AAA", "Ploom Riddle", elsewhere = Elsewhere(printings = printings))
+        printings.writeTo(plans)
+        recheck("AAA")
+        assertEquals(listOf("Ploom Riddle"), cards(own))
+    }
+
+    /** Supported sets (code and name) with a card each. */
+    private fun printings(vararg cards: Pair<String, String>) = SupportedPrintings().apply {
+        cards.forEach { (set, card) -> add(set.substringBefore(' '), set.substringAfter(' '), listOf(printedRecord(card))) }
+    }
+}
+
+/** A card record as MTGJSON has it, as far as the tools read it here. */
+internal fun printedRecord(name: String, vararg flags: String) = com.google.gson.JsonObject().apply {
+    addProperty("name", name)
+    addProperty("uuid", name)
+    flags.forEach { addProperty(it, true) }
 }

@@ -107,6 +107,13 @@ internal object Filters {
             val objects = m.groupValues[2].takeIf { it.isNotEmpty() }?.let { arcanum.api.Objects.Each(noun(it) ?: return null) }
             return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.Targets(objects = objects, players = arcanum.api.Players.You))
         }
+        // avr chunk 04c: Second Guess: "spell that's the second spell cast this turn": all players' spells counted together, in the order they were cast
+        // (CR 601.2i); a copy isn't cast (CR 707.10)
+        Avr.NTH_SPELL_CAST_THIS_TURN.matchEntire(phrase)?.let { m ->
+            val earlier = (Numbers.ordinal(m.groupValues[2]) ?: return null) - 1
+            return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.WasCast(),
+                ObjectFilter.Where(Condition.Compare(Value.SpellsCastBefore(Objects.Tested), Comparison.Equal, Value.Fixed(earlier))))
+        }
         // m19 chunk 02: Druid of Horns: "Aura spell that targets this creature" (an Aura spell targets what it will enchant, CR 303.4a, 115.1)
         SPELL_THAT_TARGETS_THIS.matchEntire(phrase)?.let { m ->
             return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.Targets(objects = arcanum.api.Objects.Self))
@@ -244,13 +251,15 @@ internal object Filters {
         // vow chunk 09: "basic land card that doesn't share a land type with a land you control" (with none of them, CR 205.3i)
         // afr chunk 12: "creature spell that doesn't share a creature type with a creature you control or a creature card in your graveyard"
         // (CR 205.3d)
-        NOT_SHARING_LAND_TYPE.matchEntire(phrase)?.let { m ->
-            val quality = if (m.groupValues[2] == "land") arcanum.api.SharedQuality.LandType else arcanum.api.SharedQuality.CreatureType
+        // avr chunk 03: "creature card that shares a creature type with a creature you control" (with any of them, CR 205.3m)
+        SHARING_A_TYPE.matchEntire(phrase)?.let { m ->
+            val quality = if (m.groupValues[3] == "land") arcanum.api.SharedQuality.LandType else arcanum.api.SharedQuality.CreatureType
             // "a creature you control or a creature card in your graveyard": two nouns, each with its own zone
-            val alternatives = m.groupValues[3].split(Regex(""" or (?=an? )""")).map { noun(it.removeArticle()) }
+            val alternatives = m.groupValues[4].split(Regex(""" or (?=an? )""")).map { noun(it.removeArticle()) }
             val with = if (alternatives.size > 1 && alternatives.all { it != null }) ObjectFilter.Or(alternatives.filterNotNull())
-                else noun(m.groupValues[3].removeArticle()) ?: return null
-            return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.Not(ObjectFilter.Shares(quality, Objects.Each(with))))
+                else noun(m.groupValues[4].removeArticle()) ?: return null
+            val shares = ObjectFilter.Shares(quality, Objects.Each(with))
+            return all(noun(m.groupValues[1]) ?: return null, if (m.groupValues[2] == "shares") shares else ObjectFilter.Not(shares))
         }
         // stx chunk 03: "an instant or sorcery card that shares a color with this planeswalker" (its colors as the ability resolves, or as it last
         // existed, CR 105.4, 608.2h)
@@ -751,6 +760,7 @@ internal object Filters {
         // blb chunk 06: "… that was dealt damage this turn" is not part of the name; blb chunk 10: nor statuses as alternatives
         // mom chunk 05: "planeswalker that was activated this turn or tapped creature" names both kinds ("permanent")
         val core = (STATUS_ALTERNATIVES.matchEntire(phrase)?.groupValues?.get(2) ?: phrase).replace(" that was activated this turn", "").substringBefore(" that was ").substringBefore(" that targets ").substringBefore(" whose power and toughness ").substringBefore(" that crewed ").substringBefore(" that saddled ") /* tmt chunks 09, 14 */.substringBefore(" that dealt ").substringBefore(" that attacked ").replace(" that blocked this turn", "") /* znr chunk 06 */.substringBefore(" that isn't exactly ").substringBefore(" that's exactly ") /* mom chunk 01 */.substringBefore(" that entered ").substringBefore(" that has ") /* rvr chunk 05 */.replace(WITHOUT_A_COUNTER_SUFFIX, "") /* neo chunk 03 */.substringBefore(" without ").substringBefore(" with ").substringBefore(" other than ") /* lci chunk 04 */.substringBefore(" not named ") /* afr chunk 10 */
+            .let { Avr.NTH_SPELL_CAST_THIS_TURN.matchEntire(it)?.groupValues?.get(1) ?: it } // avr chunk 04c
             .let { Mkm.OWNED_NOT_CONTROLLED.matchEntire(it)?.groupValues?.get(1) ?: it } // mkm chunk 01
             .let { CONTROLLED.matchEntire(it)?.groupValues?.get(1) ?: it }
             .substringBefore(" in your graveyard").substringBefore(" from a graveyard").substringBefore(" from your graveyard").substringBefore(" in a graveyard") // chunk 31, otj chunk 04, mkm chunk 09
@@ -906,7 +916,7 @@ internal object Filters {
     private val WITHOUT_A_NAME = Regex("""(.+) that (?:don't|doesn't) have a name""")
     // stx chunk 03: "an instant or sorcery card that shares a color with this planeswalker"
     private val SHARING_WITH_THIS = Regex("""(.+) that shares an? (color|card type|creature type) with (this (?:creature|planeswalker|artifact|enchantment|permanent|land)|enchanted creature|equipped creature)""")
-    private val NOT_SHARING_LAND_TYPE = Regex("""(.+) that doesn't share a (land|creature) type with (.+)""")
+    private val SHARING_A_TYPE = Regex("""(.+) that (doesn't share|shares) a (land|creature) type with (an? .+)""")
     // neo chunk 08: "Aura card with a different name than each Aura you control" (no name shared with any of them, CR 201.2)
     private val ATTACHED_TO_ENCHANTED_PLAYER = Regex("""(.+) attached to enchanted player""") // dka chunk 02
     private val NOT_SAME_NAME_AS = Regex("""(.+) (that doesn't have the same name as|with a different name than each) (.+)""")
@@ -1411,6 +1421,11 @@ internal object Events {
             val tapped = ObjectFilter.HasStatus(arcanum.api.Status.Tapped)
             val status = if (m.groupValues[2] == "untapped") ObjectFilter.Not(tapped) else tapped
             return EventPattern.ZoneChange(Filters.all(subject(m.groupValues[1], self) ?: return null, status), to = Zone.Battlefield)
+        }
+        // avr chunk 01: "this Aura enters attached to a creature" (CR 303.4a, 603.6a)
+        Avr.ENTERS_ATTACHED_TO.matchEntire(text)?.let { m ->
+            return EventPattern.ZoneChange(Filters.all(subject(m.groupValues[1], self) ?: return null,
+                ObjectFilter.Attached(to = Objects.Each(Filters.noun(m.groupValues[2]) ?: return null))), to = Zone.Battlefield)
         }
         ENTERS.matchEntire(text)?.let { m -> return EventPattern.ZoneChange(subject(m.groupValues[1], self) ?: return null, to = Zone.Battlefield) }
         PUT_INTO_GRAVEYARD_FROM_BATTLEFIELD.matchEntire(text)?.let { m ->
@@ -2248,6 +2263,10 @@ internal object Conditions {
         ESCAPED.matchEntire(text)?.takeIf { it.groupValues[1] == "it" || it.groupValues[1] in self }?.let {
             return Condition.Paid(arcanum.api.Keyword.Escape.Kind, times = 1, of = Objects.Self)
         }
+        // avr chunk 03: "unless it's paired with a creature with soulbond" (about this permanent; what the other one has now, CR 702.95b)
+        Avr.PAIRED_WITH_SOULBOND.matchEntire(text)?.let { m ->
+            return Condition.ObjectMatches(Objects.PairedWith(Objects.Self), Filters.noun(m.groupValues[1]) ?: return null)
+        }
         // chunk 32: "it's attacking" (about this permanent)
         // bng chunk 05a: "unless it's attacking or blocking"
         if (text == "it's attacking or blocking") return Condition.ObjectMatches(Objects.Self, ObjectFilter.Or(listOf(
@@ -2701,11 +2720,12 @@ internal object Tokens {
             return (Numbers.count(m.groupValues[1]) ?: return null) to TokenSpec.Predefined(m.groupValues[2])
         }
         // war chunk 02: "a 2/2 Citizen creature token that's all colors", "a 3/3 Kavu creature token with trample that's all colors": the
-        // colours follow the token, none precede its type (CR 105.1, 111.3)
-        val allColors = ALL_COLORS.find(text)
-        val m = COUNTED.matchEntire(allColors?.let { text.removeRange(it.range) } ?: text) ?: return null
+        // colours follow the token, none precede its type (CR 105.1, 111.3); ala chunk 03: "an 8/8 Beast creature token that's red, green, and white"
+        val after = COLORS_AFTER.find(text)
+        val colorsAfter = after?.let { a -> if (a.groupValues[1] == "all colors") Color.all else COLOR_WORD.findAll(a.groupValues[1]).map { COLORS.getValue(it.value) }.toList() }
+        val m = COUNTED.matchEntire(after?.let { text.removeRange(it.range) } ?: text) ?: return null
         val count = Numbers.count(m.groupValues[1]) ?: return null
-        val token = defined("a " + m.groupValues[2] + " token", allColors = allColors != null) ?: return null
+        val token = defined("a " + m.groupValues[2] + " token", colorsAfter) ?: return null
         // znr chunk 06: 'with "This token can't block" and "At the beginning of your upkeep, this token deals 1 damage to you."' (each its own
         // ability, CR 111.4)
         val quotedList = QUOTED_LIST.matchEntire(m.groupValues[3])?.let {
@@ -2728,12 +2748,12 @@ internal object Tokens {
         return count to token.copy(face = token.face.copy(abilities = keywords))
     }
 
-    /** [allColors]: the token is "all colors" and no colour word precedes its type (CR 105.1). */
-    fun defined(text: String, allColors: Boolean = false): TokenSpec.Defined? {
-        val m = (if (allColors) UNCOLORED_TOKEN else TOKEN).matchEntire(text) ?: return null
+    /** [colorsAfter]: the colours that words after the token give it ("that's all colors"); no colour word precedes its type then (CR 105.1). */
+    fun defined(text: String, colorsAfter: List<Color>? = null): TokenSpec.Defined? {
+        val m = (if (colorsAfter != null) UNCOLORED_TOKEN else TOKEN).matchEntire(text) ?: return null
         // chunk 26: "colorless" has no colour indicator colours (CR 105.2c)
         val colors = when {
-            allColors -> Color.all
+            colorsAfter != null -> colorsAfter
             m.groupValues[2] == "colorless" -> emptyList()
             else -> m.groupValues[2].split(" and ").map { COLORS[it] ?: return null }
         }
@@ -2767,7 +2787,10 @@ internal object Tokens {
     private val TOKEN = Regex("""an? (\d+/\d+|X/X|X/\d+|\d+/X) (\w+(?: and \w+)?) ([A-Z][A-Za-z ]+? creature) token""")
     // war chunk 02: [TOKEN] with no colour word (the empty second group keeps its groups' numbers)
     private val UNCOLORED_TOKEN = Regex("""an? (\d+/\d+|X/X|X/\d+|\d+/X) ()([A-Z][A-Za-z ]+? creature) token""")
-    private val ALL_COLORS = Regex(""" that(?:'s| are) all colors$""")
+    private val COLOR_WORD = Regex("white|blue|black|red|green")
+    /** What a token's colours are when they follow it: all of them, or two or more by name ("red, green, and white"). */
+    const val COLORS_NAMED_AFTER: String = """all colors|(?:white|blue|black|red|green)(?:(?:, and|,| and) (?:white|blue|black|red|green))+"""
+    private val COLORS_AFTER = Regex(""" that(?:'s| are) ($COLORS_NAMED_AFTER)$""")
     private val COLORS = mapOf("white" to Color.White, "blue" to Color.Blue, "black" to Color.Black, "red" to Color.Red, "green" to Color.Green)
 
     /** dsk chunk 13: a colour word ("red"). */
@@ -2843,6 +2866,9 @@ internal object Values {
         Mid.NUMBER_OF_CARDS_EXILED_WITH.matchEntire(text)?.let { m ->
             return Value.Count(Objects.Where(Objects.Remembered(EXILED_WITH), Filters.all(Filters.noun(m.groupValues[1] + " card") ?: return null, ObjectFilter.InZone(Zone.Exile))))
         }
+        // ala chunk 01: "for each creature it devoured": those its devour ability sacrificed as it entered, whatever became of them since (CR 702.82b)
+        if (text == "the number of creatures it devoured" || text == "the number of creature it devoured")
+            return Value.Count(Objects.Remembered(arcanum.api.KeywordExpansions.DEVOURED))
         // neo chunk 03: "mana value less than or equal to that damage" (the amount of the damage event that triggered, CR 603.2c)
         if (text == "that damage") return Value.EventAmount
         // neo chunk 07: "the number of times this ability has resolved this turn" (counting this resolution)

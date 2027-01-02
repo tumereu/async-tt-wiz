@@ -204,7 +204,8 @@ internal object Resolution {
             fun passOn() { if (on !== recorder) arcanum.engine.casting.AfterMana.passOn(recorder, done, on) }
             val mark = on.changes.size
             val counter = on.state.timestampCounter
-            val act = Act(on, Asker(c.answers, "${c.item}/${c.step}")).also { it.resolving = item; it.searches = c.searches }
+            val asking = c.repeating?.let { "${c.step}r${it.times}.${it.step}" } ?: c.step
+            val act = Act(on, Asker(c.answers, "${c.item}/$asking")).also { it.resolving = item; it.searches = c.searches }
             try {
                 // dsk gaps: "Do this only once each turn" (CR 603.2h): once its action was taken this turn, it does nothing
                 val once = (item.ability as? Ability.Triggered)?.takeIf { it.actionOncePerTurn } != null
@@ -223,7 +224,9 @@ internal object Resolution {
                 }
                 if (c.step < steps.size) {
                     val scope = Scope(act, causeOf(act, partOf(item, c.step)), partNames(item, c.step, c.names), item.event)
-                    Steps.run(scope, steps[c.step])
+                    // avr chunk 03b, CR 608.2c: a repeated process is carried out step by step too, so what one of them did is seen while the next asks
+                    val process = (steps[c.step] as? Step.RepeatWhile)?.takeIf { !once && it.steps.isNotEmpty() }
+                    val repeating = if (process != null) Steps.runOf(scope, process, c.repeating ?: Continuation.Repeating()) else null.also { Steps.run(scope, steps[c.step]) }
                     if (once && c.step == actionStep(steps) && actionDone(steps[c.step], scope, changedSince(on, mark))) {
                         actionTakenBy(act, item)
                     }
@@ -231,7 +234,7 @@ internal object Resolution {
                     c = c.copy(shown = arcanum.engine.action.Knowledge.shownSoFar(on, mark, c.shown))
                     // Its card may have left the Stack (CR 400.7): the item stays with the flow for the steps left
                     val left = c.left ?: item.takeIf { it.id !in on.state.stackItems }
-                    c = c.copy(step = c.step + 1, names = scope.names, answers = emptyList(), left = left, searches = act.searches)
+                    c = c.copy(step = if (repeating == null) c.step + 1 else c.step, repeating = repeating, names = scope.names, answers = emptyList(), left = left, searches = act.searches)
                     passOn()
                 } else {
                     if (c.left == null) finish(act, item, fizzled = false)

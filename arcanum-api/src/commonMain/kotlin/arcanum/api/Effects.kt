@@ -321,6 +321,10 @@ sealed interface Effect {
         val additional: Instructions? = null,
         /** Names the damage prevented of that event, for [additional]. */
         val bind: String? = null,
+        // avr
+        /** The shield covers whoever and whatever matches as the damage would be dealt, permanents that come later too ("you and/or permanents you
+         * control"): one shield for all of them (CR 615.7), not fixed as it resolves (CR 611.2c). Then [to] names nobody. */
+        val covers: RecipientFilter? = null,
     ) : Effect
     /** Remove [objects] from combat (CR 506.4). */
     @Serializable @SerialName("remove-from-combat") data class RemoveFromCombat(val objects: Objects) : Effect

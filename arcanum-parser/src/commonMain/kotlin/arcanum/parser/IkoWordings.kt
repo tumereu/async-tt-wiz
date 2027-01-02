@@ -43,6 +43,8 @@ internal object Iko {
     // for each 1 damage prevented this way."
     val NONCOMBAT_DAMAGE_WOULD_BE_DEALT = Regex("""^If (noncombat|combat) damage would be dealt to """)
     val PUT_COUNTER_FOR_EACH_DAMAGE_PREVENTED = Regex("""[Pp]ut an? (\S+) counter on (.+?) for each 1 damage prevented this way""")
+    // ala chunk 02a: Immortal Coil: "… prevent that damage. Exile a card from your graveyard for each 1 damage prevented this way."
+    val EXILE_FROM_GRAVEYARD_FOR_EACH_DAMAGE_PREVENTED = Regex("""[Ee]xile an? ((?:.+? )?card) from your graveyard for each 1 damage prevented this way""")
     // iko chunk 05a: Cunning Nightbonder
     val COST_LESS_AND_CANT_BE_COUNTERED = Regex("""(?:(.+?) )?[Ss]pells((?: with| without) [a-z ]+?)? you cast cost ((?:\{[^}]+\})+) less to cast and can't be countered\.""")
     // iko chunk 05a: Crystalline Giant

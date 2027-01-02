@@ -2,16 +2,17 @@
 """Takes out of a chunk, as a worker starts on it, each card another plan did or is doing: set plans are made days apart, and
 the planner (PlansInFlight.kt) only sees what was there then. sync-master.sh <CODE> <chunk> runs it, after bringing master in.
 A card leaves when
-- it's on supported-cards.txt now (unless its entry says the planner kept it: listed there, but not fully played);
-- a plan that got its DONE file after this one was made has it in its plan.tsv;
+- it's on supported-cards.txt now;
+- a supported set prints it: the sets in supported-names.tsv, which the planner writes, and those done since, by their plan.tsv;
 - a plan that isn't done but has started (it has a base snapshot) has it in its chunks. Of two plans with one card the first to
   start keeps it: a plan not started yet loses the card in its own check.
 It leaves every chunk file of this plan, so others don't take it for this plan's work, and plan.tsv says SUPPORTED or COMES.
+A card whose entry says that it's listed as supported but not fully played stays: the planner kept it.
 The chunk file, the coordinator's log and the output say where it went. One check at a time on the machine.
 Usage: chunk-recheck.py <CODE> <chunk, as 03 or 03a> [--plans <set-plans folder>] [--supported <supported-cards.txt>]"""
 import argparse, datetime, fcntl, glob, os, re, sys
 
-KEPT = 'on supported-cards.txt, but not fully played'  # SetPlan.kt, LISTED_BUT_NOT_PLAYED
+KEPT = 'listed as supported, but not fully played'  # SetPlan.kt, SUPPORTED_BUT_NOT_PLAYED
 CHUNK = re.compile(r'(\d+[a-z]?)\.md')  # PlansInFlight.kt: not the notes (03-prep.md)
 here = os.path.dirname(os.path.abspath(__file__))
 parser = argparse.ArgumentParser(usage=__doc__)
@@ -60,15 +61,21 @@ def other_plans():
 
 
 def elsewhere():
-    """card -> (verdict, where it went), from the plans beside this one."""
+    """card -> (verdict, where it went), from the supported sets and the plans beside this one."""
     found = {}
-    made = os.path.getmtime(os.path.join(own, 'digest.md'))  # only the planner writes it
+    names = os.path.join(args.plans, 'supported-names.tsv')
+    if not os.path.isfile(names): print(f'chunk-recheck.py: no {names} (setPlan writes it): only sets with a plan folder are checked', file=sys.stderr)
+    else:
+        for l in read(names).splitlines():
+            if l.startswith('#'): continue
+            card, set_code, set_name = l.split('\t')
+            if set_code != code: found[card] = ('SUPPORTED', f'printed in {set_code} {set_name}, a supported set')
     for name, plan in other_plans():
         done = os.path.join(plan, 'DONE'); tsv = os.path.join(plan, 'plan.tsv')
         if os.path.exists(done):
-            if os.path.getmtime(done) <= made or not os.path.isfile(tsv): continue
+            if not os.path.isfile(tsv): continue
             for l in read(tsv).splitlines():
-                if not l.startswith('#'): found[l.split('\t')[0]] = ('SUPPORTED', f'done with {name}')
+                if not l.startswith('#'): found.setdefault(l.split('\t')[0], ('SUPPORTED', f'done with {name}'))
         elif os.path.exists(os.path.join(plan, 'parser-base.snapshot')):
             for number, f in chunk_files(plan):
                 for card, _ in parts(read(f))[1]: found.setdefault(card, ('COMES', f'comes with {name}, chunk {number}'))
@@ -83,8 +90,8 @@ def check():
     for card, entry in cards:
         front = card.split(' // ')[0]
         comment = listed.get(card, listed.get(front))
-        if comment is not None and KEPT not in entry: left[card] = ('SUPPORTED', comment)
-        elif card in others: left[card] = others[card]
+        where = ('SUPPORTED', comment) if comment is not None else others.get(card)
+        if where and not (where[0] == 'SUPPORTED' and KEPT in entry): left[card] = where
     if not left:
         print(f'Chunk {args.chunk}: no card of it is done or under way elsewhere')
         return

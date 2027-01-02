@@ -1,0 +1,1 @@
+3: When several creatures are put into libraries at once, you are no longer asked to arrange tokens among the cards.

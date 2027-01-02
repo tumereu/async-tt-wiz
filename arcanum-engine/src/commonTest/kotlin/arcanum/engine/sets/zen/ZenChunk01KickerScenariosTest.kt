@@ -14,6 +14,7 @@ import arcanum.engine.view.AbilityOrigin
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** The ZEN kicker cards (CR 702.33), played: invented names with the real cards' oracle text. */
@@ -248,9 +249,8 @@ class ZenChunk01KickerScenariosTest {
         alice.hand(tithing)
         bob.battlefield(scion)
         alice.casts(tithing)
-        (pending as? Decision.Targets)?.let { answer(Answer.Targets(it.options)) }
-        assertTrue((pending as? Decision.May)?.payable != true)
-        playOut()
+        assertFalse(decision<Decision.May>().payable)
+        playOut("bob")
         expect {
             alice.graveyard has tithing
             card(scion, 1).controller shouldBe bob.id

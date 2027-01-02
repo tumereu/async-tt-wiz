@@ -7262,6 +7262,10 @@ internal class Sentences(
             } ?: return null
             return steps + Step.Do(same)
         }
+        // pcube chunk 03: "You may planeswalk.": only in a Planechase game (CR 701.31a, 901.3), which no game here is. An impossible option can't be
+        // chosen (CR 608.2d), so there is nothing to ask and nothing happens: no step. Only after other instructions, and only this whole sentence:
+        // "planeswalk" alone stays unread
+        if (sentence == Pcube.YOU_MAY_PLANESWALK && steps.isNotEmpty()) return steps.toList()
         return null
     }
 

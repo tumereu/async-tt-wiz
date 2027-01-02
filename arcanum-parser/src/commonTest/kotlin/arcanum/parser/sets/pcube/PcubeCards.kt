@@ -241,3 +241,8 @@ val enchantedPlayer: Players = Players.AttachedTo(Objects.Self)
 fun equip(cost: String): Keyword = Keyword.Equip(manaCost(cost))
 /** The creature this Equipment is attached to ("equipped creature", CR 301.5a). */
 val equipped: Objects = Objects.AttachedTo(Objects.Self)
+
+// ---- pcube chunk 03
+
+/** "surveil N" (CR 701.25a) */
+fun surveil(count: Int): Step = Step.Do(Effect.Surveil(Players.You, n(count)))

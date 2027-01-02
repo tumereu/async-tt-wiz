@@ -338,10 +338,9 @@ internal object Triggers {
             // Emblems' abilities work in the command zone (CR 114.4)
             if (o.zone != Zone.Command && o.zone !in Functioning.zones(ability, c.isInstantOrSorcery())) return@mapNotNull null
             // CR 702.21a: a ward ability of an object whose ward "doesn't trigger"
-            val expansion = instance.origin as? AbilityOrigin.Expansion
-            if (expansion != null && o.mechanics.any { it.mechanic == arcanum.api.Mechanic.WardDoesntTrigger } &&
-                c.abilities.any { it.origin == expansion.keyword && it.ability is arcanum.api.Keyword.Ward }) return@mapNotNull null
-            Source(o.id, o.controller ?: o.owner, ability, instance.origin, view.keywordOf(state, instance.origin, c.abilities))
+            val keyword = view.keywordOf(state, instance.origin, c.abilities)
+            if (keyword is arcanum.api.Keyword.Ward && o.mechanics.any { it.mechanic == arcanum.api.Mechanic.WardDoesntTrigger }) return@mapNotNull null
+            Source(o.id, o.controller ?: o.owner, ability, instance.origin, keyword)
         }
     }
 
@@ -561,7 +560,8 @@ internal object Triggers {
                     val found = if (past) EventMatcher.instances(then, p, c, door = door, history = true)
                         else if (sight == null) EventMatcher.instances(e, p, c, door = door) else occurrences(sight, p, c, door)
                     // gtc: "whenever a +1/+1 counter is put on …" triggers once per counter put (CR 603.2c)
-                    if (p is arcanum.api.EventPattern.CountersPut && !trigger.oneOrMore) found.flatMap { t -> List(t.amount ?: 1) { t.copy(amount = 1) } }
+                    // cr 75, CR 122.7: "when the third plan counter is put on …" once, however many were put
+                    if (p is arcanum.api.EventPattern.CountersPut && !trigger.oneOrMore && p.reaching == null) found.flatMap { t -> List(t.amount ?: 1) { t.copy(amount = 1) } }
                     else found
                 }
                 val batches = when {

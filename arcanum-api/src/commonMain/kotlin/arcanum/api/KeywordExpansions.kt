@@ -330,7 +330,9 @@ object KeywordExpansions {
             modify = listOf(Modification.AsEnters(listOf(
                 Step.Choose(Choice.Objects(ObjectFilter.And(listOf(keyword.what ?: ObjectFilter.Type(CardType.Creature), ObjectFilter.ControlledBy(PlayerFilter.You),
                     ObjectFilter.Not(ObjectFilter.Is(Objects.Self)))), Value.Fixed(0), null), bind = DEVOURED, chooser = Players.You),
-                Step.Do(Effect.Sacrifice(Objects.Bound(DEVOURED), postBind = "eaten")),
+                // ala: the name is bound again to those really sacrificed, and the permanent keeps them: "each creature it devoured" (702.82b)
+                Step.Do(Effect.Sacrifice(Objects.Bound(DEVOURED), preBind = DEVOURED, postBind = "eaten")),
+                Step.Do(Effect.Remember(DEVOURED, Objects.Bound(DEVOURED))),
                 Step.Modify(Modification.EntersWithCounters(CounterKind.PowerToughness(1, 1), Value.Times(Value.Count(Objects.Bound("eaten")), keyword.amount)))))))),
             affects = Affected.Objects(Objects.Self)))
         // CR 702.84a: return to the battlefield; it gains haste; exile it at the next end step; if it would leave the
@@ -881,7 +883,8 @@ object KeywordExpansions {
     const val WEB_SLINGING_RETURNED: String = "web-slinging-returned"
 
     // eoe
-    /** The name the permanents a devour ability sacrifices are bound to (CR 702.82b: "the creatures it devoured"). */
+    /** The name the permanents a devour ability sacrifices are bound to, and the memory the permanent that devoured them keeps them under, as they were on
+     * the battlefield (CR 702.82b: "each creature it devoured" is a count of [Objects.Remembered] of this). */
     const val DEVOURED: String = "devoured"
 
     /** The name the creature tapped to pay a station cost is bound to (CR 702.184a: "the tapped creature's power"). */

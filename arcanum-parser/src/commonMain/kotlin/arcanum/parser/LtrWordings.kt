@@ -62,7 +62,7 @@ internal object Ltr {
     val COPY_IT_NOT_LEGENDARY_NEW_TARGETS = Regex("""Copy it, except the copy isn't legendary\. You may choose new targets for the copy\.""")
     val TAP_UP_TO_X_TARGET = Regex("""Tap up to X target (.+)\.""")
     val GAIN_CONTROL_OF_UP_TO_ONE_UNTIL_EOT = Regex("""Gain control of ((?:up to one|any number of) target .+?) until end of turn\.""")
-    val DRAW_FOR_EACH_TARGET_OPPONENT_CONTROLS = Regex("""Draw a card for each (.+?) target opponent controls\.""")
+    val DRAW_FOR_EACH_TARGET_PLAYER_CONTROLS = Regex("""Draw a card for each (.+?) target (player|opponent) controls\.""")
     // ltr chunk 05
     val YOUR_OPPONENTS_CANT_GAIN_LIFE = Regex("""Your opponents can't gain life\.""")
     val IF_THE_SACRIFICED_WAS = Regex("""If the sacrificed (creature|permanent|artifact) was (.+?), (.+)""") // bro chunk 01: artifact

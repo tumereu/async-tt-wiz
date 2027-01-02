@@ -75,6 +75,25 @@ class PickTextTest {
         assertEquals("Sacrificed", withPicked?.roles?.toMap()?.get(TargetRef.Object(table.obj(elves))))
     }
 
+    // STK-047, STK-143, CR 113.10, 702.6a: an equip ability had from another card reads and is picked for as the Equipment's own: its whole line, the keyword's name
+    // highlighted while its target is chosen, then the sacrifice's phrase
+    @Test fun aLentEquipReadsAsTheEquipmentsOwn() {
+        val hauberk = Cards.invent("Pick Lent Hauberk", "{0}", "Artifact — Equipment", "Equipped creature gets +4/+2.\nEquip—Sacrifice a creature.")
+        val mimic = Cards.invent("Pick Mimic Blade", "{0}", "Artifact — Equipment",
+            "As long as this artifact is on the battlefield, it has all activated abilities of all artifact cards in all graveyards.")
+        val (equipment) = table.put(alice, Zone.Battlefield, mimic)
+        table.put(alice, Zone.Graveyard, hauberk)
+        val (seer, _) = table.put(alice, Zone.Battlefield, "Elvish Seer", "Thicketwood Elves")
+        val state = table.state()
+        var flow = start(state, assertNotNull(table.plays(state).of(equipment).first { it.text.startsWith("Equip") }.input))
+        val chosen = TargetRef.Object(table.obj(seer))
+        assertEquals("[Equip]—Sacrifice a creature.", flow.picked().shown { "Elvish Seer" })
+        flow = flow.answer(Answer.Targets(listOf(chosen)))
+        val text = flow.picked()
+        assertEquals("Equip (Elvish Seer)—Sacrifice [a creature].", text.shown { "Elvish Seer" })
+        assertEquals(listOf<Pair<TargetRef, String>>(chosen to "Equip"), text.roles)
+    }
+
     // STK-047, STK-143, CR 603.3d (found 2026-11-12, C3a): a trigger with two target slots, its targets chosen as it is put on the
     // Stack: while the second is chosen, the first phrase reads as what was chosen for it
     @Test fun aTriggersSecondTargetShowsTheFirstAsChosen() {

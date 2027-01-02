@@ -357,6 +357,12 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   holding only `Choose` steps (`DefinitionChecks` allows just that); a name bound in it then holds every player's objects.
 - "If a source/creature would deal damage ..., prevent that damage and [effect]": `Prevention.perSource` (once for each source);
   "If damage would be dealt ..." stays once per event. A shield's "If damage is prevented this way": `PreventDamage.additional`.
+- `InZone(Graveyard)` matches cards, never tokens: "if that [permanent] is put into a graveyard this way" is
+  `Effect.Destroy(preBind, arrivedOnly = true)` and a count of that name. "Return each card put into a graveyard this way" does
+  mean cards: `Where(Bound, InZone(Graveyard))`.
+- An ability lent by another object (borrowed, granted, gained as an effect resolved) stays its keyword's and says the whole keyword
+  line: ask `View.keywordOf` and `Texts.lent`, never the ability's own keyword field; costs paid for the object don't count
+  for it (`GrantedMemory.fromAnother`, CR 607.5).
 
 ## Engine scenarios
 - All setup (`battlefield`, `hand`, `library`, `life`, `turn`, `attach`, `effect`, `put`) comes before the first move;
@@ -586,6 +592,9 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - What was chosen before costs are paid is judged again after: an attacker or blocker that left to pay never attacked or blocked
   (CR 508.1k, 509.1g), while a target sacrificed to pay did become the target (CR 601.2c). Probe costs that take the chosen object.
 - What a permanent enters as (attacking, blocking, prepared, tribute paid) is part of entering: its own enters "if" must see it.
+- Whether something can be targeted: cast without a target, then look at `decision<Decision.Targets>().options`. A player
+  without creatures is never asked to block. Setup (`battlefield`, `library`, `turn`) comes before the first move.
+- A reveal made with an open decision is in the log only once that decision is answered: check what is visible meanwhile.
 
 ## Test conventions
 - Tokens made by one effect (a `ForEach` of only `CreateToken`, a together batch, "each player creates") enter as one

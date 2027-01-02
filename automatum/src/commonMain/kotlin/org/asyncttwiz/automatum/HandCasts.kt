@@ -768,7 +768,7 @@ object HandCasts {
         val flow = try { start() } catch (e: IllegalArgumentException) { return Probe(null, emptySet(), false, why = e.message) }
         val open = flow.pending ?: return Probe(null, emptySet(), true)
         val costs = CastScreen.castCosts(flow.state)
-        return Probe(costs.least?.toString()?.ifEmpty { null }, sources(flow, costs.suggestion), costs.castable, costs.asks || open !is Decision.ManaPayment, costs.several,
+        return Probe(costs.least?.shown()?.toString()?.ifEmpty { null }, sources(flow, costs.suggestion), costs.castable, costs.asks || open !is Decision.ManaPayment, costs.several,
             costs.refusal)
     }
 

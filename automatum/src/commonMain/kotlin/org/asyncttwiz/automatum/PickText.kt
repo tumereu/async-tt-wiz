@@ -319,8 +319,14 @@ data class PickText(val parts: List<Part>, val roles: List<Pair<TargetRef, Strin
                     else -> null
                 }
                 val cost = (ability as? Ability.Activated)?.cost ?: (ability as? Ability.SpecialAction)?.cost
-                return What(text, instructions, cost, keyword?.text?.takeIf { own == null }, abilities, rulesText)
+                return What(text, instructions, cost, if (own == null) keyword?.text else lentKeyword(own, origin), abilities, rulesText)
             }
+
+            /** dka sweep: the name of the keyword whose line [own] is ("Equip—Sacrifice a creature."): what an ability of a keyword that another object lent says
+             * (CR 113.10), its source not having the keyword; null for an ability's own words. */
+            private fun lentKeyword(own: String, origin: AbilityOrigin?): String? =
+                if (origin !is AbilityOrigin.Borrowed && origin !is AbilityOrigin.FromEffect || ": " in own) null
+                else arcanum.api.KeywordKind.all.firstOrNull { k -> own.startsWith(k.text) && own.getOrNull(k.text.length).let { it == null || it == ' ' || it == '—' } }?.text
 
             /** [keyword]'s printed line in [rulesText] without its reminder text; its name without one. */
             fun line(keyword: Keyword, rulesText: String?): String =

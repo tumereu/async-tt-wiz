@@ -171,6 +171,9 @@ internal class Moved(private val now: Map<ObjectId, ObjectId>, val parts: Map<Ob
     // cr 44
     /** What an effect names [ids] once they moved: [all] of them, one object for each of [ids] (CR 713.8e). */
     fun named(ids: List<ObjectId>): NamedValue.Objects = NamedValue.Objects(ids.flatMap(::all), merged = ids.any { parts[it].orEmpty().isNotEmpty() })
+
+    /** This but for [ids]. */
+    fun without(ids: Set<ObjectId>): Moved = if (ids.isEmpty()) this else Moved(now - ids, parts - ids)
 }
 
 /**
@@ -216,7 +219,11 @@ internal object Actions {
         // exiled from the top of a library
         val outerChanging = act.changingZones
         act.changingZones = outerChanging + planned.map { it.id }
-        val replaced = try { inChoosingOrder(act, planned, asked = { askedFirst(act, cause, it, granting || grantsItself(act, it)) }) { plan ->
+        // cr 70, CR 614.6: the moves a replacement adds to the event in place of one of them (umbra armor's Aura, destroyed instead), each with the
+        // replacements that led to it, which don't apply to it again (CR 614.5)
+        val joined = LinkedHashMap<ObjectId, PlannedMove>()
+        val ledTo = HashMap<ObjectId, Set<String>>()
+        fun replacing(event: List<PlannedMove>): List<PlannedMove> = inChoosingOrder(act, event, asked = { askedFirst(act, cause, it, granting || grantsItself(act, it)) }) { plan ->
             val o = act.obj(plan.id) ?: return@inChoosingOrder null
             // emn chunk 01: CR 111.8: a token that has left the battlefield stays in the zone it is in
             if (o.token && o.zone != Zone.Battlefield) return@inChoosingOrder null
@@ -280,7 +287,7 @@ internal object Actions {
             // mh3 sweep: entering face down (manifested, cast face down) it has no abilities as it will exist: none of its own "enters with"
             // replacements apply (CR 614.12, 708.2a, 701.40a)
             val enteringFaceDown = pm.to == Zone.Battlefield && pm.faceDown
-            val used = mutableSetOf<String>()
+            val used = ledTo[pm.id].orEmpty().toMutableSet()
             // rtr chunk 06: the proposed move names its cause, for "a spell or ability an opponent controls causes you to discard"
             val proposed = { m: PlannedMove -> Changes.move(act.state, listOf(m.id), m.to, meanings = m.meanings).let { c ->
                 if (cause == null) c else c.causedBy(arcanum.engine.change.CausedBy(cause.source, null, cause.controller, cause.item?.id)) } }
@@ -303,18 +310,23 @@ internal object Actions {
                     modifyMove(act, m, r, linked, asEntering)?.let { now -> if (now.copyOf == m.copyOf || now.to != Zone.Battlefield) now
                         else atNight(act, o, if (now.byNight) now.copy(transformed = false, byNight = false) else now) }
                 },
-                instead = { r, instance -> insteads += r to instance },
+                instead = { r, instance -> joining(act, r, pm.id)?.let { (with, rest) ->
+                    if (planned.none { it.id == with.id } && with.id !in joined) { joined[with.id] = with; ledTo[with.id] = used + r.key }
+                    insteads += rest to instance
+                } ?: run { insteads += r to instance } },
                 linked = linked,
                 board = { m -> if (cardsTested(m)) asCards else asEntering(m) },
                 // CR 701.19c: "can't be regenerated"
                 // cr 54, CR 707.2: entering as a copy it has none of its back face's either
-                skip = { r, m -> cardsTested(m) && r.mechanic.instead != null && goesOn(act, r, m.id) == null && onlyCards(r, m) || r.key.startsWith("back:") && (m.copyOf != null || !backUp(o, m)) || isRegeneration(r) && (noRegeneration || act.view()[pm.id]?.has { it == Mechanic.CantBeRegenerated } == true) ||
+                skip = { r, m -> cardsTested(m) && r.mechanic.instead != null && goesOn(act, r, m.id) == null && onlyCards(r, m) || r.key.startsWith("back:") && (m.copyOf != null || !backUp(o, m)) || isRegeneration(r) && (noRegeneration && pm.id !in joined || act.view()[pm.id]?.has { it == Mechanic.CantBeRegenerated } == true) ||
                     (back != null || enteringFaceDown || m.copyOf != null) && r.source == pm.id && r.effect == null && !r.key.startsWith("back:") &&
                     !r.key.startsWith("copy:") && !r.key.startsWith(GRANTED) && selfEntering(r.mechanic.event) ||
                     m.to == Zone.Battlefield && !r.own && prohibited(m, prohibitions, asEntering) || lost(r, m) ||
                     // emn: "you may … put it on top of your library instead" of a card already going there changes nothing: not asked again
                     r.mechanic.optional && r.mechanic.modify.size == 1 && sendsTo(r)?.let { it.to == arcanum.api.Destination(m.to, libraryPosition = it.to.libraryPosition) &&
                         m.position == it.to.libraryPosition?.let { p -> libraryPosition(p) } && m.reveal == it.reveal && it.remember == null } == true ||
+                    // cr 70, CR 702.84a, 406.3: "exile it instead of putting it anywhere else" changes nothing about a move to exile, face down as it may be
+                    m.to == Zone.Exile && exilesInstead(r) ||
                     r.source == m.id && r.effect == null && !r.own && !r.key.startsWith(REJUDGED) && !r.key.startsWith(GRANTED) && underAnother(m) &&
                         selfEntering(r.mechanic.event) && conditional.any { it.origin.key == r.origin } },
                 extra = backOwn + shieldCounterReplacement(act, pm) + asItResolves(act, pm),
@@ -330,7 +342,18 @@ internal object Actions {
                 // emn, CR 603.11, 702.35a: madness's "when this card is exiled this way" only if it is: another replacement may put it elsewhere after it
                 stands = { r, m -> sendsTo(r)?.let { it.to.zone == (if (r.key in toCards) m?.cards?.move else m)?.to } ?: true },
             )?.let { m -> m.copy(cards = cardsApart(act, cause, o, m, proposed, linked, used, eventUses)) }
-        } } finally { act.changingZones = outerChanging }
+        }
+        val replaced = try {
+            replacing(planned).toMutableList().also { all ->
+                var done = 0
+                while (done < joined.size) {
+                    val now = joined.values.drop(done)
+                    done = joined.size
+                    act.changingZones = outerChanging + planned.map { it.id } + joined.keys
+                    all += replacing(now)
+                }
+            }
+        } finally { act.changingZones = outerChanging }
         Replacements.endEvent(act, eventUses)
         // CR 303.4f, g, i: what each Aura put onto the battlefield (not resolving as an Aura spell) will enchant
         // one: "Permanent cards in graveyards can't enter the battlefield": such a card stays where it is (CR 101.2)
@@ -363,7 +386,28 @@ internal object Actions {
         Replacements.addLinked(act, linked)
         // CR 610.3: "until" returns happen right after the event, without the Stack
         if (result.isNotEmpty()) arcanum.engine.trigger.Triggers.runOneShots(act)
-        return result
+        // cr 70: what moved of what the instruction moved: an Aura destroyed in place of a creature isn't "destroyed this way"
+        return result.without(joined.keys)
+    }
+
+    // cr 70
+    /** Whether [r] only has what leaves a zone for anywhere go to exile (unearth's, flashback's "exile it instead of putting it anywhere else"). */
+    private fun exilesInstead(r: Replacement): Boolean = (r.mechanic.event as? arcanum.api.EventPattern.ZoneChange)?.let { it.to == null } == true && r.mechanic.instead == null &&
+        r.mechanic.whenApplied == null && r.rest.isEmpty() && (r.mechanic.modify.singleOrNull() as? Modification.ChangeDestination)
+            ?.let { it == Modification.ChangeDestination(arcanum.api.Destination(Zone.Exile)) } == true
+
+    /** CR 614.6, 608.2f, 704.3: what [r], an "instead" replacing something else's part of an event, destroys or sacrifices of its own source (umbra armor's "destroy
+     * this Aura", CR 702.89a; "instead sacrifice this Aura and …") happens in that same event: that move and the rest of its instructions, which
+     * follow the event; null when it does neither, or its source can't be destroyed or sacrificed. */
+    private fun joining(act: Act, r: Replacement, replaced: ObjectId): Pair<PlannedMove, Replacement>? {
+        val source = r.source?.takeIf { it != replaced && act.obj(it)?.zone == Zone.Battlefield } ?: return null
+        val steps = r.mechanic.instead!!.steps
+        val own = steps.firstOrNull { (it as? arcanum.api.Step.Do)?.effect.let { e -> e == arcanum.api.Effect.Destroy(Objects.Self) || e == arcanum.api.Effect.Sacrifice(Objects.Self) } } ?: return null
+        val destroyed = (own as arcanum.api.Step.Do).effect is arcanum.api.Effect.Destroy
+        if (if (destroyed) act.view()[source]?.has { it == Mechanic.Indestructible } == true
+            else act.controllerOf(source) != r.controller || cantBeSacrificed(act, source, r.controller)) return null
+        return PlannedMove(source, Zone.Graveyard, meanings = listOf(if (destroyed) Meaning.Destroyed else Meaning.Sacrificed)) to
+            r.copy(mechanic = r.mechanic.copy(instead = r.mechanic.instead!!.copy(steps = steps - own)))
     }
 
     // cr 22
@@ -497,7 +541,10 @@ internal object Actions {
      */
     private fun arrangeInLibraries(act: Act, cause: Cause?, planned: List<PlannedMove>, moves: List<PlannedMove>): List<PlannedMove> {
         val there = planned.filter { it.to == Zone.Library }.map { it.id }.toSet()
-        val together = moves.filter { it.to == Zone.Library && it.id !in there && it.position != null }
+        // avr chunk 02, CR 108.2b: tokens and copies of cards aren't cards to arrange
+        fun arranges(m: PlannedMove) = m.to == Zone.Library && m.id !in there && m.position != null &&
+            (act.state.isCard(m.id) || act.state.objOrThrow(m.id).let { o -> (o.mergedAbove + o.mergedBelow).any { !it.token && !it.copyOfCard } })
+        val together = moves.filter(::arranges)
             .groupBy { act.state.objOrThrow(it.id).owner to it.position }.filterValues { it.size > 1 }
         if (together.isEmpty()) return moves
         // m15 sweep, CR 101.4: several owners arrange theirs in turn order
@@ -506,7 +553,7 @@ internal object Actions {
             val order = act.order(at.first, cause?.source, cards.map { it.id }, "Order, first on top")
             at to ArrayDeque((if (at.second == Changes.Position.Bottom) order else order.reversed()).map { id -> cards.first { it.id == id } })
         }
-        return moves.map { m -> if (m.to != Zone.Library || m.id in there) m else arranged[act.state.objOrThrow(m.id).owner to m.position]?.removeAt(0) ?: m }
+        return moves.map { m -> if (!arranges(m)) m else arranged[act.state.objOrThrow(m.id).owner to m.position]?.removeAt(0) ?: m }
     }
 
     /**
@@ -1680,7 +1727,8 @@ internal object Actions {
             // lci sweep: CR 120.3b, d, g: the source's controller gives or puts the counters its damage causes, through the replacements of
             // counters being put ("If you would put one or more counters on a permanent or player, … twice that many", CR 614.1a, 122.6)
             val giver = board.controller(d.source)?.let { ctl ->
-                if (cause != null && cause.controller == ctl) cause else Cause(ctl, d.source, key = "${cause?.key ?: "damage"}:${d.source}")
+                // cr 70, CR 614.16, 510.2, 120.3d: those of combat damage are put by no effect, so they name no source, whoever controls the creature
+                if (cause != null && cause.controller == ctl) cause else Cause(ctl, d.source.takeIf { cause == null || cause.source != null }, key = "${cause?.key ?: "damage"}:${d.source}")
             } ?: cause
             when (val r = d.recipient) {
                 is TargetRef.Player -> {
@@ -1760,7 +1808,8 @@ internal object Actions {
     /**
      * reaudit cr 07, CR 615.7: a shield ("Prevent the next 3 damage that would be dealt to you this turn") that two or more sources would deal
      * damage to at once, more than it can prevent, prevents the damage its player (the shielded permanent's controller) chooses, cr 46: any amount
-     * of each source's: what it prevents is divided among them when the choice matters. Returns how much of each of [hit] [shield] prevents. cr 41: that is what the effects applied before the shield leave of the damage (CR 616.1f), and nothing is asked when the shields whose
+     * of each source's: what it prevents is divided among them when the choice matters, and avr chunk 04a: each source's part among the recipients, where it
+     * damages several the shield covers. Returns how much of each of [hit] [shield] prevents. cr 41: that is what the effects applied before the shield leave of the damage (CR 616.1f), and nothing is asked when the shields whose
      * turn comes next prevent the rest of it, whichever this one prevents; [others] is the damage waiting for another shield.
      */
     private fun shieldShares(act: Act, shield: Replacement, hit: List<DamagePart>, others: List<DamagePart>): List<Int> {
@@ -1769,26 +1818,38 @@ internal object Actions {
         val total = parts.sumSaturated { it.amount }
         val covered = hit.all { part -> part.open.all(::isShield) } && hit.first().open.filter { r ->
             hit.all { part -> part.open.any { it.key == r.key } } && others.none { part -> part.open.any { it.key == r.key } } }.sumOf(::left) >= total
-        val ask = parts.map { it.source }.distinct().size > 1 && total > left(shield) && !covered
+        val ask = parts.distinctBy { it.source to it.recipient }.size > 1 && total > left(shield) && !covered
         val chooser = affectedBy(act, parts.first().recipient)
-        val source = shield.source?.takeIf { act.state.obj(it) != null || it in act.state.stackItems }
+        fun known(id: ObjectId?): ObjectId? = id?.takeIf { act.state.obj(it) != null || it in act.state.stackItems }
         // as much as it can of one after another: of the damage each source deals, what the player chose
         fun inTurn(most: List<Int>, amount: Int): List<Int> { var left = amount; return most.map { minOf(left, it).also { share -> left -= share } } }
-        val sources = parts.groupBy { it.source }.mapValues { (_, dealt) -> dealt.sumSaturated { it.amount } }
+        // [amount] divided among [most], the damage by source or by recipient, as the player chooses
+        fun divided(most: Map<TargetRef, Int>, amount: Int, source: ObjectId?, prompt: String): Map<TargetRef, Int> {
+            fun shares(amounts: List<Int>) = most.keys.zip(amounts) { ref, n -> arcanum.engine.decision.Share(ref, n) }
+            return (act.ask { id ->
+                arcanum.engine.decision.Decision.Divide(id, chooser, source, amount, most.keys.toList(), minEach = 0,
+                    suggested = shares(inTurn(most.values.toList(), amount)), most = shares(most.values.toList()), prompt = prompt)
+            } as arcanum.engine.decision.Answer.Division).shares.associate { it.target to it.amount }
+        }
         val shares = if (!ask) inTurn(parts.map { it.amount }, left(shield)) else {
-            val refs = sources.keys.map { TargetRef.Object(it) }
-            fun shares(amounts: List<Int>) = refs.zip(amounts) { ref, n -> arcanum.engine.decision.Share(ref, n) }
-            val chosen = (act.ask { id ->
-                arcanum.engine.decision.Decision.Divide(id, chooser, source, left(shield), refs, minEach = 0, suggested = shares(inTurn(sources.values.toList(), left(shield))),
-                    most = shares(sources.values.toList()), prompt = "How much of the damage from each source is prevented? ${left(shield)} in all.")
-            } as arcanum.engine.decision.Answer.Division).shares.associate { it.target to it.amount }.toMutableMap()
-            parts.map { p ->
-                val ref = TargetRef.Object(p.source)
-                minOf(chosen[ref] ?: 0, p.amount).also { chosen[ref] = (chosen[ref] ?: 0) - it }
+            val sources = parts.groupBy { it.source }.mapValues { (_, dealt) -> dealt.sumSaturated { it.amount } }
+            val ofSource: Map<TargetRef, Int> = if (sources.size == 1) mapOf(TargetRef.Object(sources.keys.single()) to left(shield)) else
+                divided(sources.entries.associate { (id, n) -> TargetRef.Object(id) to n }, left(shield), known(shield.source),
+                    "How much of the damage from each source is prevented? ${left(shield)} in all.")
+            // avr chunk 04a: a shield over several recipients ("you and/or permanents you control"): what it prevents of a source's damage is then divided
+            // among those that source damages, where that matters
+            val chosen = mutableMapOf<Pair<ObjectId, TargetRef>, Int>()
+            sources.forEach { (id, dealt) ->
+                val amount = ofSource[TargetRef.Object(id)] ?: 0
+                val most = parts.filter { it.source == id }.groupBy { it.recipient }.mapValues { (_, to) -> to.sumSaturated { it.amount } }
+                val to = if (most.size == 1 || amount == 0 || amount >= dealt) most.keys.zip(inTurn(most.values.toList(), amount)).toMap() else
+                    divided(most, amount, known(id), "How much of the damage from ${act.view()[id]?.characteristics?.name ?: "this source"} to each is prevented? $amount in all.")
+                to.forEach { (recipient, n) -> chosen[id to recipient] = n }
             }
+            parts.map { p -> minOf(chosen[p.source to p.recipient] ?: 0, p.amount).also { chosen[p.source to p.recipient] = (chosen[p.source to p.recipient] ?: 0) - it } }
         }
         if (parts.size > 1) act.recorder.notes += "Shield ${shield.key} of $chooser divided among simultaneous damage (CR 615.7${if (ask) "" else ", nothing to choose"}): " +
-            parts.indices.joinToString { i -> "${shares[i]} of ${parts[i].amount} from ${parts[i].source}" }
+            parts.indices.joinToString { i -> "${shares[i]} of ${parts[i].amount} from ${parts[i].source} to ${parts[i].recipient}" }
         return shares
     }
 
@@ -1914,10 +1975,10 @@ internal object Actions {
         return protection + effects + shields
     }
 
-    /** How much of [d] a "prevent [each] of that damage" effect prevents, none if [each] comes out below zero; rix chunk 03: [each] may read
+    /** How much of [damage] a "prevent [each] of that damage" effect prevents, none if [each] comes out below zero; rix chunk 03: [each] may read
      * the damage's own amount ("prevent all but 1 of that damage", Value.EventAmount, CR 615.1a). */
-    private fun preventedOf(act: Act, r: Replacement, d: DamageDealt, instance: TriggerEvent, each: arcanum.api.Value): Int =
-        maxOf(0, Evaluator(act.board(), Context(r.controller, r.source, r.names, event = instance.copy(amount = d.amount))).value(each))
+    fun preventedOf(act: Act, r: Replacement, damage: Int, instance: TriggerEvent, each: arcanum.api.Value): Int =
+        maxOf(0, Evaluator(act.board(), Context(r.controller, r.source, r.names, event = instance.copy(amount = damage))).value(each))
 
     /** Applies prevention effect [r] to [d] (CR 615): what is left of the damage, or null when none is. Damage that
      * [cantBePrevented] is left as it is (CR 615.12). An additional effect is queued in [afterwards] (CR 615.5): once for all the
@@ -1937,7 +1998,7 @@ internal object Actions {
                 val key = Triple(r.key, d.source, d.recipient)
                 val (before, already) = eachPrevented[key] ?: (0 to 0)
                 val whole = before.plusSaturated(d.amount)
-                val now = (minOf(whole, preventedOf(act, r, d.copy(amount = whole), instance, each)) - already).coerceIn(0, d.amount)
+                val now = (minOf(whole, preventedOf(act, r, whole, instance, each)) - already).coerceIn(0, d.amount)
                 eachPrevented[key] = whole to already + now
                 now
             }

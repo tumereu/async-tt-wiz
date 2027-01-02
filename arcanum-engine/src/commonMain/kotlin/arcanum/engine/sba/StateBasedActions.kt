@@ -117,8 +117,9 @@ internal object StateBasedActions {
         // fra: once one player is left (another won the game, CR 104.2b) the game is over (CR 104.1): nobody loses after
         val over = state.players.count { !it.lost } <= 1
         // Each loser's reason is the first of these that holds (LossReason)
-        val losers = if (over) emptyList() else state.players.filter { p ->
-            !p.lost && view.players[p.id]?.mechanics.orEmpty().none { it.mechanic == Mechanic.CantLoseGame }
+        // cr 75, CR 101.4, 616.1: in the order they choose what applies to their loss, the active player first
+        val losers = if (over) emptyList() else state.apnap().map { state.player(it) }.filter { p ->
+            view.players[p.id]?.mechanics.orEmpty().none { it.mechanic == Mechanic.CantLoseGame }
         }.mapNotNull { p ->
             when {
                 // "You don't lose the game for having 0 or less life."

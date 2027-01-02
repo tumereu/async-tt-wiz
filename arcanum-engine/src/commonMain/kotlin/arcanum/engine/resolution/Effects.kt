@@ -69,6 +69,7 @@ import arcanum.engine.state.StatusFlag
 import arcanum.engine.state.TargetRef
 import arcanum.engine.state.TokenIds
 import arcanum.engine.trigger.Triggers
+import arcanum.engine.view.keywordOf
 
 /**
  * Every one-shot [Effect] of arcanum-api (CR 610), performed through the event pipeline ([Actions]). Objects that left
@@ -1138,9 +1139,10 @@ internal object Effects {
             // CR 401.4: cards put into one position of a library at once are arranged by their owner (first: topmost);
             // each move goes to the bottom below the last, or to the top above it
             // m15 chunk 04, CR 101.4: several owners arrange theirs in turn order
+            // avr chunk 02, CR 108.2b, 111.7: tokens and copies of cards aren't cards, so nobody arranges them; they go there beneath the cards
             val turnOrder = act.state.playersFrom(act.state.turn.active)
             ordered = ids.groupBy { act.state.obj(it)!!.owner }.entries.sortedBy { turnOrder.indexOf(it.key) }.flatMap { (owner, objects) ->
-                val cards = objects.flatMap { listOf(it) + components(it) }
+                val cards = objects.flatMap { listOf(it).filter(act.state::isCard) + components(it) }
                 // vcube chunk 04: a library with fewer cards than the position: on its bottom (CR 401.7)
                 // (vcube fixes: counted without the cards moved, some of which may lie in that library)
                 val bottom = place < 0 || place > 0 && act.state.zone(Zone.Library, owner).count { it !in objects } <= place
@@ -1151,10 +1153,12 @@ internal object Effects {
                         arcanum.engine.decision.Decision.ChooseObjects.ORDER_FOUND_ONTO_LIBRARY
                     else -> "Order, first on top"
                 })
-                if (cards.size > objects.size) arranged += order
+                if (objects.any { components(it).isNotEmpty() }) arranged += order
                 val chosen = order.filter { it in objects }
-                (if (bottom) chosen else chosen.reversed()).also { moving ->
+                val others = objects.filterNot { it in chosen }
+                val moved = (if (bottom) chosen else chosen.reversed()).also { moving ->
                     if (place <= 0) return@also
+                    others.forEach { deep[it] = Changes.Position.Bottom }
                     if (bottom) return@also moving.forEach { deep[it] = Changes.Position.Bottom }
                     // Right after the [place]th card that stays, whichever of the moved ones still lie above it in that library
                     val library = act.state.zone(Zone.Library, owner).toMutableList()
@@ -1166,6 +1170,7 @@ internal object Effects {
                         deep[id] = Changes.Position.At(at)
                     }
                 }
+                if (place == 0) others + moved else moved + others
             }
         }
         val position = place?.let { Actions.libraryPosition(it) }
@@ -2088,7 +2093,10 @@ internal object Effects {
         // gtc backfill: a copy of the object an event names ("become a copy of that card", the card put into a graveyard) is
         // found now and kept by name (D37): the event is gone when the copy effect is applied later (CR 707.2)
         val fixed = mechanics.map { fix(e, it) }.map { thisAbility(scope, it) }.mapIndexed { index, m ->
-            abilitiesAsResolved(e, m) { ability, from -> names = names.with(arcanum.engine.query.GrantedMemory.lentAs(index, ability), NamedValue.Option(from.toString())) }
+            abilitiesAsResolved(act, e, m) { ability, from, keyword ->
+                names = names.with(arcanum.engine.query.GrantedMemory.lentAs(index, ability), NamedValue.Option(from.toString()))
+                if (keyword != null) names = names.with(arcanum.engine.query.GrantedMemory.lentKeyword(index, ability), NamedValue.KeywordValue(keyword))
+            }
         }.map { m ->
             if (m !is Mechanic.CopyOf || !m.objects.toString().contains("EventObject")) return@map m
             val of = e.objects(m.objects).firstOrNull() ?: return@map m
@@ -2209,18 +2217,13 @@ internal object Effects {
     /** hou chunk 06: a [Mechanic.GainAbilitiesOf] fixed as the effect is created ([Mechanic.GainAbilitiesOf.asResolved]): the keyword abilities of
      * its kinds its objects have now, each instance as it is ("hexproof from white" stays that, CR 702.11d), kept for the effect's duration
      * whatever later happens to those objects (CR 608.2h, 611.2c). dka: or the activated abilities they have now, or had as they last existed (a spell that
-     * has left the Stack): [lent] is told which object each came from, by its place among the abilities gained. */
-    private fun abilitiesAsResolved(e: Evaluator, m: Mechanic, lent: (ability: Int, from: ObjectId) -> Unit): Mechanic {
+     * has left the Stack): [lent] is told which object each came from and whose keyword's ability it is, if one's, by its place among the abilities gained. */
+    private fun abilitiesAsResolved(act: arcanum.engine.action.Act, e: Evaluator, m: Mechanic, lent: (ability: Int, from: ObjectId, keyword: arcanum.api.Keyword?) -> Unit): Mechanic {
         if (m !is Mechanic.GainAbilitiesOf || !m.asResolved) return m
         val kinds = m.onlyKeywords ?: return Mechanic.GainAbilities(e.objects(m.objects).flatMap { from ->
-            val has = e.characteristics(from)
-            arcanum.engine.view.lentAbilities(m, e, from, has?.abilities.orEmpty()) { e.controllerOf(from) }.map { inst ->
-                // a keyword's activated ability has no words of its own: the keyword's, which its new object doesn't have
-                val ability = inst.ability
-                from to if (ability is arcanum.api.Ability.Activated && ability.text == null)
-                    ability.copy(text = arcanum.engine.decision.Texts.of(ability, inst.origin, has)) else ability
-            }
-        }.mapIndexed { i, (from, ability) -> ability.also { lent(i, from) } })
+            val has = e.characteristics(from)?.abilities.orEmpty()
+            arcanum.engine.view.lentAbilities(m, e, from, has) { e.controllerOf(from) }.map { Triple(it.ability, from, act.view().keywordOf(act.state, it.origin, has)) }
+        }.mapIndexed { i, (ability, from, keyword) -> ability.also { lent(i, from, keyword) } })
         return Mechanic.GainAbilities(e.objects(m.objects).flatMap { id ->
             e.characteristics(id)?.abilities.orEmpty().mapNotNull { (it.ability as? arcanum.api.Keyword)?.takeIf { k -> k.kind in kinds } }
         }.distinct())
@@ -2341,6 +2344,13 @@ internal object Effects {
 
     /** "Prevent the next N damage" (CR 615.7, D26): a shield effect object whose amount goes down as it prevents. */
     private fun preventDamage(scope: Scope, effect: Effect.PreventDamage) {
+        // avr chunk 04a: "you and/or permanents you control": one shield for whatever that is as the damage would be dealt (CR 615.7, 611.2c); one of 0 does nothing
+        effect.covers?.let { covers ->
+            val amount = scope.value(effect.amount)
+            if (amount > 0) applyMechanics(scope, listOf(Mechanic.Prevention(EventPattern.Damage(effect.from, covers, combat = effect.combat),
+                additional = effect.additional, bind = effect.bind)), null, effect.duration, null, amountLeft = amount)
+            return
+        }
         val targets = recipients(scope, effect.to)
         // dmr: "Prevent the next 5 damage … to any number of targets, divided as you choose": each target its own shield of its share (CR 601.2d, 615.7)
         val divided = scope.cause.item?.divided.orEmpty()
@@ -2530,6 +2540,13 @@ internal object Effects {
     /** Card memory of the source (CR 607.2a): adds up unless replaced. */
     private fun remember(scope: Scope, name: String, ids: List<ObjectId>, replace: Boolean, holder: ObjectId? = null) {
         val act = scope.act
+        // ala chunk 01: as the source enters, kept with the entering object, as a [note] is (CR 614.12, 400.7): "each creature it devoured" (CR 702.82b)
+        val entering = scope.entering
+        if (holder == null && entering != null) {
+            val kept = (entering.memory[name] as? NamedValue.Objects)?.ids.orEmpty()
+            scope.entering = entering.copy(memory = entering.memory.with(name, NamedValue.Objects(if (replace) ids else (kept + ids).distinct())))
+            return
+        }
         val self = holder ?: scope.self ?: return
         val o = act.state.obj(self) ?: return
         val key = if (self == scope.self) arcanum.engine.query.GrantedMemory.ownKey(scope.names, name) else name

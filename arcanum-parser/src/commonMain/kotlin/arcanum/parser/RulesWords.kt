@@ -660,6 +660,9 @@ internal object RulesWords {
         "field reprogramming",
         // vcube
         "avoidance",
+        // pcube
+        "arrest", "benediction of the omnissiah", "dynastic codes", "invasion beams", "psychic defense", "rites of banishment",
+        "sonic blaster", "tax",
     )
 
     /** An ability word or flavor word ([abilityWords], [flavorWords]), compared without case. */

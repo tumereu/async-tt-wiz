@@ -320,6 +320,12 @@ class ExampleCardsTest {
         assertEquals(emptyList(), DefinitionChecks.problems(onEitherEvent(EventRole.Object)))
         assertEquals(setOf(EventRole.Object, EventRole.Before, EventRole.After), DefinitionChecks.eventRoles(entersOrTurnedUp.events.first()))
         assertEquals(setOf<EventRole>(EventRole.Object), DefinitionChecks.eventRoles(entersOrTurnedUp.events.last()))
+        // avr chunk 01, CR 303.4a: only something entering attached to an object has what it entered attached to
+        fun onEntering(vararg also: ObjectFilter) = CardDefinition(Layout.Normal, listOf(FaceDefinition("Clinging Ledger", abilities = listOf(
+            Ability.Triggered(Trigger.On(EventPattern.ZoneChange(ObjectFilter.And(listOf(ObjectFilter.Is(Objects.Self)) + also), to = Zone.Battlefield)),
+                Instructions(steps = listOf(Step.Do(Effect.Tap(Objects.EventObject(EventRole.To))))))))))
+        assertEquals(emptyList(), DefinitionChecks.problems(onEntering(ObjectFilter.Attached(to = Objects.Each(ObjectFilter.Type(CardType.Creature))))))
+        assertEquals(1, DefinitionChecks.problems(onEntering(ObjectFilter.Type(CardType.Enchantment))).size)
         // CR 614.1a, 614.6: a replacement's "instead" instructions run with the event it replaces, not the trigger's: a cast trigger
         // giving the spell "exile it instead of putting it into your graveyard as it resolves" reads that zone change's card
         val cast = Trigger.On(EventPattern.Cast(ObjectFilter.Type(CardType.Instant), PlayerFilter.You))

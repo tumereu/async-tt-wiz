@@ -29,11 +29,14 @@ class PileRevealTest {
     private val study = Cards.invent("Ember Study", "{0}", "Sorcery", "Draw a card.")
     private val recall = Cards.invent("Ember Recall", "{0}", "Sorcery", "Return target card from your graveyard to your hand.")
     private val trinket = Cards.invent("Ember Trinket", "{0}", "Artifact", "Sacrifice this artifact: Draw a card.")
+    private val loop = Cards.invent("Ember Loop", "{0}", "Enchantment",
+        "If a card would be put into your graveyard from anywhere, instead that card is revealed and put on the bottom of your library.")
+    private val grind = Cards.invent("Ember Grind", "{0}", "Sorcery", "Mill a card.")
     private val revival = Cards.invent("Ember Revival", "{0}", "Sorcery", "Return target artifact card from your graveyard to the battlefield.")
 
     /** Bob's deck of [cards], Alice's of Forests; Bob starts and keeps, Alice keeps and plays along live. */
-    private fun sim(vararg cards: String): DeviceSim {
-        val sim = DeviceSim(EngineGames(3, List(40) { "Forest" } to cards.flatMap { c -> List(40 / cards.size) { c } }))
+    private fun sim(vararg cards: String, seed: Long = 3): DeviceSim {
+        val sim = DeviceSim(EngineGames(seed, List(40) { "Forest" } to cards.flatMap { c -> List(40 / cards.size) { c } }))
         sim.start(sim.bob)
         sim.keepWhileAway(sim.bob)
         sim.device(sim.alice).play()
@@ -117,5 +120,30 @@ class PileRevealTest {
         sim.bobDoes(Input.Cast(sim.bob, sim.inHand(revival)))
         assertTrue(sim.device(sim.bob).model.engine.battlefield.isNotEmpty(), "the Trinket back")
         assertNull(sim.device(sim.alice).reveal, "no panel for a move to the battlefield")
+    }
+
+    // HIS-303, HIS-110: with an effect that reveals Bob's cards as it puts them into his library instead of his graveyard, his resolving spell,
+    // which everyone saw on the Stack, opens no panel; the card he then mills, which nobody saw, opens one on both phones, with that card only
+    @Test
+    fun aCardEveryoneSawOpensNoPanelAsItIsRevealed() {
+        // the first game in which Bob's hand has all three
+        val sim = generateSequence(3L) { it + 1 }.map { sim(loop, study, grind, seed = it) }.first { s ->
+            runCatching { listOf(loop, study, grind).forEach { s.inHand(it) } }.isSuccess }
+        sim.bobDoes(Input.Cast(sim.bob, sim.inHand(loop)))
+        sim.bobDoes(Input.Cast(sim.bob, sim.inHand(study)))
+        val library = sim.device(sim.bob).model.engine.let { s -> s.player(sim.bob).library.map { s.objOrThrow(it) } }
+        assertEquals(study, library.last().definition.faces.first().name, "the Study at the bottom")
+        assertNull(sim.device(sim.alice).reveal, "Alice saw it on the Stack")
+        assertNull(sim.device(sim.bob).reveal)
+        sim.bobDoes(Input.Cast(sim.bob, sim.inHand(grind)))
+        for (player in listOf(sim.alice, sim.bob)) {
+            val device = sim.device(player)
+            val panel = assertNotNull(device.reveal, "the panel on ${player.value}'s phone")
+            assertEquals(sim.bob, panel.by)
+            assertEquals(listOf(library.first().card), panel.cards, "the milled card, not the Grind")
+            assertTrue(device.dismissReveal())
+            sim.settle()
+            assertNull(device.reveal, "nothing for the Grind itself")
+        }
     }
 }

@@ -1295,25 +1295,14 @@ internal object Effects {
      * there they lie in the order their owner chose ([arranged], the objects they were), or in a [random] one. */
     private fun arrangeMerged(scope: Scope, after: List<ObjectId>, arranged: List<List<ObjectId>>, random: Boolean) {
         val act = scope.act
-        fun place(owner: arcanum.engine.state.PlayerId, order: List<ObjectId>) {
-            val library = act.state.player(owner).library.toList()
-            val next = order.iterator()
-            val now = library.map { if (it in order) next.next() else it }
-            if (now != library) act.record(Change.Reorder(Zone.Library, owner, library, now))
-        }
-        val put = after.mapNotNull { act.state.obj(it) }.filter { it.zone == Zone.Library }
         if (random) {
+            val put = after.mapNotNull { act.state.obj(it) }.filter { it.zone == Zone.Library }
             if (arcanum.engine.query.Merges.units(act.state, put.map { it.id }).all { it.size == 1 }) return
             put.groupBy({ it.owner }, { it.id }).forEach { (owner, cards) ->
-                place(owner, act.randomObjects(owner, scope.self, cards, cards.size))
+                Actions.placeInLibrary(act, owner, act.randomObjects(owner, scope.self, cards, cards.size))
                 arcanum.engine.action.LibraryPlaces.group(act.recorder, cards)
             }
-        } else arranged.forEach { order ->
-            val cards = order.mapNotNull { was -> put.firstOrNull { it.card == (was as? ObjectId.Card)?.card } }
-            val owner = cards.firstOrNull()?.owner ?: return@forEach
-            act.show(owner, cards.map { it.id })
-            place(owner, cards.map { it.id })
-        }
+        } else Actions.arrangeMerged(act, after, arranged)
     }
 
     /** An "until it leaves the battlefield" return's names (CR 610.3): the object it waits for, and the objects it returns

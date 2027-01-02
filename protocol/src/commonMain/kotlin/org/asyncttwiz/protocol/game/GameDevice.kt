@@ -6404,11 +6404,11 @@ class GameDevice(
          * then begins before it, so their device shows it to them as any event they haven't seen. */
         fun startsWithNews(start: GameEvent, viewer: PlayerId): Boolean = revealsIn(start).any { it.companionNews(viewer) }
 
-        /** HIS-110: the reveal [change] of [step] in [event] is, or null. */
+        /** HIS-110: the reveal [change] of [step] in [event] is, or null. HIS-303: without the cards everyone saw in a public zone right before. */
         private fun revealOf(event: GameEvent, step: EngineStep, change: arcanum.engine.change.Change, items: (ObjectId) -> arcanum.engine.state.StackItem?): Reveal? {
             val happened = change as? arcanum.engine.change.Change.Happened ?: return null
             val revealed = happened.event as? arcanum.engine.change.GameEvent.Revealed ?: return null
-            val cards = revealed.ids.mapNotNull { (it as? ObjectId.Card)?.card }.distinct()
+            val cards = (revealed.ids - revealed.public.toSet()).mapNotNull { (it as? ObjectId.Card)?.card }.distinct()
             if (cards.isEmpty()) return null
             // CR 103.2b: the step that reveals a companion marks it so
             val companion = step.changes.any { c -> c is arcanum.engine.change.Change.ObjectStatusChanged &&

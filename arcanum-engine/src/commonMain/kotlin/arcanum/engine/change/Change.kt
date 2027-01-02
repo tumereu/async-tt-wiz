@@ -548,7 +548,11 @@ sealed interface GameEvent {
      * what they voted for, which may be gone right after (a token). */
     @Serializable @SerialName("voted") data class Voted(val vote: arcanum.engine.decision.Vote, val name: String? = null) : GameEvent
     /** [ids] were revealed to every player (CR 701.20). */
-    @Serializable @SerialName("revealed") data class Revealed(val player: PlayerId, val ids: List<ObjectId>) : GameEvent
+    @Serializable @SerialName("revealed") data class Revealed(val player: PlayerId, val ids: List<ObjectId>,
+        // cubes4 chunk 07
+        /** Those of [ids] revealed as they were put into a hidden zone from a public one (a resolving spell, a dying permanent: CR 400.2), where every
+         * player saw them: nothing new to anyone. */
+        val public: List<ObjectId> = emptyList()) : GameEvent
     /**
      * [player]'s choice from among a group of cards (those just revealed, looked at, exiled or milled:
      * [arcanum.engine.decision.Decision.ChooseObjects.among]) made without asking: exactly one combination of them was legal, so

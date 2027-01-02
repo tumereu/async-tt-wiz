@@ -193,8 +193,12 @@ sealed interface Effect {
     ) : Effect
     @Serializable @SerialName("player-counters") data class GivePlayerCounters(val players: Players, val kind: CounterKind, val amount: Value) : Effect
 
-    @Serializable @SerialName("tap") data class Tap(val objects: Objects) : Effect
-    @Serializable @SerialName("untap") data class Untap(val objects: Objects) : Effect
+    /** Tap [objects]. Only an untapped permanent can be tapped (CR 701.26a); [bind] (pcube) names those that became tapped, for "Tap target
+     * creature. When you do, …" (CR 603.12). */
+    @Serializable @SerialName("tap") data class Tap(val objects: Objects, val bind: String? = null) : Effect
+    /** Untap [objects]. Only a tapped permanent can be untapped (CR 701.26b); [bind] (pcube) names those that became untapped: not one whose
+     * untapping was replaced (a stun counter, CR 122.1d, 614.6). */
+    @Serializable @SerialName("untap") data class Untap(val objects: Objects, val bind: String? = null) : Effect
     /** Attach an Aura, Equipment or Fortification to an object or player (CR 701.3). */
     @Serializable @SerialName("attach") data class Attach(val objects: Objects, val to: Recipients) : Effect
     /** Transform each of [objects] that can (CR 701.27); [bind] (mid fixes) names those that transformed, for "if this creature didn't

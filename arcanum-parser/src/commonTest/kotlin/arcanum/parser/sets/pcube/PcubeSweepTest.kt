@@ -148,7 +148,7 @@ class PcubeSweepTest {
 
     // ---- "it" after the enchanted permanent was named (CR 608.2c)
 
-    // Never the Aura: in the next sentence, and in the trigger of a "When you do" (CR 603.12)
+    // Never the Aura: in the next sentence, and in the trigger of a "When you do", which needs it to have been untapped (CR 603.12, 701.26b)
     @Test
     fun itAfterTheEnchantedPermanentIsThatPermanent() = card(
         name = "Mirewood Wrap",
@@ -162,7 +162,8 @@ class PcubeSweepTest {
     ) parsesTo abilities(
         enchant(permanentFilter),
         triggered(entersSelf, untapIt(enchanted), gains(enchanted, Keyword.Haste)),
-        triggered(yourEndStep, untapIt(enchanted), reflexive(gains(enchanted, Keyword.Vigilance))),
+        triggered(yourEndStep, doing(Effect.Untap(enchanted, bind = "done this way")),
+            ifThen(Condition.NonEmpty("done this way"), reflexive(gains(enchanted, Keyword.Vigilance)))),
     )
 
     @Test
@@ -176,7 +177,8 @@ class PcubeSweepTest {
         """,
     ) parsesTo abilities(
         enchant(creature),
-        triggered(yourEndStep, untapIt(enchanted), reflexive(gains(enchanted, Keyword.Vigilance))),
+        triggered(yourEndStep, doing(Effect.Untap(enchanted, bind = "done this way")),
+            ifThen(Condition.NonEmpty("done this way"), reflexive(gains(enchanted, Keyword.Vigilance)))),
     )
 
     // ---- "When a spell or ability an opponent controls causes you to discard this card" (CR 701.9a)

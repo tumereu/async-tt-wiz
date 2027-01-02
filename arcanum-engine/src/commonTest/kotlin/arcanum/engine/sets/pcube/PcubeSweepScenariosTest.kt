@@ -1,5 +1,6 @@
 package arcanum.engine.sets.pcube
 
+import arcanum.api.CounterKind
 import arcanum.api.Keyword
 import arcanum.api.TurnStep
 import arcanum.api.Zone
@@ -44,6 +45,14 @@ class PcubeSweepScenariosTest {
         "When a spell or ability an opponent controls causes you to discard this card, return it to your hand.", "4/5")
     private val torment = Cards.invent("Pcubesweep Torment", "{B}", "Sorcery", "Target player discards two cards.")
     private val silence = Cards.invent("Pcubesweep Silence", "{1}{W}", "Enchantment", "If a card would be put into a graveyard from anywhere, exile it instead.")
+
+    // "When you do" after an action that may do nothing
+    private val lull = Cards.invent("Pcubesweep Lull", "{U}", "Instant", "Tap target creature. When you do, you gain 2 life.")
+    private val rouse = Cards.invent("Pcubesweep Rouse", "{G}", "Instant", "Untap all creatures you control. When you do, you gain 2 life.")
+    private val sunder = Cards.invent("Pcubesweep Sunder", "{B}", "Instant", "Destroy target creature. When you do, you gain 2 life.")
+    private val scour = Cards.invent("Pcubesweep Scour", "{G}", "Instant", "Remove a counter from target creature. When you do, you gain 2 life.")
+    private val rig = Cards.invent("Pcubesweep Rig", "{2}", "Artifact — Equipment", "{0}: Attach this Equipment to target creature you control. When you do, you gain 2 life.\nEquip {3}")
+    private val bulwark = Cards.invent("Pcubesweep Bulwark", "{3}", "Artifact Creature — Wall", "Defender, indestructible", "0/4")
 
     private val boar = Cards.invent("Pcubesweep Boar", "{2}{G}", "Creature — Boar", "", "4/4")
     private val whelp = Cards.invent("Pcubesweep Whelp", "{G}", "Creature — Bear", "", "1/1")
@@ -145,6 +154,113 @@ class PcubeSweepScenariosTest {
             boar hasKeyword Keyword.Vigilance.kind
             wrap lacksKeyword Keyword.Vigilance.kind
         }
+    }
+
+    // CR 603.12, 701.26b: only a tapped permanent can be untapped, so for one untapped already nothing was done and nothing triggers
+    @Test
+    fun whenYouDoNeedsThePermanentToHaveBeenTapped() = scenario {
+        alice.battlefield(wrap, boar)
+        attach(wrap, boar)
+        stock()
+        advanceTo(TurnStep.End)
+        resolveAll()
+        expect {
+            boar.tapped shouldBe false
+            boar lacksKeyword Keyword.Vigilance.kind
+        }
+    }
+
+    // CR 122.1d, 603.2g, 614.6: the stun counter is removed instead: it never untapped, so nothing triggers
+    @Test
+    fun aStunCounterRemovedInsteadIsNoUntapping() = scenario {
+        alice.battlefield(wrap)
+        alice.battlefield(boar, tapped = true, counters = listOf(CounterKind.Stun to 1))
+        attach(wrap, boar)
+        stock()
+        advanceTo(TurnStep.End)
+        resolveAll()
+        expect {
+            boar.tapped shouldBe true
+            boar.counters(CounterKind.Stun) shouldBe 0
+            boar lacksKeyword Keyword.Vigilance.kind
+        }
+    }
+
+    // CR 603.12, 701.26a: whoever controls the creature, tapping it triggers once; already tapped it can't be tapped
+    @Test
+    fun whenYouDoNeedsTheTargetToHaveBeenUntapped() = scenario(players = 3) {
+        alice.hand(lull, lull)
+        bob.battlefield(boar)
+        carol.battlefield(whelp, tapped = true)
+        alice.castsWithoutCosts(lull, target = whelp)
+        resolveAll()
+        expect { alice.life shouldBe 20 }
+        alice.castsWithoutCosts(lull, target = boar)
+        resolveAll()
+        expect {
+            boar.tapped shouldBe true
+            alice.life shouldBe 22
+        }
+    }
+
+    // CR 118.12, 608.2f: an action on all of a group is carried out however many there were to do it to (as when it is optional, M14SweepScenariosTest)
+    @Test
+    fun untappingAllOfThemIsDoneWithNoneTapped() = scenario {
+        alice.hand(rouse)
+        alice.battlefield(boar)
+        alice.castsWithoutCosts(rouse)
+        resolveAll()
+        expect { alice.life shouldBe 22 }
+    }
+
+    // CR 603.12, 702.12b: an indestructible creature isn't destroyed
+    @Test
+    fun whenYouDoNeedsTheCreatureToHaveBeenDestroyed() = scenario(players = 3) {
+        alice.hand(sunder, sunder)
+        bob.battlefield(bulwark)
+        carol.battlefield(boar)
+        alice.castsWithoutCosts(sunder, target = bulwark)
+        resolveAll()
+        expect {
+            bulwark.zone shouldBe Zone.Battlefield
+            alice.life shouldBe 20
+        }
+        alice.castsWithoutCosts(sunder, target = boar)
+        resolveAll()
+        expect {
+            carol.graveyard has boar
+            alice.life shouldBe 22
+        }
+    }
+
+    // CR 603.12, 609.3: a creature with no counters has none removed
+    @Test
+    fun whenYouDoNeedsACounterToHaveBeenRemoved() = scenario {
+        alice.hand(scour, scour)
+        bob.battlefield(boar)
+        bob.battlefield(whelp, counters = listOf(CounterKind.PowerToughness(1, 1) to 1))
+        alice.castsWithoutCosts(scour, target = boar)
+        resolveAll()
+        expect { alice.life shouldBe 20 }
+        alice.castsWithoutCosts(scour, target = whelp)
+        resolveAll()
+        expect {
+            whelp.counters(CounterKind.PowerToughness(1, 1)) shouldBe 0
+            alice.life shouldBe 22
+        }
+    }
+
+    // CR 603.12, 701.3b: attaching it to the creature it is attached to already does nothing
+    @Test
+    fun whenYouDoNeedsTheEquipmentToHaveBeenAttached() = scenario {
+        alice.battlefield(rig, boar, whelp)
+        attach(rig, boar)
+        alice.activates(rig, target = boar)
+        resolveAll()
+        expect { alice.life shouldBe 20 }
+        alice.activates(rig, target = whelp)
+        resolveAll()
+        expect { alice.life shouldBe 22 }
     }
 
     // CR 400.7e, 701.9a: the card discarded to an opponent's spell returns from the graveyard; the other one stays there

@@ -22964,6 +22964,10 @@ internal class Sentences(
             }
             if (done != null) return first.dropLast(1) + done.first +
                 Step.If(arcanum.api.Condition.NonEmpty(done.second), then = listOf(reflexiveTrigger(reflexive, m.groupValues[3])))
+            // pcube fixes: likewise "Untap enchanted permanent. When you do, …" of what was untapped already (CR 701.26b), and the others there
+            (first.lastOrNull() as? Step.Do)?.let { onlyWhenDone(it.effect) }?.let { (action, happened) ->
+                return first.dropLast(1) + action + Step.If(happened, then = listOf(reflexiveTrigger(reflexive, m.groupValues[3])))
+            }
             return first + reflexiveTrigger(reflexive, m.groupValues[3])
         }
         // blb chunk 09: "you may cast target instant or sorcery card with mana value equal to the number of coin counters on this
@@ -37821,6 +37825,35 @@ internal class Sentences(
         val only = reflexive.steps.singleOrNull() as? Step.If
         if (!text.startsWith("if ", ignoreCase = true) || only == null || only.otherwise.isNotEmpty() || reflexive.modes != null) return Step.Do(Effect.ReflexiveTrigger(reflexive))
         return Step.If(only.condition, then = listOf(Step.Do(Effect.ReflexiveTrigger(reflexive))))
+    }
+
+    /** pcube fixes: an instructed action that changes nothing when it can't be done to what it names, and how what follows asks whether it was:
+     * tapping what isn't untapped or untapping what isn't tapped (CR 701.26a, b), destroying what is indestructible (CR 702.12b), transforming what
+     * can't transform (CR 701.27d), removing counters there are none of (CR 609.3), attaching to what it is attached to already (CR 701.3b). Nothing
+     * done is no event, so "When you do" doesn't trigger (CR 603.12). Null for any other action, and for one on all of a group ("untap all creatures
+     * you control"), which is carried out however many there were to do it to (CR 118.12, 608.2f). */
+    private fun onlyWhenDone(effect: Effect): Pair<Step, arcanum.api.Condition>? {
+        val name = "done this way"
+        fun some(named: String): arcanum.api.Condition = arcanum.api.Condition.NonEmpty(named)
+        return when (effect) {
+            is Effect.Tap -> if (allOfAGroup(effect.objects)) null else (effect.bind ?: name).let { Step.Do(effect.copy(bind = it)) to some(it) }
+            is Effect.Untap -> if (allOfAGroup(effect.objects)) null else (effect.bind ?: name).let { Step.Do(effect.copy(bind = it)) to some(it) }
+            is Effect.Destroy -> if (allOfAGroup(effect.objects)) null else (effect.postBind ?: name).let { Step.Do(effect.copy(postBind = it)) to some(it) }
+            is Effect.Transform -> if (allOfAGroup(effect.objects)) null else (effect.bind ?: name).let { Step.Do(effect.copy(bind = it)) to some(it) }
+            is Effect.RemoveCounters -> if (!effect.distributed && allOfAGroup(effect.objects)) null else (effect.bind ?: name).let {
+                Step.Do(effect.copy(bind = it)) to arcanum.api.Condition.Compare(Value.Bound(it), arcanum.api.Comparison.AtLeast, Value.Fixed(1)) }
+            is Effect.Attach -> Step.Pay(steps = listOf(Step.Do(effect)), payer = Players.You, mandatory = true, bind = name) to arcanum.api.Condition.Did(name)
+            else -> null
+        }
+    }
+
+    /** pcube fixes: whether [objects] are all of a group described ("all creatures you control"), not particular ones ("it", "target creature"). */
+    private fun allOfAGroup(objects: Objects): Boolean = when (objects) {
+        is Objects.Each, is Objects.AttachmentsOf -> true
+        is Objects.Where -> allOfAGroup(objects.objects)
+        is Objects.Except -> allOfAGroup(objects.base)
+        is Objects.Union -> objects.parts.any { allOfAGroup(it) }
+        else -> false
     }
 
     /** mh3 chunk 10: whether [filter] admits only creatures ("another creature", "a nontoken creature"). */

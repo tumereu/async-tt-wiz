@@ -46,12 +46,37 @@ sealed interface ManaSymbol {
     data class Phyrexian(val color: Color) : ManaSymbol
     /** {W/U/P} and the other hybrid Phyrexian symbols (CR 107.4f) */
     data class PhyrexianHybrid(val first: Color, val second: Color) : ManaSymbol
+    // m12
+    /** One generic mana that only mana of one of [colors] may be spent on: one mana of an {X} with "Spend only black mana on X"
+     * ([Mechanic.XPaidWith], CR 107.4b, 601.2h). On no card: part of a cost to pay. As generic mana it is reduced by generic mana (CR 118.7a) and paid
+     * without mana by what pays for generic mana (convoke, CR 702.51a; delve, 702.66a; improvise, 702.126a), and never by what pays for coloured mana. Written
+     * {1:B}, {1:B/R}; [ManaCost.shown] is what to show a player. */
+    data class GenericOf(val colors: List<Color>) : ManaSymbol
 }
 
 /** A mana cost such as {2}{W}{W}: its symbols in printed order. Serialised as that printed text. */
 @Serializable(with = ManaCostSerializer::class)
 data class ManaCost(val symbols: List<ManaSymbol>) {
     override fun toString(): String = symbols.joinToString("") { "{${text(it)}}" }
+
+    // m12
+    /** The generic mana in it (CR 107.4b), [ManaSymbol.GenericOf] too; an {X} counts as nothing. */
+    val genericMana: Int get() = symbols.sumOf { s -> when (s) {
+        is ManaSymbol.Generic -> s.amount
+        is ManaSymbol.GenericOf -> 1
+        else -> 0
+    } }
+
+    // m12
+    /** It with symbols cards print, to show a player: [ManaSymbol.GenericOf] as the symbol of the mana that may be spent on it ({B}, {B/R}). */
+    fun shown(): ManaCost = if (symbols.none { it is ManaSymbol.GenericOf }) this else ManaCost(symbols.map { s ->
+        val colors = (s as? ManaSymbol.GenericOf)?.colors.orEmpty()
+        when (colors.size) {
+            1 -> ManaSymbol.Colored(colors[0])
+            2 -> ManaSymbol.Hybrid(colors[0], colors[1])
+            else -> s
+        }
+    })
 
     companion object {
         /** Parses printed mana symbols ("{2}{W/U}{G/P}"); null when [text] holds anything else or no symbols. */
@@ -64,8 +89,11 @@ data class ManaCost(val symbols: List<ManaSymbol>) {
         private val WHOLE = Regex("""(?:\{[^{}]+\})+""")
         private val SYMBOL = Regex("""\{([^{}]+)\}""")
 
+        private const val ONE_OF = "1:"
+
         private fun symbol(text: String): ManaSymbol? {
             text.toIntOrNull()?.let { return if (it >= 0) ManaSymbol.Generic(it) else null }
+            if (text.startsWith(ONE_OF)) return text.removePrefix(ONE_OF).split('/').map { it.singleOrNull()?.let(Color::of) ?: return null }.let { ManaSymbol.GenericOf(it) }
             val parts = text.split('/')
             return when (parts.size) {
                 1 -> when (val c = text.singleOrNull()) {
@@ -108,6 +136,7 @@ data class ManaCost(val symbols: List<ManaSymbol>) {
             is ManaSymbol.ColorlessHybrid -> "C/${symbol.color.symbol}"
             is ManaSymbol.Phyrexian -> "${symbol.color.symbol}/P"
             is ManaSymbol.PhyrexianHybrid -> "${symbol.first.symbol}/${symbol.second.symbol}/P"
+            is ManaSymbol.GenericOf -> ONE_OF + symbol.colors.joinToString("/") { it.symbol.toString() }
         }
     }
 }

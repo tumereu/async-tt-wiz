@@ -82,8 +82,17 @@ object DefinitionChecks {
     /** grn sweep: the roles the event [pattern] matches gives its objects, which [Objects.EventObject] in a trigger on it may name (CR 603.2; the
      * parser picks the role "it" names in a trigger on several events by them). */
     fun eventRoles(pattern: EventPattern): Set<EventRole> {
-        val type = json.encodeToJsonElement(EventPattern.serializer(), pattern).jsonObject.typeName()
-        return (roles[type] ?: setOf("object")).mapTo(mutableSetOf()) { json.decodeFromJsonElement(EventRole.serializer(), JsonObject(mapOf("type" to JsonPrimitive(it)))) }
+        return rolesOf(json.encodeToJsonElement(EventPattern.serializer(), pattern).jsonObject).mapTo(mutableSetOf()) { json.decodeFromJsonElement(EventRole.serializer(), JsonObject(mapOf("type" to JsonPrimitive(it)))) }
+    }
+
+    /** The roles (by name) of the event pattern written as [event]: those of its type, and the object it is attached to for something entering
+     * attached to an object ("When this Aura enters attached to a creature", CR 303.4a). */
+    private fun rolesOf(event: JsonObject): Set<String> {
+        val own = roles[event.typeName()] ?: setOf("object")
+        if (event.typeName() != "zone-change" || event.typeOf("to") != "battlefield") return own
+        val objects = event["objects"] as? JsonObject ?: return own
+        val each = if (objects.typeName() == "and") (objects["all"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject } else listOf(objects)
+        return if (each.any { it.typeName() == "attached" && it["to"] is JsonObject }) own + "to" else own
     }
 
     private val selfAffected = json.encodeToJsonElement(Affected.serializer(), Affected.Objects(Objects.Self))
@@ -256,8 +265,9 @@ object DefinitionChecks {
                 if (type == "pay" && element.string("bind") == null)
                     found += "a Pay that nothing reads is a May; give it a bind for \"if you do\""
                 // mh3 chunk 17: a count of cards bound earlier ("draw cards …, then discard that many") is a number, not the hand
+                // ala chunk 01: so is a count of objects remembered ("discards a card for each creature it devoured", CR 702.82b)
                 if (type == "discard" && element.typeOf("count") == "count" &&
-                    ((element["count"] as? JsonObject)?.typeOf("objects") != "bound"))
+                    ((element["count"] as? JsonObject)?.typeOf("objects") !in setOf("bound", "remembered")))
                     found += "\"discard your hand\" is Discard(objects = the cards in that hand)"
                 if (type == "cast" && "objects" in element && element.boolean("withoutPaying") && element["cost"] != null)
                     found += "cast either without paying or for a cost, not both"
@@ -483,14 +493,14 @@ object DefinitionChecks {
     }
 
     private fun checkRoles(trigger: JsonElement?, parts: List<JsonElement>, found: MutableList<String>) {
-        val events = ((trigger as? JsonObject)?.get("events") as? JsonArray)?.mapNotNull { (it as? JsonObject)?.typeName() } ?: return
+        val events = ((trigger as? JsonObject)?.get("events") as? JsonArray)?.mapNotNull { it as? JsonObject } ?: return
         checkRoles(events, parts, found)
     }
 
-    private fun checkRoles(events: List<String>, parts: List<JsonElement>, found: MutableList<String>) {
+    private fun checkRoles(events: List<JsonObject>, parts: List<JsonElement>, found: MutableList<String>) {
         // grn sweep: a role every event has: one an event lacks names nothing when that event triggers it ("Whenever a Detective you control
         // enters or is turned face up, put a +1/+1 counter on it": turning face up makes no new object, CR 603.2, 708.8)
-        val allowed = events.map { roles[it] ?: setOf("object") }.reduceOrNull { a, b -> a intersect b }.orEmpty()
+        val allowed = events.map { rolesOf(it) }.reduceOrNull { a, b -> a intersect b }.orEmpty()
         val used = mutableSetOf<String>()
         fun visit(element: JsonElement) {
             when (element) {
@@ -510,7 +520,7 @@ object DefinitionChecks {
                         "prevention" -> setOf("additional")
                         else -> emptySet()
                     }
-                    val replaced = if (own.isNotEmpty()) (element["event"] as? JsonObject)?.typeName() else null
+                    val replaced = if (own.isNotEmpty()) (element["event"] as? JsonObject)?.takeIf { it.typeName() != null } else null
                     if (replaced != null) own.forEach { key -> element[key]?.let { checkRoles(listOf(replaced), listOf(it), found) } }
                     element.forEach { (key, value) -> if (key != "abilities" && (replaced == null || key !in own)) visit(value) }
                 }

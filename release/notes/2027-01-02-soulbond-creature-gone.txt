@@ -1,0 +1,1 @@
+3: Rules fix: when a creature with soulbond, or the creature it could pair with, is gone before the ability resolves, you are no longer asked whether to pair them.

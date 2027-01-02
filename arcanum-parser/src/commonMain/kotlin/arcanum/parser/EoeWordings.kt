@@ -206,6 +206,8 @@ internal object Eoe {
     val COUNTER_IF_SPENT_LESS_DRAW = Regex("""Counter target spell\. If the amount of mana spent to cast that spell was less than its mana value, you draw a card\.""")
     val NTH_SPELL_EACH_TURN_COSTS_LESS = Regex("""The (\w+) spell you cast each turn costs ((?:\{[^}]+\})+) less to cast\.""")
     val SHUFFLE_HAND_GRAVEYARD_DRAW = Regex("""[Ss]huffle your hand and graveyard into your library, then draw (\w+) cards\.""")
+    // ala chunk 02a: Lich's Mirror
+    val SHUFFLE_ALL_YOU_OWN = Regex("""[Ss]huffle your hand, your graveyard, and all permanents you own into your library\.""")
     val EACH_OPPONENT_EXILES_MAY_PLAY = Regex("""[Ee]ach opponent exiles a card from their hand and may play that card for as long as it remains exiled\. Each spell cast this way costs ((?:\{[^}]+\})+) more to cast\. Each land played this way enters tapped\.""")
     val FIRST_SPELL_EACH_PLAYER_FREE = Regex("""The first spell each player casts during each of their turns may be cast without paying its mana cost\.""")
 
@@ -265,7 +267,7 @@ internal object Eoe {
     val DEVOUR_QUALITY = Regex("""Devour (\w+) (\d+)""")
     val LOOK_X_PUT_ANY_NUMBER_ONTO_BATTLEFIELD_SHUFFLE = Regex("""[Ll]ook at the top X cards of your library\. Put any number of (.+?) from among them onto the battlefield tapped, then shuffle\.""")
     // eld chunk 05a: also "Combat damage that would be dealt by creatures you control can't be prevented."
-    val COMBAT_DAMAGE_CANT_BE_PREVENTED = Regex("""Combat damage(?: that would be dealt by (.+?))? can't be prevented\.""")
+    val COMBAT_DAMAGE_CANT_BE_PREVENTED = Regex("""(?:Combat damage(?: that would be dealt by (.+?))?|Damage that would be dealt by (.+?)) can't be prevented\.""")
     val COUNTERS_WOULD_BE_PUT_TWICE = Regex("""If one or more counters would be put on an? (.+?), twice that many of each of those kinds of counters are put on it instead\.""")
     // dom chunk 01: also "double its power and toughness until end of turn"
     val DOUBLE_POWER_UNTIL_EOT = Regex("""[Dd]ouble (?:the power of target (.+?)|target (.+?)'s power|(its|this creature's) power( and toughness)?) until end of turn\.""")

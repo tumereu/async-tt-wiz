@@ -505,7 +505,8 @@ internal object Actions {
     private fun arrangeInLibraries(act: Act, cause: Cause?, planned: List<PlannedMove>, moves: List<PlannedMove>,
                                    mergedOrders: MutableList<List<ObjectId>>): List<PlannedMove> {
         val there = planned.filter { it.to == Zone.Library }.map { it.id }.toSet()
-        // cubes4 chunk 07, CR 713.8a, 731.3a, 731.3e: the cards of a merged or melded permanent are arranged with the others; tokens aren't cards (CR 108.2b)
+        // cubes4 chunk 07, CR 713.8a, 731.3a, 731.3e: the cards of a merged or melded permanent are arranged with the others; avr chunk 02: tokens and copies
+        // of cards aren't cards to arrange (CR 108.2b)
         fun cards(m: PlannedMove) = act.state.objOrThrow(m.id).let { o -> listOfNotNull(o.id.takeIf { !o.token && !o.copyOfCard }) +
             (o.mergedAbove + o.mergedBelow).filter { !it.token && !it.copyOfCard }.map { it.id } }
         val together = moves.filter { m -> m.id !in there }.mapNotNull { m -> (m.cards?.move ?: m).takeIf { it.to == Zone.Library }?.position?.let { m to it } }
@@ -1796,7 +1797,8 @@ internal object Actions {
     /**
      * reaudit cr 07, CR 615.7: a shield ("Prevent the next 3 damage that would be dealt to you this turn") that two or more sources would deal
      * damage to at once, more than it can prevent, prevents the damage its player (the shielded permanent's controller) chooses, cr 46: any amount
-     * of each source's: what it prevents is divided among them when the choice matters. Returns how much of each of [hit] [shield] prevents. cr 41: that is what the effects applied before the shield leave of the damage (CR 616.1f), and nothing is asked when the shields whose
+     * of each source's: what it prevents is divided among them when the choice matters, and avr chunk 04a: each source's part among the recipients, where it
+     * damages several the shield covers. Returns how much of each of [hit] [shield] prevents. cr 41: that is what the effects applied before the shield leave of the damage (CR 616.1f), and nothing is asked when the shields whose
      * turn comes next prevent the rest of it, whichever this one prevents; [others] is the damage waiting for another shield.
      */
     private fun shieldShares(act: Act, shield: Replacement, hit: List<DamagePart>, others: List<DamagePart>): List<Int> {
@@ -1805,26 +1807,38 @@ internal object Actions {
         val total = parts.sumSaturated { it.amount }
         val covered = hit.all { part -> part.open.all(::isShield) } && hit.first().open.filter { r ->
             hit.all { part -> part.open.any { it.key == r.key } } && others.none { part -> part.open.any { it.key == r.key } } }.sumOf(::left) >= total
-        val ask = parts.map { it.source }.distinct().size > 1 && total > left(shield) && !covered
+        val ask = parts.distinctBy { it.source to it.recipient }.size > 1 && total > left(shield) && !covered
         val chooser = affectedBy(act, parts.first().recipient)
-        val source = shield.source?.takeIf { act.state.obj(it) != null || it in act.state.stackItems }
+        fun known(id: ObjectId?): ObjectId? = id?.takeIf { act.state.obj(it) != null || it in act.state.stackItems }
         // as much as it can of one after another: of the damage each source deals, what the player chose
         fun inTurn(most: List<Int>, amount: Int): List<Int> { var left = amount; return most.map { minOf(left, it).also { share -> left -= share } } }
-        val sources = parts.groupBy { it.source }.mapValues { (_, dealt) -> dealt.sumSaturated { it.amount } }
+        // [amount] divided among [most], the damage by source or by recipient, as the player chooses
+        fun divided(most: Map<TargetRef, Int>, amount: Int, source: ObjectId?, prompt: String): Map<TargetRef, Int> {
+            fun shares(amounts: List<Int>) = most.keys.zip(amounts) { ref, n -> arcanum.engine.decision.Share(ref, n) }
+            return (act.ask { id ->
+                arcanum.engine.decision.Decision.Divide(id, chooser, source, amount, most.keys.toList(), minEach = 0,
+                    suggested = shares(inTurn(most.values.toList(), amount)), most = shares(most.values.toList()), prompt = prompt)
+            } as arcanum.engine.decision.Answer.Division).shares.associate { it.target to it.amount }
+        }
         val shares = if (!ask) inTurn(parts.map { it.amount }, left(shield)) else {
-            val refs = sources.keys.map { TargetRef.Object(it) }
-            fun shares(amounts: List<Int>) = refs.zip(amounts) { ref, n -> arcanum.engine.decision.Share(ref, n) }
-            val chosen = (act.ask { id ->
-                arcanum.engine.decision.Decision.Divide(id, chooser, source, left(shield), refs, minEach = 0, suggested = shares(inTurn(sources.values.toList(), left(shield))),
-                    most = shares(sources.values.toList()), prompt = "How much of the damage from each source is prevented? ${left(shield)} in all.")
-            } as arcanum.engine.decision.Answer.Division).shares.associate { it.target to it.amount }.toMutableMap()
-            parts.map { p ->
-                val ref = TargetRef.Object(p.source)
-                minOf(chosen[ref] ?: 0, p.amount).also { chosen[ref] = (chosen[ref] ?: 0) - it }
+            val sources = parts.groupBy { it.source }.mapValues { (_, dealt) -> dealt.sumSaturated { it.amount } }
+            val ofSource: Map<TargetRef, Int> = if (sources.size == 1) mapOf(TargetRef.Object(sources.keys.single()) to left(shield)) else
+                divided(sources.entries.associate { (id, n) -> TargetRef.Object(id) to n }, left(shield), known(shield.source),
+                    "How much of the damage from each source is prevented? ${left(shield)} in all.")
+            // avr chunk 04a: a shield over several recipients ("you and/or permanents you control"): what it prevents of a source's damage is then divided
+            // among those that source damages, where that matters
+            val chosen = mutableMapOf<Pair<ObjectId, TargetRef>, Int>()
+            sources.forEach { (id, dealt) ->
+                val amount = ofSource[TargetRef.Object(id)] ?: 0
+                val most = parts.filter { it.source == id }.groupBy { it.recipient }.mapValues { (_, to) -> to.sumSaturated { it.amount } }
+                val to = if (most.size == 1 || amount == 0 || amount >= dealt) most.keys.zip(inTurn(most.values.toList(), amount)).toMap() else
+                    divided(most, amount, known(id), "How much of the damage from ${act.view()[id]?.characteristics?.name ?: "this source"} to each is prevented? $amount in all.")
+                to.forEach { (recipient, n) -> chosen[id to recipient] = n }
             }
+            parts.map { p -> minOf(chosen[p.source to p.recipient] ?: 0, p.amount).also { chosen[p.source to p.recipient] = (chosen[p.source to p.recipient] ?: 0) - it } }
         }
         if (parts.size > 1) act.recorder.notes += "Shield ${shield.key} of $chooser divided among simultaneous damage (CR 615.7${if (ask) "" else ", nothing to choose"}): " +
-            parts.indices.joinToString { i -> "${shares[i]} of ${parts[i].amount} from ${parts[i].source}" }
+            parts.indices.joinToString { i -> "${shares[i]} of ${parts[i].amount} from ${parts[i].source} to ${parts[i].recipient}" }
         return shares
     }
 
@@ -1950,10 +1964,10 @@ internal object Actions {
         return protection + effects + shields
     }
 
-    /** How much of [d] a "prevent [each] of that damage" effect prevents, none if [each] comes out below zero; rix chunk 03: [each] may read
+    /** How much of [damage] a "prevent [each] of that damage" effect prevents, none if [each] comes out below zero; rix chunk 03: [each] may read
      * the damage's own amount ("prevent all but 1 of that damage", Value.EventAmount, CR 615.1a). */
-    private fun preventedOf(act: Act, r: Replacement, d: DamageDealt, instance: TriggerEvent, each: arcanum.api.Value): Int =
-        maxOf(0, Evaluator(act.board(), Context(r.controller, r.source, r.names, event = instance.copy(amount = d.amount))).value(each))
+    fun preventedOf(act: Act, r: Replacement, damage: Int, instance: TriggerEvent, each: arcanum.api.Value): Int =
+        maxOf(0, Evaluator(act.board(), Context(r.controller, r.source, r.names, event = instance.copy(amount = damage))).value(each))
 
     /** Applies prevention effect [r] to [d] (CR 615): what is left of the damage, or null when none is. Damage that
      * [cantBePrevented] is left as it is (CR 615.12). An additional effect is queued in [afterwards] (CR 615.5): once for all the
@@ -1973,7 +1987,7 @@ internal object Actions {
                 val key = Triple(r.key, d.source, d.recipient)
                 val (before, already) = eachPrevented[key] ?: (0 to 0)
                 val whole = before.plusSaturated(d.amount)
-                val now = (minOf(whole, preventedOf(act, r, d.copy(amount = whole), instance, each)) - already).coerceIn(0, d.amount)
+                val now = (minOf(whole, preventedOf(act, r, whole, instance, each)) - already).coerceIn(0, d.amount)
                 eachPrevented[key] = whole to already + now
                 now
             }

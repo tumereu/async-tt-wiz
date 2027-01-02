@@ -105,6 +105,8 @@ internal object Khm {
     // dom chunk 02: any source and recipient ("If a source would deal damage to equipped creature, prevent 2 of that damage.")
     // rix chunk 03: also "prevent all but 1 of that damage" (Temple Altisaur: of each damage event, all but that much, CR 615.1a)
     val SOURCE_WOULD_DEAL_DAMAGE_PREVENT_N = Regex("""If (an? .+?) would deal (combat )?damage to (.+?), prevent (all but )?(\w+) of that damage(?:, where X is (.+))?\.""")
+    // avr chunk 03: Gisela, Blade of Goldnight
+    val SOURCE_WOULD_DEAL_DAMAGE_PREVENT_HALF = Regex("""If (an? .+?) would deal (combat )?damage to (.+?), prevent half that damage, rounded (up|down)\.""")
     // khm chunk 08: Valkmira: "counter that spell or ability unless its controller pays {1}." (the spell or ability that targeted, CR 118.12)
     // ogw chunk 02: also "that spell" alone, and any cost ("unless its controller discards a card")
     // akh chunk 04: or plainly, "counter that spell or ability." (CR 701.6a)
@@ -127,6 +129,8 @@ internal object Khm {
     // khm chunk 09: Waking the Trolls: "If they control fewer lands than you, <effect>." after "Choose target opponent." ("the difference": yours less
     // theirs)
     val IF_THEY_CONTROL_FEWER_THAN_YOU = Regex("""If (?:they control|that player controls) fewer (.+?) than you, (.+)\.""")
+    // pcube chunk 05: Sandstone Oracle ("the difference": their cards in hand less yours)
+    val CHOOSE_OPPONENT_MORE_CARDS_IN_HAND = Regex("""Choose an opponent\. If that player has more cards in hand than you, (.+)\.""")
     // khm chunk 09: Battle for Bretagard: "Choose any number of artifact tokens and/or creature tokens you control with different names." (CR 201.2)
     val CHOOSE_ANY_NUMBER_WITH_DIFFERENT_NAMES = Regex("""Choose any number of (.+?) with different names\.""")
     // khm chunk 09: Blessing of Frost: "Distribute X +1/+1 counters among any number of creatures you control" (no targets, CR 608.2d)

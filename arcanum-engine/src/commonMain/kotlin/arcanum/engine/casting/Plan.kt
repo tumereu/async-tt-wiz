@@ -1384,7 +1384,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
             val a = choices.assist ?: return Question.Assist(snap.state.playersFrom(player).filter { it != player })
             if (assistingLeft) return if (total.hasMana && manaToPay.symbols.isNotEmpty()) Question.Pay(manaToPay) else null
             if (a.player != null && a.amount == null) return Question.AssistAmount(a.player, mostAssist(a.player))
-            if (a.player != null && (a.amount ?: 0) > 0 && a.uses == null) return Question.AssistPay(a.player, ManaCost(listOf(ManaSymbol.Generic(a.amount!!))))
+            if (a.player != null && (a.amount ?: 0) > 0 && a.uses == null) return Question.AssistPay(a.player, assistCost(a.amount!!))
         }
         if (total.hasMana && manaToPay.symbols.isNotEmpty()) return Question.Pay(manaToPay)
         return null
@@ -1412,7 +1412,34 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
      * (CR 608.2g); 0 without assist. */
     val assistable: Int by lazy {
         if (!isSpell || withGrantedAsSpell().none { it.ability == Keyword.Assist }) 0
-        else total.mana.symbols.filterIsInstance<ManaSymbol.Generic>().sumOf { it.amount }
+        else total.mana.genericMana
+    }
+
+    // m12
+    /** What a player who pays [n] of the generic mana pays (CR 702.132a): the generic mana any mana may be spent on first, then that which only some
+     * colours may ("Spend only black mana on X"). Mana of those colours they pay it all with is spent on that X first ([assistedOnX]). */
+    internal fun assistCost(n: Int): ManaCost {
+        val open = minOf(n, total.mana.symbols.sumOf { (it as? ManaSymbol.Generic)?.amount ?: 0 })
+        return Costs.normalize(listOf(ManaSymbol.Generic(open)) + total.mana.symbols.filterIsInstance<ManaSymbol.GenericOf>().take(n - open))
+    }
+
+    /** What each mana the assisting player pays with may be spent as; null while it isn't known (not paid yet, or paying asks something). */
+    private val assistedWith: List<Set<arcanum.api.Color?>>? by lazy {
+        val assist = choices.assist ?: return@lazy null
+        val by = assist.player ?: return@lazy null
+        val units = assist.spent ?: assist.uses?.let { Payment.assistMana(base, this, by, it) } ?: return@lazy null
+        val spending = Mana.Spending(snap, by, itemId, xCost = total.hasX, manaFrom = manaFrom, colorlessCost = total.hasColorless)
+        units.map { spending.payer(it, ManaUse.Life(-1)).colors }
+    }
+
+    /** The symbols of [cost] that only some colours may pay, by place, the assisting player's mana pays: as many as it can, as what is left is then the easiest
+     * to pay (no rule says which generic mana they pay); the fewest they must have paid while [assistedWith] isn't known. */
+    private fun assistedOnX(cost: ManaCost): Set<Int> {
+        val restricted = cost.symbols.withIndex().filter { it.value is ManaSymbol.GenericOf }.ifEmpty { return emptySet() }
+        val with = assistedWith?.toMutableList()
+            ?: return restricted.take((assistPaid - (cost.genericMana - restricted.size)).coerceAtLeast(0)).map { it.index }.toSet()
+        return restricted.filter { (_, s) -> with.indexOfFirst { colors -> (s as ManaSymbol.GenericOf).colors.any { it in colors } }.let { i -> if (i >= 0) with.removeAt(i); i >= 0 } }
+            .map { it.index }.toSet()
     }
 
     /** [Payment.checkAssist]. */
@@ -1424,7 +1451,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
     // cr 71
     /** The most of [assistable] that [player], chosen to assist, could pay now (CR 118.3): only that much can be said to be paid. */
     private fun mostAssist(player: PlayerId): Int =
-        (assistable downTo 1).firstOrNull { mayAssist(Question.AssistPay(player, ManaCost(listOf(ManaSymbol.Generic(it))))) } ?: 0
+        (assistable downTo 1).firstOrNull { mayAssist(Question.AssistPay(player, assistCost(it))) } ?: 0
 
     /** CR 800.4f: the player chosen to assist left the game: "that cost is not paid", so their part is 0 and the caster pays the
      * whole cost; nobody else is asked. */
@@ -1434,23 +1461,26 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
     val assistPaid: Int get() = if (assistingLeft) 0 else choices.assist?.amount ?: 0
 
     /** The total mana cost the caster pays: less the generic mana an assisting player pays (CR 702.132a). */
-    val manaToPay: ManaCost get() = notAssisted(total.mana)
+    val manaToPay: ManaCost get() = notAssisted(total.mana)!!
 
-    private fun notAssisted(cost: ManaCost): ManaCost {
-        var left = assistPaid
-        if (left == 0) return cost
-        return ManaCost(cost.symbols.mapNotNull { s ->
-            if (s !is ManaSymbol.Generic || left == 0) return@mapNotNull s
+    /** [cost] less what the assisting player pays; null when what they pay with doesn't pay that much of it. */
+    private fun notAssisted(cost: ManaCost): ManaCost? {
+        if (assistPaid == 0) return cost
+        val onX = assistedOnX(cost)
+        var left = assistPaid - onX.size
+        return ManaCost(cost.symbols.mapIndexedNotNull { i, s ->
+            if (i in onX) return@mapIndexedNotNull null
+            if (s !is ManaSymbol.Generic || left == 0) return@mapIndexedNotNull s
             val taken = minOf(left, s.amount)
             left -= taken
             if (s.amount - taken > 0) ManaSymbol.Generic(s.amount - taken) else null
-        })
+        }).takeIf { left == 0 || cost === total.mana }
     }
 
     // cr 45
     /** [manaToPay], then what the caster may pay instead of it ([TotalCost.orMana]). */
     val waysToPay: List<ManaCost> by lazy {
-        listOf(manaToPay) + total.orMana.filter { c -> c.symbols.sumOf { (it as? ManaSymbol.Generic)?.amount ?: 0 } >= assistPaid }.map(::notAssisted)
+        listOf(manaToPay) + total.orMana.mapNotNull(::notAssisted)
     }
 
     /** [uses], an answer to the payment of [manaToPay], as they pay [way] of [waysToPay]; null when they can't. */
@@ -1813,6 +1843,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         a.instructions.steps.forEachIndexed { i, step ->
             val add = (step as? Step.Do)?.effect as? Effect.AddMana ?: return@forEachIndexed
             if (add.mana.kind !is ManaKind.Choose && add.mana.kind !is ManaKind.AsCouldProduce) return@forEachIndexed
+            if (!Mana.addsToActivator(step)) return@forEachIndexed // cr 75: each who gets it chooses as it is added
             val key = "$COLOR$i"
             val chosen = (choices.names[key] as? NamedValue.Colors)?.colors.orEmpty()
             // "In any combination of colors": a colour for each mana, else one for all of it

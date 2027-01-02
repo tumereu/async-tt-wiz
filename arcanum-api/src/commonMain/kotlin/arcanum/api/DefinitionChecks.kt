@@ -204,7 +204,10 @@ object DefinitionChecks {
                     found += "a keyword's cost comes from its keyword ability; write the keyword, not the cost"
                 if (type == "put-counters" && element.boolean("distributed") && element.typeOf("objects") == "target")
                     found += "counters divided among targets are divided on casting: use the target slot's divided amount (CR 601.2d)"
-                if (type == "for-each" && element.typeOf("each") == "players" && !element.boolean("together"))
+                // bng: "Starting with you, each player separates …": only choices, a player making all of theirs before the next one chooses (CR 101.4)
+                val choosesInTurn = type == "for-each" && element["startingWith"].let { it != null && it !is kotlinx.serialization.json.JsonNull } &&
+                    (element["steps"] as? JsonArray).orEmpty().all { (it as? JsonObject)?.typeName() == "choose" }
+                if (type == "for-each" && element.typeOf("each") == "players" && !element.boolean("together") && !choosesInTurn)
                     found += "\"each player/opponent [does]\" happens together (CR 101.4, 608.2e): set together"
                 if (type in setOf("static", "triggered") && element.typeOf("label") in setOf("exhaust", "boast", "power-up"))
                     found += "the ${element.typeOf("label")} label belongs on an activated ability"

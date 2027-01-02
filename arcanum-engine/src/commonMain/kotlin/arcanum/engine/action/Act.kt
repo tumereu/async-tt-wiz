@@ -286,6 +286,28 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
     /** The vote being taken now (CR 701.38), with the votes given before the one asked for ([arcanum.engine.Pending.voting]); null outside one. */
     var voting: arcanum.engine.decision.Voting? = null
 
+    // bng chunk 05c
+    /** The piles being made while one of them is asked for ([arcanum.engine.Pending.separating]); null otherwise. */
+    var separating: arcanum.engine.decision.Separating? = null
+        private set
+    private val separated = mutableListOf<arcanum.engine.decision.SeparatedPiles>()
+    private var pilesNow: List<List<ObjectId>> = emptyList()
+
+    /** CR 700.3: [player]'s choice, [ask], of [pile] among [options]; the piles made so far are open to every player meanwhile. */
+    fun makePile(player: PlayerId, pile: arcanum.api.Choice.Pile, options: List<ObjectId>, ask: () -> List<ObjectId>): List<ObjectId> {
+        if (pile.number == 1) {
+            pilesNow = emptyList()
+            // A player's piles made before are those of another separation
+            if (separated.any { it.player == player }) separated.clear()
+        }
+        separating = arcanum.engine.decision.Separating(separated.toList(), pilesNow, pile.of)
+        val chosen = ask()
+        separating = null
+        pilesNow = pilesNow + listOf(chosen)
+        if (pile.number == pile.of - 1) separated += arcanum.engine.decision.SeparatedPiles(player, pilesNow + listOf(options - chosen.toSet()))
+        return chosen
+    }
+
     private fun askOf(decision: (DecisionId) -> Decision): Answer {
         val id = asker.nextId()
         val answer = asker.given(state, decision) ?: askNow(decision)

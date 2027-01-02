@@ -21,9 +21,20 @@ class ManaCostTest {
         assertEquals(text, cost.toString())
     }
 
+    // CR 107.4b, 601.2h: an X of 2 only black mana may be spent on, and one of 1 for black and/or red
+    @Test
+    fun genericManaOnlySomeColorsPayRoundTripsAndShowsAsThoseColors() {
+        val cost = ManaCost.parse("{2}{1:B}{1:B}{1:B/R}{G}")!!
+        assertEquals(listOf(ManaSymbol.Generic(2), ManaSymbol.GenericOf(listOf(Color.Black)), ManaSymbol.GenericOf(listOf(Color.Black)),
+            ManaSymbol.GenericOf(listOf(Color.Black, Color.Red)), ManaSymbol.Colored(Color.Green)), cost.symbols)
+        assertEquals("{2}{1:B}{1:B}{1:B/R}{G}", cost.toString())
+        assertEquals(5, cost.genericMana)
+        assertEquals("{2}{B}{B}{B/R}{G}", cost.shown().toString())
+    }
+
     @Test
     fun anythingButManaSymbolsIsRefused() {
-        listOf("", "2W", "{2}{W} and/or {1}", "{T}", "{W/W}", "{H}", "{Q}", "{W}{", "{W/U/B}").forEach {
+        listOf("{1:}", "{1:X}", "{2:B}", "", "2W", "{2}{W} and/or {1}", "{T}", "{W/W}", "{H}", "{Q}", "{W}{", "{W/U/B}").forEach {
             assertNull(ManaCost.parse(it), it)
         }
     }

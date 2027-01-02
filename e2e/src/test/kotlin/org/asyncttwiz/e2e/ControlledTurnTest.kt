@@ -20,7 +20,8 @@ class ControlledTurnTest : E2e() {
     /** Taps [owner]'s hand card [name] in the hand row at the bottom of [on]'s screen, twice: raised, then played. */
     private fun playTheirs(on: E2ePlayer, owner: E2ePlayer, name: String) {
         fun row() = on.nodes(hasContentDescription("$name, owner ${owner.name}, ", substring = true))
-        val bottom = { row().fetchSemanticsNodes().maxByOrNull { it.boundsInRoot.center.y }?.takeIf { it.boundsInRoot.center.y > on.battlefieldBounds(owner).bottom } }
+        // The leftmost of them both times: a raised card keeps its place in the row
+        val bottom = { row().fetchSemanticsNodes().filter { it.boundsInRoot.center.y > on.battlefieldBounds(owner).bottom }.minByOrNull { it.boundsInRoot.center.x } }
         repeat(2) {
             waitUntil("$name of ${owner.name}'s in ${on.name}'s hand row: ${on.screen()}") { on.settled(this) && bottom() != null }
             val id = requireNotNull(bottom()).id

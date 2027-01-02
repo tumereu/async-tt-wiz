@@ -149,11 +149,12 @@ class ControlledTurnScreenTest {
         k.playOn("Bob's second main phase") { k.state().turn.step == TurnStep.PostcombatMain && k.alice.device.status == GameDevice.Status.YourMove }
         assertEquals(k.f.b, k.routes.seat, "and back to his")
         assertTrue(k.controlToolkit.automatumStep(TableActionIntent.End(k.scope)), "End turn")
-        k.playOn("Alice's next turn") { k.aliceMain() && k.state().turn.number == 3 }
+        // HIS-113: the damage moment holds each view until its table, not drawn here, ends it
+        k.playOn("Alice's next turn") { k.alice.dismissShows(); k.aliceMain() && k.state().turn.number == 3 }
         assertEquals(k.f.a, k.routes.seat)
         assertNull(k.routes.controlLine(emptyMap()))
         assertTrue(k.state().player(k.other).hand.none(assertNotNull(k.alice.play().engine)::visible), "Bob's hand is hidden again")
-        k.playOn("Bob's table has played it back") { !k.bob.device.session.behind }
+        k.playOn("Bob's table has played it back") { k.bob.dismissShows(); !k.bob.device.session.behind }
         assertTrue(k.bob.shown!!.line.any { it.decidedFor == k.other }, "the events say they were decided for him")
     }
 

@@ -146,9 +146,9 @@ class DkaChunk06bUnreadTest {
         loyalty(1, create(creatureToken("Vampire", listOf(Color.Black), 1, 1, abilities = listOf(Keyword.Lifelink)))),
         loyalty(-2, doing(Effect.CreateEmblem(listOf(static(pt(1, 0), affects = Objects.Each(creatureYouControl))), Players.You))),
         loyalty(-6,
-            doing(Effect.Destroy(target("planeswalkers"), postBind = "destroyed")),
+            doing(Effect.Destroy(target("permanent"), postBind = "destroyed")),
             doing(Effect.Move(Objects.Where(Objects.Bound("destroyed"), and(cardFilter, inZone(Zone.Graveyard))), Destination(Zone.Battlefield, controller = Players.You))),
-            targets = listOf(slot("planeswalkers", or(creature, and(another, ObjectFilter.Type(CardType.Planeswalker))), min = 0, max = 3)),
+            targets = listOf(slot("permanent", or(creature, and(another, ObjectFilter.Type(CardType.Planeswalker))), min = 0, max = 3)),
         ),
     )
 }

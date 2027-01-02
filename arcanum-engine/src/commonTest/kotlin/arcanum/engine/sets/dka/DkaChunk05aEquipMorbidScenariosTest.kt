@@ -5,6 +5,7 @@ import arcanum.api.CounterKind
 import arcanum.api.Keyword
 import arcanum.api.TurnStep
 import arcanum.api.Zone
+import arcanum.engine.Host
 import arcanum.engine.cards.Cards
 import arcanum.engine.cards.face
 import arcanum.engine.change.Change
@@ -288,13 +289,18 @@ class DkaChunk05aEquipMorbidScenariosTest {
         kill(rat)
         alice.casts(inquest, target = "bob")
         resolveAll()
-        assertTrue(revealed())
         val choice = decision<Decision.ChooseObjects>()
+        // CR 701.20a: the whole hand is revealed while Alice chooses (kept with the open choice, recorded once it is answered)
+        val shown = state.pending!!.revealedIds
+        assertEquals(state.objects.values.filter { it.zone == Zone.Hand && it.owner == bob.id }.map { it.id }.toSet(), shown.toSet())
+        assertEquals(4, shown.size)
+        listOf(alice, carol).forEach { p -> assertTrue(Host.visible(state, p.id).containsAll(shown)) }
         assertEquals(alice.id, choice.player)
         assertEquals(2 to 2, choice.min to choice.max)
         assertEquals(4, choice.options.size)
         alice.chooses("Forest", ogre)
         resolveAll()
+        assertTrue(revealed())
         expect {
             bob.graveyard has "Forest"
             bob.graveyard has ogre

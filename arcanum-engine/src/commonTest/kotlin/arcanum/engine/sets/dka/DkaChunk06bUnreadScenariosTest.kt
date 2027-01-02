@@ -150,7 +150,7 @@ class DkaChunk06bUnreadScenariosTest {
     // CR 607.5: the abilities gained from one card are linked to each other, not to the same abilities of another card
     @Test
     fun abilitiesLentTogetherAreLinkedOnlyToEachOther() {
-        val text = "{0}: Exile target card from a graveyard.\n{0}: You gain life equal to the number of cards exiled with this creature."
+        val text = "{0}: Exile target card from a graveyard.\n{0}: Each opponent loses X life and you gain X life, where X is the number of creature cards exiled with this creature."
         val first = Cards.invent("Dka06b First Ghoul", "{0}", "Creature — Zombie", text, "1/1")
         val second = Cards.invent("Dka06b Second Ghoul", "{0}", "Creature — Zombie", text, "1/1")
         scenario {

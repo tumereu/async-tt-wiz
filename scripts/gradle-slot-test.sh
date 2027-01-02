@@ -113,7 +113,7 @@ case_silent_test() { # a silent build with a test JVM running is left alone
     export ATW_BUILD_STALL=1 SLEEP=4
     # a stand-in for the slot's Gradle daemon, with a child that stands for the test JVM
     mkdir -p "$c/bin"; ln -s "$(command -v bash)" "$c/bin/java"
-    "$c/bin/java" -c 'sleep 6; :' "-Dkotlin.daemon.custom.run.files.path.for.tests=$c/locks/kotlin-1" GradleDaemon &
+    "$c/bin/java" -c 'sleep 6; :' "-XX:ErrorFile=$c/locks/kotlin-1/hs_err_%p.log" GradleDaemon &
     build a $small
     check "it ran to its end, once" 'exits a 0 && runs a 1'
     wait

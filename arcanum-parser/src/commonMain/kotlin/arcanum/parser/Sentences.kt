@@ -4067,6 +4067,13 @@ internal class Sentences(
     }
 
     private fun triggerAsWritten(text: String): Pair<arcanum.api.Trigger.On, arcanum.api.Condition?>? {
+        // m12 chunk 04b: Vengeful Pharaoh: once for you and once for each such planeswalker dealt damage at the same time, from however many sources each
+        // (CR 510.2, 603.2c)
+        M12.DAMAGE_IS_DEALT_TO_YOU_OR.matchEntire(text)?.let { m ->
+            val theirs = Filters.noun(m.groupValues[2]) ?: return@let
+            return arcanum.api.Trigger.On(EventPattern.Damage(ObjectFilter.Any, RecipientFilter(objects = theirs, players = PlayerFilter.You),
+                combat = if (m.groupValues[1].isEmpty()) null else true, per = arcanum.api.DamageOccurrence.Recipient)) to null
+        }
         // lci chunk 08: "you're dealt combat damage": once for all the damage dealt to you at the same time, from however many sources
         // (CR 510.2, 603.2c)
         Lci.YOURE_DEALT_DAMAGE.matchEntire(text)?.let { m ->
@@ -7749,6 +7756,16 @@ internal class Sentences(
             }
             if (found) return static.copy(mechanics = mechanics)
         }
+        return m12Static(line)
+    }
+
+    /** m12: static lines; regexes in [M12]. */
+    private fun m12Static(line: String): Ability? {
+        // chunk 04b: Consume Spirit: how X's mana may be paid, whatever cost the spell is cast for (CR 107.3a, 601.2h)
+        M12.SPEND_ONLY_COLOR_MANA_ON_X.matchEntire(line)?.let { m ->
+            val colors = m.groupValues.drop(1).filter { it.isNotEmpty() }.map { Tokens.color(it) ?: return@let }
+            return Ability.Static(listOf(Mechanic.XPaidWith(colors)), affects = Affected.Objects(Objects.Self))
+        }
         return null
     }
 
@@ -8093,6 +8110,20 @@ internal class Sentences(
             val hand = handOf(player)
             return listOf(Step.Choose(arcanum.api.Choice.Objects(hand, Value.Fixed(1), Value.Fixed(1)), bind = "kept", chooser = player),
                 Step.Do(Effect.Discard(player, Value.Fixed(1), ObjectFilter.Any, objects = Objects.Except(Objects.Each(hand), Objects.Bound("kept")))))
+        }
+        // chunk 04b: Autumn's Veil: it changes no characteristics, so also the spells and creatures that come under your control later this turn
+        // (CR 101.2, 611.2c); your own blue and black spells too
+        M12.CANT_BE_COUNTERED_BY_THIS_TURN.matchEntire(sentence)?.let { m ->
+            val spells = Filters.noun(m.groupValues[1].replaceFirstChar { it.lowercase() })?.takeIf { it.toString().contains("Spell") } ?: return@let
+            val by = Filters.noun(m.groupValues[2]) ?: return@let
+            val rest = if (m.groupValues[3].isEmpty()) emptyList() else effect("${m.groupValues[3].replaceFirstChar { it.uppercase() }}.", context) ?: return@let
+            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.CantBeCounteredBy(by)), Affected.Objects(Objects.Each(spells)),
+                arcanum.api.Duration.EndOfTurn))) + rest
+        }
+        // chunk 04b: Arbalest Elite: your next untap step, whoever controls it then (CR 502.3, 611.2a)
+        M12.SELF_DOESNT_UNTAP_DURING_YOUR_NEXT.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let {
+            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.DoesntUntap), Affected.Objects(Objects.Self),
+                arcanum.api.Duration.ThroughNextStep(arcanum.api.TurnStep.Untap, Players.You))))
         }
         return null
     }
@@ -10547,11 +10578,11 @@ internal class Sentences(
         }
         // rna chunk 07b: Dovin, Architect of Law: "That player skips their next untap step." (the player named before, else the event's): that
         // player's next such step doesn't happen, a replacement used up by the one step it skips, so two such effects skip two (CR 614.10,
-        // 614.10a); "Each opponent skips …": each their own
+        // 614.10a); "Each opponent skips …": each their own; m12 chunk 04b: Stonehorn Dignitary, a whole combat phase (CR 506.1)
         Rna.SKIPS_NEXT_STEP.matchEntire(sentence)?.let { m ->
-            val step = mapOf("untap" to arcanum.api.TurnStep.Untap, "upkeep" to arcanum.api.TurnStep.Upkeep, "draw" to arcanum.api.TurnStep.Draw)[m.groupValues[2]]
-                ?: return null
-            fun skip(players: Players) = Step.Do(Effect.ApplyMechanics(listOf(Mechanic.SkipStep(step)), Affected.Players(players),
+            val skipped = mapOf("untap step" to Mechanic.SkipStep(arcanum.api.TurnStep.Untap), "upkeep step" to Mechanic.SkipStep(arcanum.api.TurnStep.Upkeep),
+                "draw step" to Mechanic.SkipStep(arcanum.api.TurnStep.Draw), "combat phase" to Mechanic.SkipCombatPhase)[m.groupValues[2]] ?: return null
+            fun skip(players: Players) = Step.Do(Effect.ApplyMechanics(listOf(skipped), Affected.Players(players),
                 arcanum.api.Duration.Indefinitely, uses = 1))
             return when (m.groupValues[1]) {
                 "That player" -> listOf(skip(context.lastPlayer ?: Players.EventPlayer.takeIf { context.event != null } ?: return null))
@@ -16535,10 +16566,18 @@ internal class Sentences(
         SEARCH_LIBRARY_AND_OR_GRAVEYARD.matchEntire(sentence)?.let { m ->
             val filter = Filters.noun(m.groupValues[2].removeArticle()) ?: return null
             // dsk chunk 12: "your graveyard, hand, and/or library"
-            val zones = if (m.groupValues[1].startsWith("library")) listOf(Zone.Library, Zone.Graveyard) else listOf(Zone.Graveyard, Zone.Hand, Zone.Library)
+            val zones = when (m.groupValues[1]) {
+                "library and/or graveyard" -> listOf(Zone.Library, Zone.Graveyard)
+                "graveyard and/or library" -> listOf(Zone.Graveyard, Zone.Library)
+                else -> listOf(Zone.Graveyard, Zone.Hand, Zone.Library)
+            }
+            // m12 chunk 04b: Arachnus Spinner: "attached to target creature": a target of this, not of the Aura, which isn't cast (CR 303.4f, 701.3a)
+            val to = m.groupValues[3].takeIf { it.isNotEmpty() }?.let { noun ->
+                Recipients(objects = context.target(Filters.slotName(noun), Filters.noun(noun) ?: return null))
+            }
             return listOf(
                 Step.Do(Effect.Search(Players.You, filter, zones = zones, bind = "found", max = Value.Fixed(1), searcher = Players.You, zonesChosen = true)),
-                Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Battlefield))))
+                Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Battlefield, attachedTo = to))))
         }
         IF_X_AT_LEAST.matchEntire(sentence)?.let { m ->
             effect(m.groupValues[3].replaceFirstChar { it.uppercase() }, context)?.let { then ->
@@ -26666,7 +26705,7 @@ internal class Sentences(
         /** mh3 fixes: the cards "revealed this way". */
         const val REVEALED = "revealed"
         const val RETURNED = "returned"
-        val SEARCH_LIBRARY_AND_OR_GRAVEYARD = Regex("""Search your (library and/or graveyard|graveyard, hand, and/or library) for (.+?) and put it onto the battlefield\.""")
+        val SEARCH_LIBRARY_AND_OR_GRAVEYARD = Regex("""Search your (library and/or graveyard|graveyard and/or library|graveyard, hand, and/or library) for (.+?) and put it onto the battlefield(?: attached to target (.+?))?\.""")
         // stx chunk 03: also "If X is 1, …" (X equal to it)
         val IF_X_AT_LEAST = Regex("""If X is (\d+)( or more)?, (.+)""")
         // ktk chunk 04: Sorin, Solemn Visitor: also "until your next turn"

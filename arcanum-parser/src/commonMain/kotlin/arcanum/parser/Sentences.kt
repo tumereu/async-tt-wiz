@@ -22929,6 +22929,10 @@ internal class Sentences(
                     counted = damage?.let { reflexive.copy(steps = listOf(Step.Do(it.copy(amount = Value.Count(Objects.Bound(anyNumber.bind)))))) } ?: reflexive
                     if (counted.steps.toString().contains("EventAmount")) return@let
                 }
+                // pcube fixes: one chosen untapped already, or whose stun counter was removed instead, wasn't untapped (CR 701.26b, 603.2g)
+                ((first.lastOrNull() as? Step.Do)?.effect as? Effect.Untap)?.let { onlyWhenDone(it) }?.let { (action, happened) ->
+                    return first.dropLast(1) + action + Step.If(happened, then = listOf(reflexiveTrigger(reflexive, m.groupValues[3])))
+                }
                 return first + Step.If(arcanum.api.Condition.NonEmpty(anyNumber.bind), then = listOf(reflexiveTrigger(counted, m.groupValues[3])))
             }
             // mom sweep: likewise after moving "up to N" targets ("Return up to one target creature card … When you do"): none chosen, none
@@ -37829,8 +37833,10 @@ internal class Sentences(
 
     /** pcube fixes: an instructed action that changes nothing when it can't be done to what it names, and how what follows asks whether it was:
      * tapping what isn't untapped or untapping what isn't tapped (CR 701.26a, b), destroying what is indestructible (CR 702.12b), transforming what
-     * can't transform (CR 701.27d), removing counters there are none of (CR 609.3), attaching to what it is attached to already (CR 701.3b). Nothing
-     * done is no event, so "When you do" doesn't trigger (CR 603.12). Null for any other action, and for one on all of a group ("untap all creatures
+     * can't transform (CR 701.27d), removing counters there are none of (CR 609.3), attaching to what it is attached to already (CR 701.3b), dealing
+     * damage that is 0, all prevented or dealt to something else instead (CR 120.8, 615.6, 614.9), a fight without both creatures (CR 701.14b; one whose
+     * damage is prevented was still fought). Nothing done is no event, and a prevented or replaced one never happened (CR 603.2g, 614.6), so "When you do"
+     * doesn't trigger (CR 603.12), also after "you may": unlike "If you do", it doesn't ask what was chosen (CR 118.12). Null for any other action, and for one on all of a group ("untap all creatures
      * you control"), which is carried out however many there were to do it to (CR 118.12, 608.2f). */
     private fun onlyWhenDone(effect: Effect): Pair<Step, arcanum.api.Condition>? {
         val name = "done this way"
@@ -37842,9 +37848,24 @@ internal class Sentences(
             is Effect.Transform -> if (allOfAGroup(effect.objects)) null else (effect.bind ?: name).let { Step.Do(effect.copy(bind = it)) to some(it) }
             is Effect.RemoveCounters -> if (!effect.distributed && allOfAGroup(effect.objects)) null else (effect.bind ?: name).let {
                 Step.Do(effect.copy(bind = it)) to arcanum.api.Condition.Compare(Value.Bound(it), arcanum.api.Comparison.AtLeast, Value.Fixed(1)) }
-            is Effect.Attach -> Step.Pay(steps = listOf(Step.Do(effect)), payer = Players.You, mandatory = true, bind = name) to arcanum.api.Condition.Did(name)
+            is Effect.DealDamage -> if (effect.parts.any { part -> part.to.objects?.let(::allOfAGroup) == true }) null else (effect.postBind ?: name).let {
+                Step.Do(effect.copy(postBind = it)) to anyDealtDamage(effect.parts.map { part -> part.to }, it) }
+            is Effect.Attach, is Effect.Fight ->
+                Step.Pay(steps = listOf(Step.Do(effect)), payer = Players.You, mandatory = true, bind = name) to arcanum.api.Condition.Did(name)
             else -> null
         }
+    }
+
+    /** pcube fixes: whether any of [meant], what an instruction deals damage to, is among what it was actually dealt to, named [dealt]
+     * ([Effect.DealDamage.postBind]): not what it was dealt to instead (CR 614.6, 614.9). */
+    private fun anyDealtDamage(meant: List<Recipients>, dealt: String): arcanum.api.Condition {
+        val conditions = meant.flatMap { to ->
+            val objects = listOfNotNull(to.objects, to.target?.let { Objects.Target(it) })
+            val players = listOfNotNull(to.players, to.target?.let { Players.Target(it) })
+            objects.map { arcanum.api.Condition.Compare(Value.Count(Objects.Where(Objects.Bound(dealt), ObjectFilter.Is(it))), arcanum.api.Comparison.AtLeast, Value.Fixed(1)) } +
+                players.map { arcanum.api.Condition.PlayerExists(PlayerFilter.And(listOf(PlayerFilter.Is(Players.Bound(dealt)), PlayerFilter.Is(it))), atLeast = 1) }
+        }
+        return conditions.singleOrNull() ?: arcanum.api.Condition.Or(conditions)
     }
 
     /** pcube fixes: whether [objects] are all of a group described ("all creatures you control"), not particular ones ("it", "target creature"). */
@@ -37920,10 +37941,15 @@ internal class Sentences(
                 // khm chunk 17: "you may exile another creature card from your graveyard. When you do, … shares a creature type with the exiled
                 // card": the exile names the card the reflexive trigger reads (CR 603.12, 608.2h)
                 val exiledPart = (parts.singleOrNull() as? CostPart.Exile)?.takeIf { it.postBind == null && m.groupValues[2].contains("the exiled card") }
+                // pcube fixes: "you may untap a tapped creature you control. When you do, …": not when a stun counter was removed instead (CR 122.1d, 603.2g,
+                // 614.6), as in [onlyWhenDone]; "If you do" asks only whether it was paid (CR 118.11, 118.12)
+                val untaps = parts.any { it is CostPart.UntapObjects }
                 val payParts = if (exiledPart != null) listOf(exiledPart.copy(postBind = "exiled"))
-                    else if (sacrificePart == null) parts else listOf(sacrificePart.copy(preBind = SACRIFICED))
+                    else if (sacrificePart != null) listOf(sacrificePart.copy(preBind = SACRIFICED))
+                    else parts.map { if (it is CostPart.UntapObjects) it.copy(bind = "done this way") else it }
+                val paid = arcanum.api.Condition.Did("paid")
                 return listOf(Step.Pay(Cost(payParts), bind = "paid", payer = Players.You),
-                    Step.If(arcanum.api.Condition.Did("paid"), then = listOf(reflexiveTrigger(reflexive, m.groupValues[2]))))
+                    Step.If(if (untaps) arcanum.api.Condition.And(listOf(paid, arcanum.api.Condition.NonEmpty("done this way"))) else paid, then = listOf(reflexiveTrigger(reflexive, m.groupValues[2]))))
             }
         }
         return null

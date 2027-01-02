@@ -76,6 +76,8 @@ internal object Impossible {
                 is Choice.Objects -> if (nothingToChoose(scope, choice)) actions = true else return false
                 else -> return false
             }
+            // pcube fixes: an action of theirs whose outcome is named for what follows ("you may have it fight target creature. When you do, …")
+            is Step.Pay -> if (step.mandatory && step.cost == null && noneCanBeDone(scope, step.steps, toNone)) actions = true else return false
             else -> return false
         }
         return actions

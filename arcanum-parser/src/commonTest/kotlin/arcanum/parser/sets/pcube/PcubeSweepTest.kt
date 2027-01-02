@@ -3,7 +3,11 @@ package arcanum.parser.sets.pcube
 import arcanum.api.Ability
 import arcanum.api.CardDefinition
 import arcanum.api.Combine
+import arcanum.api.Comparison
 import arcanum.api.Condition
+import arcanum.api.Cost
+import arcanum.api.CostObjects
+import arcanum.api.CostPart
 import arcanum.api.CountersToPut
 import arcanum.api.Destination
 import arcanum.api.Effect
@@ -19,6 +23,7 @@ import arcanum.api.ObjectFilter
 import arcanum.api.Objects
 import arcanum.api.PlayerFilter
 import arcanum.api.Players
+import arcanum.api.Recipients
 import arcanum.api.SharedQuality
 import arcanum.api.Step
 import arcanum.api.Trigger
@@ -180,6 +185,73 @@ class PcubeSweepTest {
         triggered(yourEndStep, doing(Effect.Untap(enchanted, bind = "done this way")),
             ifThen(Condition.NonEmpty("done this way"), reflexive(gains(enchanted, Keyword.Vigilance)))),
     )
+
+    // ---- "When you do" after an action that may not have happened (CR 603.12, 603.2g, 614.6)
+
+    private val done = "done this way"
+    private val youGainTwo = reflexive(gainLife(2))
+    private fun dealtTo(player: Players): Condition =
+        Condition.PlayerExists(PlayerFilter.And(listOf(PlayerFilter.Is(Players.Bound(done)), PlayerFilter.Is(player))), atLeast = 1)
+
+    // CR 615.6, 614.9: only when the damage was dealt to you, neither prevented nor dealt to something else
+    @Test
+    fun whenYouDoAfterDamageYouMayHaveDealtToYou() = card(
+        name = "Pcubesweep Duelist",
+        cost = "{0}",
+        type = "Creature — Human Assassin",
+        pt = "3/2",
+        text = "When this creature enters, you may have it deal 2 damage to you. When you do, it deals 4 damage to target creature.",
+    ) parsesTo abilities(triggered(entersSelf, Step.May(listOf(
+        doing(Effect.DealDamage(Recipients(players = Players.You), n(2), Objects.Self, postBind = done)),
+        ifThen(dealtTo(Players.You), reflexive(damage(4, toObjects(target("creature"))), targets = listOf(slot("creature", creature)))),
+    ), player = Players.You)))
+
+    // CR 115.4, 615.6: the target may be a permanent or a player
+    @Test
+    fun whenYouDoAfterDamageToAnyTarget() = card(
+        name = "Pcubesweep Ember",
+        cost = "{0}",
+        type = "Instant",
+        text = "Pcubesweep Ember deals 3 damage to any target. When you do, you gain 2 life.",
+    ) parsesTo abilities(spell(
+        doing(Effect.DealDamage(toAny, n(3), Objects.Self, postBind = done)),
+        ifThen(Condition.Or(listOf(
+            Condition.Compare(Value.Count(Objects.Where(Objects.Bound(done), ObjectFilter.Is(target("any")))), Comparison.AtLeast, n(1)),
+            dealtTo(Players.Target("any")),
+        )), youGainTwo),
+        targets = listOf(anyTarget),
+    ))
+
+    // CR 701.14b: only when they fought
+    @Test
+    fun whenYouDoAfterAFight() = card(
+        name = "Pcubesweep Scrapper",
+        cost = "{0}",
+        type = "Creature — Human Warrior",
+        pt = "4/4",
+        text = "When this creature enters, you may have it fight target creature you don't control. When you do, you gain 2 life.",
+    ) parsesTo abilities(triggered(entersSelf, Step.May(listOf(
+        Step.Pay(steps = listOf(doing(Effect.Fight(Objects.EventObject(EventRole.After), target("creature")))), payer = Players.You, mandatory = true, bind = done),
+        ifThen(Condition.Did(done), youGainTwo),
+    ), player = Players.You), targets = listOf(slot("creature", and(creature, ObjectFilter.ControlledBy(PlayerFilter.Not(PlayerFilter.You)))))))
+
+    // CR 701.26b, 122.1d: optional or not, chosen as it resolves, targeted or paid as a cost: only when it became untapped
+    @Test
+    fun whenYouDoAfterAnyUntapping() {
+        card(name = "Pcubesweep Rally", cost = "{0}", type = "Instant", text = "You may untap target creature. When you do, you gain 2 life.") parsesTo abilities(spell(
+            Step.May(listOf(doing(Effect.Untap(target("creature"), bind = done)), ifThen(Condition.NonEmpty(done), youGainTwo)), player = Players.You),
+            targets = listOf(slot("creature", creature)),
+        ))
+        card(name = "Pcubesweep Coax", cost = "{0}", type = "Instant", text = "You may untap a tapped creature you control. When you do, you gain 2 life.") parsesTo abilities(spell(
+            Step.Pay(Cost(listOf(CostPart.UntapObjects(CostObjects.Choose(creature, count = n(1)), bind = done))), payer = Players.You, bind = "paid"),
+            ifThen(Condition.And(listOf(Condition.Did("paid"), Condition.NonEmpty(done))), youGainTwo),
+        ))
+        card(name = "Pcubesweep Stir", cost = "{0}", type = "Instant", text = "Untap up to two creatures. When you do, you gain 2 life.") parsesTo abilities(spell(
+            Step.Choose(arcanum.api.Choice.Objects(creature, min = n(0), max = n(2)), bind = "untapped", chooser = Players.You),
+            doing(Effect.Untap(Objects.Bound("untapped"), bind = done)),
+            ifThen(Condition.NonEmpty(done), youGainTwo),
+        ))
+    }
 
     // ---- "When a spell or ability an opponent controls causes you to discard this card" (CR 701.9a)
 

@@ -53,6 +53,19 @@ class PcubeSweepScenariosTest {
     private val scour = Cards.invent("Pcubesweep Scour", "{G}", "Instant", "Remove a counter from target creature. When you do, you gain 2 life.")
     private val rig = Cards.invent("Pcubesweep Rig", "{2}", "Artifact — Equipment", "{0}: Attach this Equipment to target creature you control. When you do, you gain 2 life.\nEquip {3}")
     private val bulwark = Cards.invent("Pcubesweep Bulwark", "{3}", "Artifact Creature — Wall", "Defender, indestructible", "0/4")
+    private val duelist = Cards.invent("Pcubesweep Duelist", "{0}", "Creature — Human Assassin",
+        "When this creature enters, you may have it deal 2 damage to you. When you do, it deals 4 damage to target creature.", "3/2")
+    private val ember = Cards.invent("Pcubesweep Ember", "{0}", "Instant", "Pcubesweep Ember deals 3 damage to any target. When you do, you gain 2 life.")
+    private val scrapper = Cards.invent("Pcubesweep Scrapper", "{0}", "Creature — Human Warrior",
+        "When this creature enters, you may have it fight target creature you don't control. When you do, you gain 2 life.", "4/4")
+    private val scuffle = Cards.invent("Pcubesweep Scuffle", "{0}", "Artifact Creature — Golem", "{0}: This creature fights target creature you don't control. When you do, you gain 2 life.", "3/3")
+    private val rally = Cards.invent("Pcubesweep Rally", "{0}", "Instant", "You may untap target creature. When you do, you gain 2 life.")
+    private val coax = Cards.invent("Pcubesweep Coax", "{0}", "Instant", "You may untap a tapped creature you control. When you do, you gain 2 life.")
+    private val hearten = Cards.invent("Pcubesweep Hearten", "{0}", "Instant", "You may untap a tapped creature you control. If you do, you gain 2 life.")
+    private val stir = Cards.invent("Pcubesweep Stir", "{0}", "Instant", "Untap up to two creatures. When you do, you gain 2 life.")
+    private val aegis = Cards.invent("Pcubesweep Aegis", "{2}{W}", "Enchantment", "Prevent all damage that would be dealt to you.")
+    private val scapegoat = Cards.invent("Pcubesweep Scapegoat", "{2}{W}", "Enchantment — Aura", "Enchant creature\nAll damage that would be dealt to you is dealt to enchanted creature instead.")
+    private val warded = Cards.invent("Pcubesweep Warded Ox", "{2}{W}", "Creature — Ox", "Prevent all damage that would be dealt to this creature.", "1/1")
 
     private val boar = Cards.invent("Pcubesweep Boar", "{2}{G}", "Creature — Boar", "", "4/4")
     private val whelp = Cards.invent("Pcubesweep Whelp", "{G}", "Creature — Bear", "", "1/1")
@@ -261,6 +274,157 @@ class PcubeSweepScenariosTest {
         alice.activates(rig, target = whelp)
         resolveAll()
         expect { alice.life shouldBe 22 }
+    }
+
+    // CR 603.12, 120.3a: the damage was dealt to you, so the trigger deals its own
+    @Test
+    fun theDuelistsDamageToYouTriggers() = scenario(players = 3) {
+        alice.hand(duelist)
+        carol.battlefield(boar)
+        alice.casts(duelist)
+        playOut(boar)
+        expect {
+            alice.life shouldBe 18
+            carol.graveyard has boar
+        }
+    }
+
+    // CR 603.12, 603.2g, 615.6: prevented damage never happens, so you didn't have it deal any, whatever you chose
+    @Test
+    fun whenYouDoNeedsTheDamageNotToBePrevented() = scenario(players = 3) {
+        alice.hand(duelist)
+        alice.battlefield(aegis)
+        carol.battlefield(boar)
+        alice.casts(duelist)
+        playOut(boar)
+        expect {
+            alice.life shouldBe 20
+            boar.zone shouldBe Zone.Battlefield
+            boar.view.obj?.damage shouldBe 0
+        }
+    }
+
+    // CR 603.12, 614.6, 614.9: dealt to the enchanted creature instead, it wasn't dealt to you
+    @Test
+    fun whenYouDoNeedsTheDamageDealtToWhatItNames() = scenario(players = 3) {
+        alice.hand(duelist)
+        alice.battlefield(scapegoat)
+        bob.battlefield(bulwark)
+        attach(scapegoat, bulwark)
+        carol.battlefield(boar)
+        alice.casts(duelist)
+        playOut(boar)
+        expect {
+            alice.life shouldBe 20
+            bulwark.view.obj?.damage shouldBe 2
+            boar.view.obj?.damage shouldBe 0
+        }
+    }
+
+    // CR 603.12, 615.6: the same for instructed damage, to a player or a creature
+    @Test
+    fun whenYouDoAfterInstructedDamage() {
+        // what Ember is aimed at, and Alice's life after it
+        listOf("bob" to 20, "carol" to 22, warded to 20, boar to 22).forEach { (aim, life) ->
+            scenario(players = 3) {
+                alice.hand(ember)
+                bob.battlefield(aegis, warded)
+                carol.battlefield(boar)
+                alice.casts(ember, target = aim)
+                playOut()
+                assertEquals(life, alice.life, "at $aim")
+            }
+        }
+    }
+
+    // CR 603.12, 701.14a: they fought, also when the damage to one of them was prevented
+    @Test
+    fun aFightWithItsDamagePreventedWasFought() = scenario(players = 3) {
+        alice.hand(scrapper)
+        carol.battlefield(warded)
+        alice.casts(scrapper)
+        playOut(warded)
+        expect {
+            alice.life shouldBe 22
+            warded.view.obj?.damage shouldBe 0
+            scrapper.view.obj?.damage shouldBe 1
+        }
+    }
+
+    // CR 603.12, 701.14b: with one of them gone neither fights, so nothing triggers
+    @Test
+    fun whenYouDoNeedsBothToFight() = scenario(players = 3) {
+        alice.battlefield(scuffle)
+        bob.hand(cull)
+        carol.battlefield(boar)
+        alice.activates(scuffle, target = boar)
+        bob.castsWithoutCosts(cull, target = scuffle)
+        resolveAll()
+        expect {
+            alice.graveyard has scuffle
+            boar.view.obj?.damage shouldBe 0
+            alice.life shouldBe 20
+        }
+    }
+
+    // CR 608.2d, 701.14b: a fight that can't happen isn't asked about, with a trigger after it either
+    @Test
+    fun anImpossibleFightWithATriggerIsntAskedAbout() = scenario {
+        alice.hand(scrapper)
+        bob.battlefield(boar)
+        bob.hand(cull)
+        alice.casts(scrapper)
+        resolve()
+        (pending as? Decision.Targets)?.let { answer(Answer.Targets(listOf(target(boar)))) }
+        assertEquals(1, state.stack.size)
+        bob.castsWithoutCosts(cull, target = scrapper)
+        resolveAll()
+        assertEquals(null, pending)
+        expect { alice.life shouldBe 20 }
+    }
+
+    // CR 122.1d, 603.2g, 603.12, 614.6: a stun counter removed instead is no untapping, chosen or not: to a target, as a cost or one of up to two
+    @Test
+    fun whenYouDoNeedsWhatYouMayUntapToHaveUntapped() {
+        listOf(rally, coax, stir).forEach { spell ->
+            scenario(players = 3) {
+                alice.hand(spell, spell)
+                alice.battlefield(boar, tapped = true, counters = listOf(CounterKind.Stun to 1))
+                val target = boar.takeIf { spell == rally }
+                alice.castsWithoutCosts(spell, target = target)
+                playOut(boar)
+                assertEquals(0, state.objOrThrow(card(boar)).counters(CounterKind.Stun), spell)
+                assertEquals(true, state.objOrThrow(card(boar)).tapped, spell)
+                assertEquals(20, alice.life, spell)
+                alice.castsWithoutCosts(spell, target = target)
+                playOut(boar)
+                assertEquals(false, state.objOrThrow(card(boar)).tapped, spell)
+                assertEquals(22, alice.life, spell)
+            }
+        }
+    }
+
+    // CR 603.12, 701.26b: one chosen that was untapped already isn't untapped
+    @Test
+    fun whenYouDoNeedsOneOfUpToTwoToHaveBeenTapped() = scenario {
+        alice.hand(stir)
+        alice.battlefield(boar)
+        alice.castsWithoutCosts(stir)
+        playOut(boar)
+        expect { alice.life shouldBe 20 }
+    }
+
+    // CR 118.11, 118.12: "If you do" asks whether it was paid, which a stun counter removed instead does too
+    @Test
+    fun ifYouDoAsksOnlyWhetherYouChoseToUntap() = scenario {
+        alice.hand(hearten)
+        alice.battlefield(boar, tapped = true, counters = listOf(CounterKind.Stun to 1))
+        alice.castsWithoutCosts(hearten)
+        playOut(boar)
+        expect {
+            boar.tapped shouldBe true
+            alice.life shouldBe 22
+        }
     }
 
     // CR 400.7e, 701.9a: the card discarded to an opponent's spell returns from the graveyard; the other one stays there

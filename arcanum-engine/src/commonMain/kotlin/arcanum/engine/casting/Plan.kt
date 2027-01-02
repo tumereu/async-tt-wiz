@@ -659,8 +659,13 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
     }
 
     private fun ownInstructions(): Instructions {
-        if (overloaded) {
-            snap0Abilities().firstNotNullOfOrNull { (it.ability as? Keyword.Overload)?.instructions }?.let { return it }
+        // cr 70, CR 702.96a, c: overload changes the words of the spell's printed text; its other spell abilities (gift's, CR 702.174j, ascend's, CR
+        // 702.131a) stay as they are, each in its place
+        val each = if (overloaded) snap0Abilities().firstNotNullOfOrNull { (it.ability as? Keyword.Overload)?.instructions } else null
+        if (each != null) {
+            val (gifts, others) = spellAbilities().partition(::isGift)
+            val texts = (gifts + others).map { if (it.origin is AbilityOrigin.Printed) null else (it.ability as Ability.Spell).instructions }
+            return inOrder(if (null in texts) texts.map { it ?: each } else texts.filterNotNull() + each)
         }
         // gtc, cr 71, CR 702.102d: a fused split spell follows its left half's instructions, then its right half's ([rightHalf])
         if (fused) return inOrder(halfAbilities(right = false))

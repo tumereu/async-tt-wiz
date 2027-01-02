@@ -19899,13 +19899,11 @@ internal class Sentences(
             return listOf(Step.Do(delayed(trigger, m.groupValues[2], inner).copy(duration = eot, repeats = true)))
         }
         if (sentence == "That player loses 1 life." && context.event is EventPattern.ZoneChange) {
-            // isd chunk 03: a permanent entering is the player's who controls it ("a creature enchanted player controls enters", CR 110.2);
             // a card put into a graveyard the trigger names by its owner is that owner's (CR 404.1); isd sweep: otherwise the event's
-            // player ("a creature an opponent controls dies": the controller it last had, CR 603.10a)
-            val after = Objects.EventObject(EventRole.After)
+            // player ("a creature an opponent controls dies": the controller it last had, CR 603.10a; m12 chunk 04a: "enters": whoever controlled it
+            // as it entered, CR 603.2, 110.2a, also when another player has gained control of it since)
             // bro chunk 08: the owner of a card the ability exiled from a graveyard before ("exile target card from an opponent's graveyard")
-            val player = (context.lastPlayer as? Players.OwnerOf) ?: ownerNamedBy(context.event)
-                ?: if ((context.event as EventPattern.ZoneChange).to == Zone.Battlefield) Players.ControllerOf(after) else Players.EventPlayer
+            val player = (context.lastPlayer as? Players.OwnerOf) ?: ownerNamedBy(context.event) ?: Players.EventPlayer
             return listOf(Step.Do(Effect.LoseLife(player, Value.Fixed(1))))
         }
         // gtc chunk 12: "each player reveals the top card of their library, loses life equal to that card's mana value, then puts it

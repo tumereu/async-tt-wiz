@@ -35,6 +35,7 @@ class M12Chunk04aUnreadScenariosTest {
     private val waking = Cards.invent("Second Waking of Orl", "{3}{B}", "Sorcery", "Put target creature card from a graveyard onto the battlefield under your control.")
     private val spareHour = Cards.invent("Spare Hour of Orl", "{3}{U}{U}", "Sorcery", "Take an extra turn after this one.")
     private val quietEnd = Cards.invent("Quiet End of Orl", "{B}", "Instant", "Destroy target creature.")
+    private val lure = Cards.invent("Beckoning Hand of Orl", "{2}{U}", "Instant", "Gain control of target creature.")
     private val hearth = Cards.invent("Warm Hearth Shrine of Orl", "{W}", "Enchantment", "Whenever one or more creatures you control enter, you gain 1 life.")
     private val draught = Cards.invent("Glad Draught Shrine of Orl", "{W}", "Enchantment", "Whenever you gain life, draw a card.")
     private val owl = Cards.invent("Ledgerwatch Owl of Orl", "{2}{U}", "Creature — Owl", "Whenever an opponent searches their library, put a +1/+1 counter on this creature.", "1/1")
@@ -298,6 +299,23 @@ class M12Chunk04aUnreadScenariosTest {
         playOut()
         expect {
             boar.zone shouldBe Zone.Battlefield
+            players.map { it.life } shouldBe listOf(20, 19, 20)
+        }
+    }
+
+    // CR 603.2, 110.2a: "that player" is the one who controlled it as it entered, though Carol gains control of it before the ability resolves
+    @Test
+    fun theWatchersPlayerStaysTheOneItEnteredUnder() = scenario(players = 3) {
+        alice.battlefield(watcher)
+        bob.hand(ox)
+        carol.hand(lure)
+        bob.castsWithoutCosts(ox)
+        while (card(ox) !in state.battlefield) if (state.priority.holder == null) resolve() else allPass()
+        assertEquals(1, state.stack.size)
+        carol.castsWithoutCosts(lure, target = ox)
+        playOut()
+        expect {
+            ox.controller shouldBe carol.id
             players.map { it.life } shouldBe listOf(20, 19, 20)
         }
     }

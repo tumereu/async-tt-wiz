@@ -26,7 +26,9 @@ internal object Jou {
     val SAME_MANA_VALUE_AS_THAT_CARD = Regex("""(.+?) with the same mana value as that card""")
     // jou chunk 05: after "Create a black Zombie creature token.": "Its power is equal to that card's power and its toughness is equal to that card's toughness."
     // ([Inr.CREATE_TOKEN_PT_EQUAL_TO_THAT_CARDS] says it in one sentence)
-    val ITS_PT_EQUAL_TO_THAT_CARDS = Regex("""Its power is equal to that card's power and its toughness is equal to that card's toughness\.""")
+    val ITS_PT_EQUAL_TO_THAT_CARDS = Regex("""Its power is equal to that (card|creature)'s power and its toughness is equal to that \1's toughness\.""")
+    // zen chunk 04b: also the token of "If that creature dies this way, create a black Vampire creature token."
+    val CREATE_A_CREATURE_TOKEN = Regex("""(?:Create an?|If that \w+ dies this way, create an?) .+ creature token\.""")
     // jou chunk 05: "Each player reveals the top card of their library."
     val EACH_PLAYER_REVEALS_TOP = Regex("""Each player reveals the top card of their library\.""")
     // jou chunk 05: "You may put the revealed cards into their owners' graveyards."

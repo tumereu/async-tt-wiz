@@ -159,8 +159,11 @@ internal object InrPhrases {
         if (text == "there are no cards in your graveyard")
             return Condition.Not(Condition.Exists(Filters.all(ObjectFilter.InZone(arcanum.api.Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You)), atLeast = 1))
         // inr chunk 07: Lupine Prototype "a player has no cards in hand" (any player, CR 402)
-        if (text == "a player has no cards in hand")
-            return Condition.PlayerExists(PlayerFilter.Where(Condition.Compare(Value.HandSize(Players.Tested), Comparison.Equal, Value.Fixed(0))), atLeast = 1)
+        // zen chunk 04b: Guul Draz Specter "an opponent has no cards in hand"
+        if (text == "a player has no cards in hand" || text == "an opponent has no cards in hand") {
+            val emptyHanded = PlayerFilter.Where(Condition.Compare(Value.HandSize(Players.Tested), Comparison.Equal, Value.Fixed(0)))
+            return Condition.PlayerExists(if (text.startsWith("an opponent")) PlayerFilter.And(listOf(PlayerFilter.Opponent, emptyHanded)) else emptyHanded, atLeast = 1)
+        }
         HAS_N_OR_FEWER_COUNTERS_ON.matchEntire(text)?.takeIf { it.groupValues[1] in self || it.groupValues[1].replaceFirstChar { c -> c.lowercase() } in self }?.let { m ->
             val n = Numbers.count(m.groupValues[2]) ?: return null
             return Condition.Not(Condition.ObjectMatches(Objects.Self, ObjectFilter.HasCounter(Counters.kind(m.groupValues[3]) ?: return null, atLeast = n + 1)))

@@ -78,12 +78,6 @@ class ZenChunk04aTrapsScenariosTest {
     private val idol = Cards.invent("Trapyard Idol", "{1}", "Artifact", "")
     private val golem = Cards.invent("Trapyard Golem", "{4}", "Artifact Creature — Golem", "", "4/4")
 
-    /** Whether Alice, who has priority, is offered [trap] for its cheaper cost (CR 118.9a, 601.2b). */
-    private fun Scenario.cheap(trap: String): Boolean {
-        assertEquals(alice.id, state.priority.holder, "Alice has priority")
-        return Engine.options(state, alice.id).filterIsInstance<Input.Cast>().any { it.card == card(trap) && it.way.alternative != null }
-    }
-    private fun Scenario.givePriority(to: ScenarioPlayer) { while (state.priority.holder != to.id) passPriority() }
     /** [player] casts [name], which resolves with what it finds or takes among [picks]. */
     private fun Scenario.played(player: ScenarioPlayer, name: String, target: String? = null, vararg picks: String) {
         player.castsWithoutCosts(name, target = target)
@@ -354,3 +348,11 @@ class ZenChunk04aTrapsScenariosTest {
         expect { carol.life shouldBe 19 }
     }
 }
+
+/** Whether Alice, who has priority, is offered [trap] for its cheaper cost (CR 118.9a, 601.2b). */
+internal fun Scenario.cheap(trap: String): Boolean {
+    assertEquals(alice.id, state.priority.holder, "Alice has priority")
+    return Engine.options(state, alice.id).filterIsInstance<Input.Cast>().any { it.card == card(trap) && it.way.alternative != null }
+}
+/** Players pass until [to] has priority (CR 117.3d). */
+internal fun Scenario.givePriority(to: ScenarioPlayer) { while (state.priority.holder != to.id) passPriority() }

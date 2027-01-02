@@ -1,0 +1,1 @@
+3: Rules fix: when one source damages several things a prevention shield protects, the shield's player now chooses how much is prevented for each of them.

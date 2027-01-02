@@ -183,8 +183,15 @@ internal object TmtPhrases {
             return ObjectFilter.Or(first + (Filters.noun(m.groupValues[2]) ?: return null))
         }
         Tmt.SPELL_THAT_TARGETS.matchEntire(phrase)?.let { m ->
-            val targeted = Filters.noun(m.groupValues[1]) ?: return null
-            return Filters.all(ObjectFilter.Category(arcanum.api.ObjectCategory.Spell), ObjectFilter.Targets(objects = Objects.Each(targeted)))
+            // avr chunk 04c: Outwit: "spell that targets a player" (any player among its targets, CR 115.9b)
+            val player = when (m.groupValues[1]) {
+                "player" -> arcanum.api.PlayerFilter.Any
+                "opponent" -> arcanum.api.PlayerFilter.Opponent
+                else -> null
+            }
+            val targets = if (player != null) ObjectFilter.Targets(players = arcanum.api.Players.Each(player))
+                else ObjectFilter.Targets(objects = Objects.Each(Filters.noun(m.groupValues[1]) ?: return null))
+            return Filters.all(ObjectFilter.Category(arcanum.api.ObjectCategory.Spell), targets)
         }
         Tmt.CREATURE_THAT_CREWED_IT.matchEntire(phrase)?.let { m ->
             val tapped = if (m.groupValues[2] == "crewed") ObjectFilter.CrewedThisTurn(Objects.Self) else ObjectFilter.SaddledThisTurn(Objects.Self)

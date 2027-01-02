@@ -28,7 +28,8 @@ class CrashReportHttpTest {
     // LOB-090
     @Test fun `authenticated endpoint retains latest jank per account and enforces crash and latency daily quotas`() {
         ActivityFixture().use { f ->
-            val now = Instant.now()
+            // Noon: the test moves this clock on by up to 25 s, which near midnight UTC started a new day's quota midway.
+            val now = Instant.parse("2027-01-02T12:00:00Z")
             val clock = ActivityClock(now)
             val adapter = CrashReportHttp(f.runtime, clock)
             val factory = TomcatServletWebServerFactory(0).apply { setAddress(InetAddress.getByName("127.0.0.1")) }

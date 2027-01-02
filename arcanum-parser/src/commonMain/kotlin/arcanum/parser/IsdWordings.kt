@@ -21,7 +21,7 @@ internal object Isd {
     // isd fixes: Gutter Grime ("slime counters on Gutter Grime")
     val COUNTERS_ON = Regex("""(\S+) counters on (.+)""")
     // isd chunk 06: Essence of the Wild
-    val ENTER_AS_COPY_OF_SELF = Regex("""([A-Z][^.]+? you control) enter as a copy of (.+)\.""")
+    val ENTER_AS_COPY_OF = Regex("""([A-Z][^.]+? you control) enter as a copy of (.+)\.""")
     // isd chunk 06: Unbreathing Horde
     // dmr chunk 04: also "If damage would be dealt to this creature, prevent that damage. Remove a +1/+1 counter from this creature."
     // thb chunk 02: also "If damage would be dealt to Polukranos while it has a +1/+1 counter on it, prevent that damage and remove that many ..."

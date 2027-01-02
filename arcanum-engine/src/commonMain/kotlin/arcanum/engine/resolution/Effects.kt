@@ -2500,6 +2500,13 @@ internal object Effects {
     /** Card memory of the source (CR 607.2a): adds up unless replaced. */
     private fun remember(scope: Scope, name: String, ids: List<ObjectId>, replace: Boolean, holder: ObjectId? = null) {
         val act = scope.act
+        // ala chunk 01: as the source enters, kept with the entering object, as a [note] is (CR 614.12, 400.7): "each creature it devoured" (CR 702.82b)
+        val entering = scope.entering
+        if (holder == null && entering != null) {
+            val kept = (entering.memory[name] as? NamedValue.Objects)?.ids.orEmpty()
+            scope.entering = entering.copy(memory = entering.memory.with(name, NamedValue.Objects(if (replace) ids else (kept + ids).distinct())))
+            return
+        }
         val self = holder ?: scope.self ?: return
         val o = act.state.obj(self) ?: return
         val key = if (self == scope.self) arcanum.engine.query.GrantedMemory.ownKey(scope.names, name) else name

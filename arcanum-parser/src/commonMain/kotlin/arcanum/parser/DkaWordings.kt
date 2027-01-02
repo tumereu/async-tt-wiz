@@ -18,4 +18,11 @@ internal object Dka {
     val CAST_SPELLS_FROM_A_GRAVEYARD = Regex("""cast (?:an? )?((?:[a-z ]+ )?spells?(?: with [a-z ]+)?) from a graveyard""")
     // dka chunk 06: after "Counter target spell."
     val MAY_CAST_SHARING_TYPE_FREE = Regex("""You may cast an? (.+?) that shares a card type with it from your hand without paying its mana cost\.""")
+    // dka chunk 06: "Target creature an opponent controls deals damage equal to its power to each other creature that player controls, then ..."
+    val TARGET_DEALS_TO_EACH_OTHER_THEN_THEY_TO_IT = Regex("""(Target .+? deals damage equal to its power to each other [^,.]+), then each of those creatures deals damage equal to its power to that creature\.""")
+    // dka chunk 06: after "You may cast target creature card in a graveyard this turn."
+    val WHEN_YOU_CAST_IT_THIS_TURN = Regex("""When you cast (?:it|that card) this turn, (.+)""")
+    val GAINS_ACTIVATED_ABILITIES_OF_THAT = Regex("""(.+?) gains all activated abilities of (?:that card|it) until end of turn\.""")
+    // dka chunk 06: after "Destroy up to three target creatures and/or other planeswalkers."
+    val RETURN_EACH_PUT_INTO_A_GRAVEYARD_THIS_WAY = Regex("""[Rr]eturn each (.*?card) put into a graveyard this way to the battlefield under your control\.""")
 }

@@ -178,6 +178,11 @@ class ControlAssumptionsTest : E2e() {
         alice.tap("Keep")
         bob.tap("Keep")
         stepsUntil(alice, "Alice's Main 1", along = listOf(bob)) { inMain(alice) && quiet() }
+        // Her phone assumed his pass in her upkeep, where his own table (Control) stops for him: he taps on from there first,
+        // or he'd still be there when her Dasher is cast (master run 2027-01-02)
+        waitUntil("Bob's table in her Main 1 too", along = listOf(bob)) {
+            bob.state.turn.step == TurnStep.PrecombatMain && bob.status is GameDevice.Status.Waiting && bob.settled(this)
+        }
         alice.playFromHand("Ember Dasher", this)
         waitUntil("Bob's priority at her Dasher") { bob.stepArrow() == "Resolve" && bob.settled(this) }
         bob.tap("Resolve")

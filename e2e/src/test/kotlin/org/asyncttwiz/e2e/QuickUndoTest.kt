@@ -69,7 +69,11 @@ class QuickUndoTest : E2e() {
     // table shows the cast taken back at once, while the server's answers are held back (the Herald in her hand, her
     // Mountain untapped); the server ends there too, with no shake and no note
     @Test fun anUndoWhileACastIsSentTakesItBack() {
-        startGame(TestDeck.thirds(TestCards.herald), TestDeck.thirds(TestCards.herald),
+        // Every board her phone shows is looked at as it reaches the screen: her phone assumes Bob's passes at once (he has no
+        // mana), so the Herald is on the Stack only on her cast's own board, and a test round could take that board and the
+        // resolved one together on a loaded machine (master run 2027-01-02)
+        val aliceEngine = HeldWorker()
+        startGame(TestDeck.thirds(TestCards.herald), TestDeck.thirds(TestCards.herald), aliceWorker = aliceEngine,
             deal = { a, _ -> "Mountain" in hand(a) && "Ember Herald" in hand(a) })
         bothOpen()
         bothKeep(bobAway = true)
@@ -80,9 +84,11 @@ class QuickUndoTest : E2e() {
         val before = alice.engine { device.session.head }
         val herald = atw(alice.hand("Ember Herald").first())
         val log = logLines()
+        var stacked = false
+        aliceEngine.observe = { if (alice.game?.shown?.let { where(it.board, herald) } == "STACK") stacked = true }
         alice.link.holdIncoming()
         alice.playFromHand("Ember Herald", this)
-        waitUntil("the Herald cast") { where(alice.shown.board, herald) == "STACK" }
+        waitUntil("the Herald cast") { stacked }
         assertTrue(alice.engine { device.session.pending.isNotEmpty() }, "her cast still on its way")
         alice.tap("Undo")
         waitUntil("the cast taken back on her table, the server's answers held back") {

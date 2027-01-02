@@ -401,14 +401,17 @@ class M12Chunk03aUnreadScenariosTest {
 
     // CR 508.1a, 508.1d: a tapped or summoning-sick creature isn't able to
     @Test
-    fun aCreatureUnableToAttackStaysHome() = scenario(players = 3) {
-        alice.battlefield(singer)
-        bob.battlefield(boar, sick = true)
-        turn(number = 2, active = bob, priority = alice)
-        alice.activates(singer, target = boar)
-        playOut()
-        advanceTo(TurnStep.DeclareAttackers)
-        bob.attacks()
+    fun aCreatureUnableToAttackStaysHome() {
+        for (tapped in listOf(true, false)) scenario(players = 3) {
+            alice.battlefield(singer)
+            // the turn first: a summoning-sick creature came under its controller's control in the turn under way
+            turn(number = 2, active = bob, priority = alice)
+            bob.battlefield(boar, tapped = tapped, sick = !tapped)
+            alice.activates(singer, target = boar)
+            playOut()
+            advanceTo(TurnStep.DeclareAttackers)
+            bob.attacks()
+        }
     }
 
     // CR 611.2a: "this turn" ends with Alice's own turn

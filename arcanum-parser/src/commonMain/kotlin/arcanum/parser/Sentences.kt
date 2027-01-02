@@ -2200,11 +2200,15 @@ internal class Sentences(
                 modify = listOf(Modification.AddAmount(Value.Fixed(m.groupValues[1].toInt()))))), affects = Affected.Objects(Objects.Self))
         }
         // dsk chunk 08: "If a card would be put into an opponent's graveyard from anywhere, exile it instead." (CR 614.1a)
-        WOULD_BE_PUT_INTO_GRAVEYARD_EXILE_INSTEAD.matchEntire(line)?.let { m ->
+        // cubes4 chunk 07: a card goes to its owner's graveyard only (CR 400.3): enchanted player's (CR 303.4b) is a card they own; revealed as it is put
+        // on the bottom of the library (CR 701.20a)
+        WOULD_BE_PUT_INTO_GRAVEYARD_INSTEAD.matchEntire(line)?.let { m ->
             val owner = Filters.noun(m.groupValues[1]) ?: return null
-            val whose = if (m.groupValues[2] == "an opponent's") PlayerFilter.Opponent else PlayerFilter.You
+            val whose = when (m.groupValues[2]) { "an opponent's" -> PlayerFilter.Opponent; "your" -> PlayerFilter.You; else -> PlayerFilter.Is(Players.AttachedTo(Objects.Self)) }
+            val instead = if (m.groupValues[3].isEmpty()) Modification.ChangeDestination(Destination(Zone.Exile))
+                else Modification.ChangeDestination(Destination(Zone.Library, libraryPosition = -1), reveal = true)
             return Ability.Static(listOf(Mechanic.Replacement(EventPattern.ZoneChange(Filters.all(owner, ObjectFilter.OwnedBy(whose)), to = Zone.Graveyard),
-                modify = listOf(Modification.ChangeDestination(Destination(Zone.Exile))))), affects = Affected.Objects(Objects.Self))
+                modify = listOf(instead))), affects = Affected.Objects(Objects.Self))
         }
         // dsk chunk 08: "Creatures you control are the chosen type in addition to their other types. The same is true for
         // creature spells you control and creature cards you own that aren't on the battlefield." (CR 607.2d)
@@ -4959,6 +4963,7 @@ internal class Sentences(
             ?.let { ltrBindAmassedArmy(text, it) } // ltr
             ?.let { mkmBindDiscarded(defined, it) }
             ?.let { dtkBindReturned(defined, it) } // dtk chunk 09
+            ?.let { bindExiledPermanent(defined, it) } // cubes4 chunk 07
             ?.let { bindLifeLost(it) } // bro sweep
             ?.let { bindSacrificedPay(it) } // afr sweep
             // lci chunk 01: "Discover X, where X is that spell's mana value." (the object "it" names where X is used, CR 608.2h)
@@ -5165,6 +5170,16 @@ internal class Sentences(
         return instructions.copy(steps = instructions.steps.toMutableList().also { it[at] = Step.Do(move.copy(postBind = "returned")) })
     }
 
+    /** cubes4 chunk 07: an X that is a number of "the permanent exiled this way" reads it as it last was on the battlefield (words without "card" or "spell" mean
+     * the permanent, CR 109.2, 608.2i), and only if it really got to exile (CR 614.6), so the exile names it. */
+    private fun bindExiledPermanent(defined: Value?, instructions: Instructions): Instructions {
+        if (defined == null || !defined.toString().contains("Bound(name=$EXILED_PERMANENTS)")) return instructions
+        val at = instructions.steps.indexOfLast { s -> ((s as? Step.Do)?.effect as? Effect.Move)?.let { it.to.zone == Zone.Exile && it.arrivedBind == null } == true }
+        if (at < 0) return instructions
+        val move = (instructions.steps[at] as Step.Do).effect as Effect.Move
+        return instructions.copy(steps = instructions.steps.toMutableList().also { it[at] = Step.Do(move.copy(arrivedBind = EXILED_PERMANENTS)) })
+    }
+
     private fun mkmBindDiscarded(defined: Value?, instructions: Instructions): Instructions {
         if (defined == null || !defined.toString().contains("Bound(name=discarded)")) return instructions
         return instructions.copy(steps = instructions.steps.map { step ->
@@ -5221,6 +5236,10 @@ internal class Sentences(
         // dtk chunk 09: Foul Renewal (named by the return before, [dtkBindReturned])
         Dtk.NUMBER_OF_RETURNED_CARD.matchEntire(text)?.let { m ->
             return Value.Of(Dmr.property(m.groupValues[1]), Objects.Bound("returned"), arcanum.api.Combine.Single)
+        }
+        // cubes4 chunk 07: Ruinous Intrusion (named by the exile before, [bindExiledPermanent])
+        Soi.NUMBER_OF_EXILED_PERMANENT.matchEntire(text)?.let { m ->
+            return Value.Of(Dmr.property(m.groupValues[1]), Objects.Bound(EXILED_PERMANENTS), arcanum.api.Combine.Single)
         }
         // mkm chunk 10: "two plus the total number of …"
         Mkm.NUMBER_PLUS_VALUE.matchEntire(text)?.let { m ->
@@ -6627,9 +6646,12 @@ internal class Sentences(
             return listOf(Step.Do(Effect.TurnFaceUp(exiled)), Step.Do(Effect.Move(cards, Destination(Zone.Battlefield, controller = Players.OwnerOf(cards)))))
         }
         // chunk 06b: "Each player returns all creature cards from their graveyard to their hand." (all at once, CR 101.4, 608.2e)
-        Ths.EACH_PLAYER_RETURNS_ALL_TO_HAND.matchEntire(sentence)?.let { m ->
-            return listOf(Step.Do(Effect.Move(Objects.Each(Filters.all(Filters.noun(m.groupValues[1]) ?: return null, ObjectFilter.InZone(Zone.Graveyard))),
-                Destination(Zone.Hand))))
+        // cubes4 chunk 07: Bloodbond March, "each player returns all cards with the same name as that spell from their graveyard to the battlefield": each
+        // puts their own cards onto it (CR 110.2a); the name of a spell no longer on the Stack is the one it had (CR 608.2h)
+        Ths.EACH_PLAYER_RETURNS_ALL.matchEntire(sentence)?.let { m ->
+            val cards = Objects.Each(Filters.all(sameNameNoun(m.groupValues[1], context) ?: Filters.noun(m.groupValues[1]) ?: return null, ObjectFilter.InZone(Zone.Graveyard)))
+            return listOf(Step.Do(Effect.Move(cards, if (m.groupValues[2] == "their hand") Destination(Zone.Hand)
+                else Destination(Zone.Battlefield, controller = Players.OwnerOf(cards)))))
         }
         // chunk 06b: "Exile all cards from all opponents' hands and graveyards."; m13 chunk 03a: Worldfire: every player's, "from all hands and
         // graveyards" (one move, CR 406.2)
@@ -7636,7 +7658,7 @@ internal class Sentences(
         val move = (steps.getOrNull(at) as? Step.Do)?.effect as? Effect.Move ?: return null
         val kind = Filters.noun(if (another.isEmpty()) noun else "another $noun") ?: return null
         val then = effect(rest.replaceFirstChar { it.uppercase() }, context) ?: return null
-        val bind = move.arrivedBind ?: "permanents exiled this way"
+        val bind = move.arrivedBind ?: EXILED_PERMANENTS
         val was = arcanum.api.Condition.Compare(Value.Count(Objects.Where(Objects.Bound(bind), kind)), arcanum.api.Comparison.AtLeast, Value.Fixed(1))
         return steps.toMutableList().also { it[at] = Step.Do(move.copy(arrivedBind = bind)) } + Step.If(was, then = then)
     }
@@ -8529,6 +8551,13 @@ internal class Sentences(
         val then = (read(each, context.lastPlayer) ?: return null).map { if (meant == null) it else replaceObjects(it, meant, each) }
         return named + if (Instructions(steps = then).usesBound(each.name)) Step.ForEach(arcanum.api.Each.Objects(dealt), bind = each.name, steps = then)
             else Step.If(arcanum.api.Condition.Compare(Value.Count(dealt), arcanum.api.Comparison.AtLeast, Value.Fixed(1)), then = then)
+    }
+
+    /** cubes4 chunk 07: what "the same name as that …" in [words] names: what "it" is, but "that creature" or "that permanent" of a leaves-the-battlefield
+     * trigger is the permanent as it last was there, not its card: a copy had the copied name (CR 109.2, 603.10a, 608.2h). */
+    private fun namedByThat(words: String, context: Context): Objects? = context.it?.let {
+        if (it == Objects.EventObject(EventRole.After) && !words.contains("same name as that card") && (context.event as? EventPattern.ZoneChange)?.from == Zone.Battlefield)
+            Objects.EventObject(EventRole.Before) else it
     }
 
     /** soi chunk 06: "card with the same name as that spell" (Harness the Storm): the name that object has, or last had if it is gone (CR 201.2a, 608.2h). */
@@ -11333,7 +11362,7 @@ internal class Sentences(
         Aer.SEARCH_ANY_NUMBER_SAME_NAME.matchEntire(sentence)?.let { m ->
             val kind = m.groupValues[1].trim()
             val cards = if (kind.isEmpty()) ObjectFilter.Category(arcanum.api.ObjectCategory.Card) else Filters.noun("$kind card") ?: return null
-            val filter = Filters.all(cards, ObjectFilter.SameNameAs(context.it ?: return null))
+            val filter = Filters.all(cards, ObjectFilter.SameNameAs(namedByThat(m.value, context) ?: return null))
             val to = if (m.groupValues[3] == "into your hand") Destination(Zone.Hand) else Destination(Zone.Battlefield, tapped = m.groupValues[3].endsWith(" tapped"))
             val max = Value.Count(Objects.Each(Filters.all(filter, ObjectFilter.InZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You))))
             return listOf(Step.Do(Effect.Search(Players.You, filter, max = max, reveal = m.groupValues[2].isNotEmpty(), zones = listOf(Zone.Library), bind = "found",
@@ -17128,7 +17157,7 @@ internal class Sentences(
                 Filters.all(Filters.noun(rest) ?: return null,
                     ObjectFilter.ManaValue(arcanum.api.Comparison.AtMost, Value.Of(arcanum.api.NumericProperty.ManaValue, that, arcanum.api.Combine.Single)))
             } else if (sameName != null) Filters.all(Filters.searchedCard(sameName.groupValues[1].removeArticle()) ?: return null,
-                    ObjectFilter.SameNameAs(context.it ?: return null))
+                    ObjectFilter.SameNameAs(namedByThat(sameName.value, context) ?: return null))
                 else if (sameManaValue != null) Filters.all(Filters.searchedCard(sameManaValue.groupValues[1].removeArticle()) ?: return null,
                     ObjectFilter.ManaValue(arcanum.api.Comparison.Equal, Value.Of(arcanum.api.NumericProperty.ManaValue, context.it ?: return null, arcanum.api.Combine.Single)))
                 else m.groupValues[1].let { if (it == "any card") "a card" else it }.removeArticle().let { Filters.searchedCard(it) ?: mh2SelfNumberNoun(it.removeSuffix(" card")) ?:
@@ -26594,7 +26623,7 @@ internal class Sentences(
         val RETURN_FROM_GRAVEYARD_TO_HAND = Regex("""Return (another )?target (.+) from your graveyard to your hand\.""")
         val EACH_PLAYER_SHUFFLES_HAND_AND_GRAVEYARD = Regex("""Each player shuffles their hand and graveyard into their library(?:, then draws (\w+) cards)?\.""")
         val EXILE_SELF = Regex("""Exile (.+)\.""")
-        val LOOK_PUT_N_INTO_HAND_REST_BOTTOM = Regex("""Look at the top (\w+) cards of your library\. Put (\w+) of them into your hand and the rest on the bottom of your library in any order\.""")
+        val LOOK_PUT_N_INTO_HAND_REST_BOTTOM = Regex("""Look at the top (\w+) cards of your library\. Put (\w+) of (?:them|those cards) into your hand and the rest on the bottom of your library in any order\.""")
         // mom chunk 13: also "Put one of those cards into your hand, one into your graveyard, and one on the bottom of your library."
         val LOOK_HAND_BOTTOM_EXILE = Regex("""Look at the top (\w+) cards of your library\. Put one of (?:them|those cards) into your hand, (?:put one of them|one) (on the bottom of your library|into your graveyard), and (exile one of them|one on the bottom of your library|one into your graveyard)\.""")
         val YOU_UNTAP_UP_TO = Regex("""You untap up to (\w+) (.+)\.""")
@@ -26744,7 +26773,8 @@ internal class Sentences(
         // dom chunk 02: also "it was historic" (CR 700.6)
         val IT_WAS_A = Regex("""it (was|wasn't) (?:an? (.+)|(historic))""")
         val GAIN_THAT_MUCH_PLUS = Regex("""If you would gain life, you gain that much life plus (\d+) instead\.""")
-        val WOULD_BE_PUT_INTO_GRAVEYARD_EXILE_INSTEAD = Regex("""If an? (.+?) would be put into (an opponent's|your) graveyard from anywhere, exile it instead\.""")
+        // cubes4 chunk 07: also enchanted player's, and "instead that card is revealed and put on the bottom of that player's library" (Wheel of Sun and Moon)
+        val WOULD_BE_PUT_INTO_GRAVEYARD_INSTEAD = Regex("""If an? (.+?) would be put into (an opponent's|your|enchanted player's) graveyard from anywhere, (?:exile it instead|(instead that card is revealed and put on the bottom of (?:that player's|your) library))\.""")
         val TARGET_LOSES_THAT_MUCH = Regex("""Target (player|opponent) loses that much life\.""")
         val CREATE_NAMED_LAND_TOKEN = Regex("""Create an? (tapped )?colorless land token named (.+?) that is every basic land type\.""")
         // trk chunk 08: 'Create a tapped Planet land token named New Planet with "{T}: Add one mana of any color."' (CR 111.4, 205.3i)
@@ -27125,6 +27155,8 @@ internal class Sentences(
         val COLLECT_EVIDENCE = Regex("""Collect evidence (\d+)""")
         // chunk 46
         const val CHOSEN_TYPE = "type"
+        // soi fixes: the permanents an exile put there, as they last were
+        const val EXILED_PERMANENTS = "permanents exiled this way"
         // dsk chunk 14
         const val CHOSEN_COLOR = "color"
         // rna chunk 06b: "an opponent of your choice" chosen as this enters (Captive Audience)

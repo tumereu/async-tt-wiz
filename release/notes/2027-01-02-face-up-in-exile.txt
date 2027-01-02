@@ -1,0 +1,1 @@
+3: Turning a card in exile face up no longer triggers abilities about creatures being turned face up.

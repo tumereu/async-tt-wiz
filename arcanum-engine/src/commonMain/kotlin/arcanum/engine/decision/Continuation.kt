@@ -46,6 +46,9 @@ sealed interface Continuation {
         val choices: Choices = Choices(),
         val made: List<Change> = emptyList(),
         override val then: Continuation? = null,
+        // cr 94
+        /** The other players who left the game meanwhile, in that order: their leaving is among [made], so they leave anew once it is all taken back. */
+        val left: List<PlayerId> = emptyList(),
     ) : Continuation
 
     /** Resolving Stack item [item] (CR 608.2): [step] is the index of the next step of its instructions (the chosen

@@ -88,14 +88,15 @@ internal object EventMatcher {
             s.controller?.let { ControllerThenBoard(was, s.id, it) } ?: was
         }, e.ctx)
 
-    /** The attackers [declared] by [c], a declaration of the turn's past, as they were as they became attacking creatures: recorded right after it
-     * ([arcanum.engine.change.GameEvent.AttackedWithPower]); none while that hasn't been, and they are what they were. */
-    private fun declaredThen(e: Evaluator, c: Change.Combat): List<arcanum.engine.change.SeenThen> {
+    /** The attackers declared by [c], a declaration of the turn's past, and what they attacked as they were as they became attacking creatures: recorded
+     * after it and what triggered on it ([arcanum.engine.change.GameEvent.AttackedWithPower]); none while that hasn't been, and they are what they were. */
+    private fun declaredThen(e: Evaluator, c: Change.Combat): List<arcanum.engine.change.GameEvent.AttackedWithPower> {
         val log = e.board.state.log
         val at = log.indexOfLast { it.change === c }.takeIf { it >= 0 } ?: log.indexOfLast { it.change == c }
         if (at < 0) return emptyList()
-        return (at + 1 until log.size).asSequence().map { ((log[it].change as? Change.Happened)?.event as? arcanum.engine.change.GameEvent.AttackedWithPower) }
-            .takeWhile { it != null }.mapNotNull { it?.seen }.toList()
+        // cr 94: an attacker's own attack trigger is logged between them (CR 603.2)
+        return (at + 1 until log.size).asSequence().map { log[it].change }.takeWhile { it !is Change.Combat }
+            .mapNotNull { (it as? Change.Happened)?.event as? arcanum.engine.change.GameEvent.AttackedWithPower }.toList()
     }
 
     /** Whether what [filter] says of an object can't have changed since an event of the past: any object, or that very one. */
@@ -334,8 +335,10 @@ internal object EventMatcher {
         is EventPattern.Transform -> (change as? Change.Face)?.takeIf { Meaning.Transformed in it.meanings && e.matches(pattern.objects, it.id) }
             ?.let { listOf(TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(it.id))))) }.orEmpty()
         is EventPattern.TurnedFaceUp -> (change as? Change.Status)?.takeIf {
-            // jou fixes: a permanent (CR 708.8): not a card in a hand drawn face down (CR 121.8)
-            it.flag == StatusFlag.FaceDown && it.before && !it.after && e.board.state.obj(it.id)?.zone != arcanum.api.Zone.Hand && e.matches(wasFaceDown(pattern.objects), it.id)
+            // jou fixes: a permanent (CR 708.8): not a card in a hand drawn face down (CR 121.8); cr 94, CR 109.2: nor one in exile (played from there, or
+            // "Turn the exiled card face up")
+            it.flag == StatusFlag.FaceDown && it.before && !it.after &&
+                (e.board.state.obj(it.id)?.zone ?: e.board.snapshot(it.id)?.zone).let { z -> z != Zone.Hand && z != Zone.Exile } && e.matches(wasFaceDown(pattern.objects), it.id)
         }?.let { listOf(TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(it.id))),
             // CR 702.37f, 702.168e: the X of the morph or disguise cost it was turned up for
             x = it.meanings.filterIsInstance<Meaning.CostX>().firstOrNull()?.x)) }.orEmpty()
@@ -715,7 +718,8 @@ internal object EventMatcher {
         val c = change as? Change.Combat ?: return emptyList()
         if (Meaning.AttackersDeclared !in c.meanings) return emptyList()
         // cr 52, CR 508.6, 608.2i: an attack earlier in the turn is one of what attacked as it was declared, its controller the attacking player
-        val e = if (!history || timeless(pattern.attacker) && timeless(pattern.others)) now else then(now, declaredThen(now, c))
+        val recorded by lazy { declaredThen(now, c) }
+        val e = if (!history || timeless(pattern.attacker) && timeless(pattern.others)) now else then(now, recorded.mapNotNull { it.seen })
         val before = c.before?.attackers.orEmpty().map { it.id }.toSet()
         val declared = c.after?.attackers.orEmpty().filter { it.id !in before }
         // CR 506.5: "attacks alone": the only creature declared as an attacker; reaudit cr 01: CR 506.6: "attacks a player alone": no other
@@ -732,6 +736,8 @@ internal object EventMatcher {
         fun attacked(a: arcanum.engine.state.Attacker): Boolean {
             val target = pattern.target ?: return true
             val controller = a.targetController.takeIf { history } ?: return recipient(e, target, a.target)
+            // cr 94, CR 802.3: and was what it was then: a planeswalker that is none any more was attacked as one
+            recorded.firstOrNull { it.attacker == a.id }?.target?.let { return recipient(then(e, listOf(it)), target, a.target) }
             return recipient(Evaluator(ControllerThenBoard(e.board, (a.target as TargetRef.Object).id, controller), e.ctx), target, a.target)
         }
         return declared.filter { a -> e.matches(pattern.attacker, a.id) && attacked(a) && withOthers(a) && alone(a) }

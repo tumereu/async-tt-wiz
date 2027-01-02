@@ -1,0 +1,1 @@
+3: Cards that count creatures with an Adventure that died this turn now find them.

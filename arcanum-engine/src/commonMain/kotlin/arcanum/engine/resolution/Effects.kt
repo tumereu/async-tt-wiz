@@ -1108,12 +1108,7 @@ internal object Effects {
         // emn chunk 07, CR 707.10a, 704.5e: a copy of a spell (no card) returned, exiled or put into a library ceases to exist; one that moves itself as
         // it resolves does so once it has resolved
         val spellCopies = named.filter { act.state.obj(it) == null && act.state.stackItems[it]?.kind is StackItemKind.SpellCopy && it != scope.cause.item?.id }
-        if (effect.untilLeaves != null && scope.objects(effect.untilLeaves!!).none { act.state.obj(it)?.zone == Zone.Battlefield }) {
-            // CR 610.3a, 610.3b: if the object has already left the battlefield, nothing is exiled
-            return
-        }
-        // vcube: the same for "until an opponent becomes the monarch"
-        if (effect.untilEvent != null && happenedSinceTriggered(scope, effect.untilEvent!!)) return
+        if (untilHappened(scope, effect)) return
         scope.bind(effect.preBind, NamedValue.Objects(ids + spellCopies))
         val from = ids.firstOrNull()?.let { act.state.obj(it)?.zone }
         val controller = dest.controller?.let { e.players(it).firstOrNull() } ?: scope.actor
@@ -1271,6 +1266,12 @@ internal object Effects {
         effect.untilLeaves?.let { returnWhen(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Bound(UNTIL_SOURCE)), from = Zone.Battlefield), scope.objects(it)) }
         effect.untilEvent?.let { returnWhen(it, listOfNotNull(scope.self)) }
     }
+
+    /** CR 610.3a, b: whether what [effect] moves its objects "until" has already happened, so nothing moves: the object that is to leave the battlefield has;
+     * vcube: the same for "until an opponent becomes the monarch". */
+    fun untilHappened(scope: Scope, effect: Effect.Move): Boolean =
+        effect.untilLeaves?.let { of -> scope.objects(of).none { scope.act.state.obj(it)?.zone == Zone.Battlefield } } == true ||
+            effect.untilEvent?.let { happenedSinceTriggered(scope, it) } == true
 
     /** CR 610.3a, b: whether [event] has happened since the resolving triggered ability triggered, or since the resolving spell or activated ability
      * was put on the Stack. */

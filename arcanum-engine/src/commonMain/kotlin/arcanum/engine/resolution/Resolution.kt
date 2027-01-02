@@ -225,8 +225,13 @@ internal object Resolution {
                 if (c.step < steps.size) {
                     val scope = Scope(act, causeOf(act, partOf(item, c.step)), partNames(item, c.step, c.names), item.event)
                     // avr chunk 03b, CR 608.2c: a repeated process is carried out step by step too, so what one of them did is seen while the next asks
-                    val process = (steps[c.step] as? Step.RepeatWhile)?.takeIf { !once && it.steps.isNotEmpty() }
-                    val repeating = if (process != null) Steps.runOf(scope, process, c.repeating ?: Continuation.Repeating()) else null.also { Steps.run(scope, steps[c.step]) }
+                    // avr sweep: and one done a number of times ("Repeat this process once")
+                    val process = steps[c.step].takeIf { !once }
+                    val repeating = when {
+                        process is Step.RepeatWhile && process.steps.isNotEmpty() -> Steps.runOf(scope, process, c.repeating ?: Continuation.Repeating())
+                        process is Step.Repeat && process.steps.isNotEmpty() -> Steps.runOf(scope, process, c.repeating)
+                        else -> null.also { Steps.run(scope, steps[c.step]) }
+                    }
                     if (once && c.step == actionStep(steps) && actionDone(steps[c.step], scope, changedSince(on, mark))) {
                         actionTakenBy(act, item)
                     }

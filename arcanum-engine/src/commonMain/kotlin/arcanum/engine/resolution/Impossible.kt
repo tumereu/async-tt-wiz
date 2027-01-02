@@ -138,13 +138,14 @@ internal object Impossible {
     }
 
     // avr chunk 03b
-    /** Whether the card [id], in a graveyard or face up in exile, would stay there though [move] put it onto the battlefield (CR 303.4g, 614.17d). One elsewhere is
+    /** Whether the card [id], in a graveyard or face up in exile, would stay there though [move] put it onto the battlefield (CR 303.4g, i, 614.17d). One elsewhere is
      * asked about: not asking would tell what a hidden card is. */
     private fun staysWhereItIs(scope: Scope, move: Effect.Move, id: ObjectId): Boolean {
         val to = move.to
-        if (to.zone != Zone.Battlefield || to.attachedTo != null || to.faceDown || to.transformed || to.entersAs.isNotEmpty()) return false
+        if (to.zone != Zone.Battlefield || to.faceDown || to.transformed || to.entersAs.isNotEmpty()) return false
         val o = scope.act.state.obj(id)?.takeIf { it.zone == Zone.Graveyard || it.zone == Zone.Exile && !it.faceDown } ?: return false
-        return Actions.wouldNotEnter(scope.act, o.id, to.controller?.let { scope.players(it).firstOrNull() } ?: scope.actor)
+        return Actions.wouldNotEnter(scope.act, o.id, to.controller?.let { scope.players(it).firstOrNull() } ?: scope.actor,
+            to.attachedTo?.let { Effects.recipients(scope, it) })
     }
 
     /**
@@ -160,6 +161,8 @@ internal object Impossible {
      *   (CR 707.10), a change to what has left (CR 400.7).
      *
      * - avr chunk 03b: putting a card everyone sees onto the battlefield that would stay where it is: an Aura with nothing to enchant (CR 303.4g, 608.2d).
+     *
+     * - avr sweep: an Aura put there attached to what it can't enchant or to what has left (CR 303.4i), and an exile "until" what has already happened (CR 610.3a, b).
      *
      * A card the text names that is there is asked about even when it can't be cast, and so are cards to cast or move looked for in a zone ("a spell from
      * your hand"): skipping those would tell what a hidden card is.
@@ -178,7 +181,7 @@ internal object Impossible {
         return when (effect) {
             is Effect.Cast -> !lookedFor(effect.objects) && scope.objects(effect.objects).none { Casts.canBeOnStack(state, it) }
             is Effect.LookAt -> scope.objects(effect.objects).isEmpty()
-            is Effect.Move -> !lookedFor(effect.objects) && scope.affected(effect.objects).filter { state.obj(it) != null || it in state.stackItems }.let { there ->
+            is Effect.Move -> Effects.untilHappened(scope, effect) || !lookedFor(effect.objects) && scope.affected(effect.objects).filter { state.obj(it) != null || it in state.stackItems }.let { there ->
                 there.all { staysWhereItIs(scope, effect, it) } }
             is Effect.Destroy -> permanents(effect.objects).isEmpty()
             is Effect.Sacrifice -> {

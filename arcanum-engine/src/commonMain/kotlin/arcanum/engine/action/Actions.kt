@@ -723,13 +723,15 @@ internal object Actions {
     }
 
     /** Whether the card [id], put onto the battlefield under [controller]'s control as it is, would stay in its zone: an Aura with nothing to enchant
-     * (CR 303.4g), or a card an effect keeps from entering (CR 614.17d). */
-    fun wouldNotEnter(act: Act, id: ObjectId, controller: PlayerId): Boolean {
+     * (CR 303.4g), or a card an effect keeps from entering (CR 614.17d). avr sweep: put there attached to one of [hosts], also an Aura that can't enchant any of
+     * them, or with none of them there (CR 303.4i); null: attached to nothing named. */
+    fun wouldNotEnter(act: Act, id: ObjectId, controller: PlayerId, hosts: List<TargetRef>? = null): Boolean {
         val o = act.state.obj(id)?.takeIf { it.zone != Zone.Battlefield && it.zone != Zone.Stack } ?: return false
         val m = PlannedMove(id, Zone.Battlefield, controller = controller)
         if (prohibited(m, enteringProhibitions(act)) { EnteringBoard(act.board(), id, controller) { entered(act, o, m)?.let { (scratch, there) -> arcanum.engine.Engine.view(scratch)[there] } } }) return true
         val face = enteringFace(act, o, m) ?: return false
-        return !enters(act, o, m, face, named = null, choose = false).enters
+        val named = hosts?.ifEmpty { listOf(TargetRef.Object(id)) } ?: listOf(null)
+        return named.none { enters(act, o, m, face, it, choose = false).enters }
     }
 
     /** mh3 sweep: entering as a copy, it is checked as it will exist (CR 614.12, 707.2): the copied object's own "enters with" replacements

@@ -171,6 +171,29 @@ internal object Steps {
         return at.copy(times = at.times + 1, step = 0).takeIf { it.times < REPEAT_LIMIT && scope.holds(process.condition) }
     }
 
+    // avr sweep
+    /** Likewise for a [process] done a number of times; [at] is null at its beginning, where that number is worked out. */
+    fun runOf(scope: Scope, process: Step.Repeat, at: arcanum.engine.decision.Continuation.Repeating?): arcanum.engine.decision.Continuation.Repeating? {
+        val now = at ?: arcanum.engine.decision.Continuation.Repeating(of = scope.value(process.times), before = scope.names)
+        val of = now.of ?: 0
+        if (now.times >= of) return null
+        run(scope, process.steps[now.step], after = process.steps.drop(now.step + 1))
+        if (now.step < process.steps.lastIndex) return now.copy(step = now.step + 1)
+        val gathered = gather(now.gathered, now.before, scope.names)
+        if (now.times + 1 < of) return now.copy(times = now.times + 1, step = 0, before = scope.names, gathered = gathered)
+        gathered.values.forEach { (name, value) -> scope.bind(name, value) }
+        return null
+    }
+
+    /** Objects named in each repetition gather ("manifest dread X times, then … each of those creatures", CR 701.40e: one at a time); soi fixes: players dealt
+     * damage too ([Effect.DealDamage.postBind]): [gathered] with what a run named [after] it that it hadn't [before]. */
+    private fun gather(gathered: Bindings, before: Bindings, after: Bindings): Bindings =
+        after.values.entries.fold(gathered) { all, (name, value) ->
+            if ((value is NamedValue.Objects || value is NamedValue.Targets) && before[name] != value)
+                all.with(name, distinct(group(listOfNotNull(all[name], value)) ?: value))
+            else all
+        }
+
     /** akh chunk 05: when [step] is one of the resolving item's own steps ([Resolution.stepsOf], the same step objects), those after it. */
     private fun afterOwnStep(scope: Scope, step: Step): List<Step> {
         val steps = scope.cause.item?.let { Resolution.stepsOf(it) } ?: return emptyList()
@@ -240,18 +263,13 @@ internal object Steps {
             is Step.If -> run(scope, if (scope.holds(step.condition)) step.then else step.otherwise)
             is Step.ForEach -> forEach(scope, step)
             is Step.Repeat -> {
-                // Objects named in each repetition gather ("manifest dread X times, then … each of those creatures",
-                // CR 701.40e: one at a time); soi fixes: players dealt damage too ([Effect.DealDamage.postBind])
-                val gathered = linkedMapOf<String, NamedValue>()
+                var gathered = Bindings.EMPTY
                 repeat(scope.value(step.times).coerceAtLeast(0)) {
-                    val before = scope.names.values
+                    val before = scope.names
                     run(scope, step.steps)
-                    scope.names.values.forEach { (name, value) ->
-                        if ((value is NamedValue.Objects || value is NamedValue.Targets) && before[name] != value)
-                            gathered[name] = distinct(group(listOfNotNull(gathered[name], value)) ?: value)
-                    }
+                    gathered = gather(gathered, before, scope.names)
                 }
-                gathered.forEach { (name, value) -> scope.bind(name, value) }
+                gathered.values.forEach { (name, value) -> scope.bind(name, value) }
             }
             // dsk gaps: "… and repeat this process" (CR 608.2c); a process that would never end stops at a bound
             is Step.RepeatWhile -> {

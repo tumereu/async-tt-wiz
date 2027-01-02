@@ -27,6 +27,8 @@ internal object Soi {
     val INVESTIGATES_FOR_EACH_THIS_WAY = Regex("""(?:(.+) investigates|(?:You )?[Ii]nvestigate) (?:once )?for each (.+) (exiled|destroyed) this way\.""")
     // soi fixes: "If a Pirate was exiled this way, draw a card." (Siren's Ruse): a permanent, no "card" or "spell" in its words (CR 109.2)
     val IF_PERMANENT_EXILED_THIS_WAY = Regex("""If (?:an?|at least one|(another)) ((?:(?!\b(?:cards?|spells?)\b)[^,.])+?) (?:was|is) exiled this way, (.+)""")
+    // cubes4 chunk 07: "where X is the mana value of the permanent exiled this way" (Ruinous Intrusion): named by the exile before, as it last was (CR 608.2i)
+    val NUMBER_OF_EXILED_PERMANENT = Regex("""the (power|toughness|mana value) of the (?:permanent|creature|artifact|enchantment|planeswalker|land) exiled this way""")
     // soi sweep: a sentence that says what an object chosen before was, or a number of it ("If it was an Elf, …", "… life equal to its power")
     val LOOKS_BACK_AT_IT = Regex("""\b[Ii]f it (?:was|wasn't|had|didn't have)\b|\bits (?:power|toughness|mana value)\b""")
     val OTHER_SUBJECT = Regex("""\b(?:that|enchanted|equipped|each|another|the) (?:creature|permanent|land|artifact|planeswalker|spell|token)""", RegexOption.IGNORE_CASE)

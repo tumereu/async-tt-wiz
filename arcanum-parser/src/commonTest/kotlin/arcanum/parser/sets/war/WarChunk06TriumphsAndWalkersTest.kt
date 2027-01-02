@@ -39,6 +39,7 @@ import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /**
@@ -316,7 +317,7 @@ class WarChunk06TriumphsAndWalkersTest {
             doing(Effect.Scry(Players.You, n(1))),
             doing(Effect.GainLife(Players.You, n(1))),
             Step.If(Condition.Not(Condition.ObjectMatches(Objects.Self, ObjectFilter.HasCounter(CounterKind.Time, atLeast = 1))), then = listOf(
-                doing(Effect.Move(Objects.EventObject(EventRole.Object), Destination(Zone.Exile), postBind = "exiled")),
+                doing(Effect.Move(Objects.EventObject(EventRole.Object), Destination(Zone.Exile), postBind = "exiled")).thisWay(),
                 Step.If(Condition.NonEmpty("exiled"), then = listOf(
                     doing(Effect.ReflexiveTrigger(Instructions(steps = listOf(doing(Effect.ExtraTurn(Players.You))))))))))),
     )

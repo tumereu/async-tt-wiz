@@ -796,7 +796,15 @@ internal object Filters {
     fun hasKeyword(keyword: arcanum.api.Keyword): ObjectFilter = ObjectFilter.HasKeyword(keyword.kind, keyword.quality)
 
     fun all(vararg filters: ObjectFilter): ObjectFilter =
-        permanentOutsideBattlefield(ObjectFilter.And(filters.flatMap { if (it is ObjectFilter.And) it.all else listOf(it) }))
+        permanentOutsideBattlefield(ObjectFilter.And(otherThanAttached(filters.flatMap { if (it is ObjectFilter.And) it.all else listOf(it) })))
+
+    /** dka sweep: "each other creature that shares a creature type with enchanted creature", "another target creature that shares a color with equipped creature":
+     * other than that creature, not than this Aura or Equipment, which is none (CR 303.4, 608.2c). */
+    private fun otherThanAttached(parts: List<ObjectFilter>): List<ObjectFilter> {
+        val attached = Objects.AttachedTo(Objects.Self)
+        if (parts.none { it is ObjectFilter.Shares && it.objects == attached }) return parts
+        return parts.map { if (it == ObjectFilter.Not(ObjectFilter.Is(Objects.Self))) ObjectFilter.Not(ObjectFilter.Is(attached)) else it }
+    }
 
     /** cr 50: [spells] "you cast", read as spells you control, as the spells you cast (CR 601.2i): not a copy of one (CR 707.10), nor a spell another player
      * cast that you gained control of. */
@@ -1254,8 +1262,9 @@ internal object Events {
             return EventPattern.ZoneChange(subject(m.groupValues[1], self) ?: return null, from = Zone.Battlefield, notTo = Zone.Graveyard)
         }
         // blb chunk 11: "this creature deals damage to an opponent"
+        // zen chunk 03: "a source you control deals damage to an opponent" is SOURCE_DEALS_DAMAGE_TO's, below
         DEALS_DAMAGE_TO_AN_OPPONENT.matchEntire(text)?.let { m ->
-            return EventPattern.Damage(subject(m.groupValues[1], self) ?: return null, arcanum.api.RecipientFilter(players = PlayerFilter.Opponent))
+            return EventPattern.Damage(subject(m.groupValues[1], self) ?: return@let, arcanum.api.RecipientFilter(players = PlayerFilter.Opponent))
         }
         // dsk chunk 12: "this creature becomes the target of a spell or ability an opponent controls"
         BECOMES_TARGET_OF_OPPONENTS.matchEntire(text)?.let { m ->
@@ -2160,6 +2169,7 @@ internal object Conditions {
         SoiPhrases.condition(text)?.let { return it } // soi
         OriPhrases.condition(text, self)?.let { return it } // ori
         Soi06.condition(text, self)?.let { return it } // soi chunk 06
+        ZenPhrases.condition(text)?.let { return it } // zen
         // dsk chunk 13: "a land entered the battlefield under your control this turn"; afr chunk 01: "you had a land enter the battlefield under
         // your control this turn"
         // blb chunk 08: "a Bird, Frog, Otter, or Rat entered the battlefield under your control this turn"; bng chunk 05b: "you had another creature

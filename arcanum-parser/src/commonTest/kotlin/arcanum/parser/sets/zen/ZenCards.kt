@@ -250,3 +250,15 @@ fun kicker(cost: String): Keyword = Keyword.Kicker(listOf(manaCost(cost)))
 val kicked: Condition = Condition.Paid(Keyword.Kicker.Kind, times = 1, of = Objects.Self)
 val playerOrPlaneswalker = TargetSlot("player or planeswalker", TargetKind.Either(ObjectFilter.Type(CardType.Planeswalker), PlayerFilter.Any),
     min = Value.Fixed(1), max = Value.Fixed(1))
+
+// ---- Traps
+
+/** "If <condition>, you may pay <cost> rather than pay this spell's mana cost." (CR 118.9, 601.2b). */
+fun trapCost(condition: Condition, cost: String): Ability = static(Mechanic.AlternativeCost(cost = manaCost(cost)), condition = condition)
+/** [event] has happened this turn. */
+fun happenedThisTurn(event: EventPattern): Condition = Condition.HappenedThisTurn(event, atLeast = 1, measure = arcanum.api.Measure.Events)
+/** One opponent did it all: [event], about that player ([oneOpponent]), [atLeast] times this turn. */
+fun oneOpponentDid(atLeast: Int, event: EventPattern, measure: arcanum.api.Measure = arcanum.api.Measure.Objects): Condition =
+    Condition.PlayerExists(PlayerFilter.And(listOf(PlayerFilter.Opponent, PlayerFilter.Where(Condition.HappenedThisTurn(event, atLeast, measure)))), atLeast = 1)
+/** The opponent asked about in [oneOpponentDid]. */
+val oneOpponent: PlayerFilter = PlayerFilter.Is(Players.Tested)

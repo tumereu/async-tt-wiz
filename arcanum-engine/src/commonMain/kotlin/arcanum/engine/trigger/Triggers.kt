@@ -338,10 +338,9 @@ internal object Triggers {
             // Emblems' abilities work in the command zone (CR 114.4)
             if (o.zone != Zone.Command && o.zone !in Functioning.zones(ability, c.isInstantOrSorcery())) return@mapNotNull null
             // CR 702.21a: a ward ability of an object whose ward "doesn't trigger"
-            val expansion = instance.origin as? AbilityOrigin.Expansion
-            if (expansion != null && o.mechanics.any { it.mechanic == arcanum.api.Mechanic.WardDoesntTrigger } &&
-                c.abilities.any { it.origin == expansion.keyword && it.ability is arcanum.api.Keyword.Ward }) return@mapNotNull null
-            Source(o.id, o.controller ?: o.owner, ability, instance.origin, view.keywordOf(state, instance.origin, c.abilities))
+            val keyword = view.keywordOf(state, instance.origin, c.abilities)
+            if (keyword is arcanum.api.Keyword.Ward && o.mechanics.any { it.mechanic == arcanum.api.Mechanic.WardDoesntTrigger }) return@mapNotNull null
+            Source(o.id, o.controller ?: o.owner, ability, instance.origin, keyword)
         }
     }
 
@@ -548,6 +547,17 @@ internal object Triggers {
         unit.takeIf { trigger.events.all { it is arcanum.api.EventPattern.ZoneChange && it.to == arcanum.api.Zone.Library } }
             ?.objects?.firstOrNull { it.role == EventRole.After }?.ids?.firstNotNullOfOrNull { e.board.state.obj(it)?.owner } ?: unit.players.firstOrNull() ?: damagedObject(trigger, unit)
 
+    // cr 77
+    /** Whose event [trigger] counts when it isn't the event's player's ([Trigger.On.nthThisTurn]): the attacking creature's, or that of the source dealing
+     * damage ("deals combat damage to a player"; "is dealt damage" is about what is dealt it). Null: the player's. */
+    private fun doer(trigger: Trigger.On): EventRole? = when {
+        trigger.events.all { it is arcanum.api.EventPattern.Attack } -> EventRole.Object
+        trigger.events.all { it is arcanum.api.EventPattern.Damage && it.per != arcanum.api.DamageOccurrence.Recipient } -> EventRole.Source
+        else -> null
+    }
+
+    private fun TriggerEvent.ids(role: EventRole): List<ObjectId> = objects.filter { it.role == role }.flatMap { it.ids }
+
     /** The instances of [trigger] in [change] (CR 603.2): one per event, or one per batch ([Trigger.On.oneOrMore], CR
      * 603.2c by wording), the nth this turn only ([Trigger.On.nthThisTurn], counting the same units: earlier instances,
      * or earlier batches, so "one or more cards for the first time each turn" keeps the whole batch); chapter abilities
@@ -600,7 +610,9 @@ internal object Triggers {
                 trigger.during?.let { step -> before = EventMatcher.sinceBegan(before, step) }
                 val earlier = before.flatMap { units(it, past = true) }
                 // hob: for that player ("an opponent draws their second card each turn": each opponent's own draws, CR 603.2)
-                fun same(a: TriggerEvent, b: TriggerEvent) = a.players.firstOrNull() == b.players.firstOrNull()
+                // cr 77, CR 603.2: an attack or damage a creature deals is that creature's, whichever player it is on ("whenever this creature attacks for the
+                // first time each turn" in another combat phase, against another player)
+                fun same(a: TriggerEvent, b: TriggerEvent) = doer(trigger)?.let { role -> a.ids(role) == b.ids(role) } ?: (a.players.firstOrNull() == b.players.firstOrNull())
                 // spm: "your first or second card each turn" ([Trigger.On.throughNth]): any of the first n
                 fun nth(k: Int) = if (trigger.throughNth) k <= n else k == n
                 if (!trigger.oneOrMore) now.filterIndexed { i, unit -> nth(earlier.count { same(it, unit) } + now.take(i).count { same(it, unit) } + 1) }

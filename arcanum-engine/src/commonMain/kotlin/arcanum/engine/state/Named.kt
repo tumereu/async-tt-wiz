@@ -33,6 +33,8 @@ sealed interface NamedValue {
     @Serializable @SerialName("option") data class Option(val option: String) : NamedValue
     /** The outcome of a [arcanum.api.Step.Pay] (CR 118.12): paid, declined or couldn't pay (D40). */
     @Serializable @SerialName("payment") data class Payment(val outcome: PayOutcome) : NamedValue
+    /** dka: a keyword ability with its cost and quality, whose ability something is. */
+    @Serializable @SerialName("keyword") data class KeywordValue(val keyword: arcanum.api.Keyword) : NamedValue
     /** Whether a coin flip was won (D25). */
     @Serializable @SerialName("flip") data class Flip(val won: Boolean) : NamedValue
     /** mh2: several coins flipped at once, how many were won and lost (CR 705). */

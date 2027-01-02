@@ -6,6 +6,8 @@ import arcanum.api.Color
 import arcanum.api.Each
 import arcanum.api.Effect
 import arcanum.api.Modification
+import arcanum.api.Objects
+import arcanum.api.Players
 import arcanum.api.Step
 import arcanum.engine.CardSupport
 import arcanum.engine.action.Act
@@ -329,7 +331,7 @@ internal object Steps {
         val ability = scope.cause.words
         // A printed "you may cast" of an ability without text of its own (an overloaded spell's "each" version) names the card too, never
         // the stand-in "You may: cast"
-        if (!arcanum.engine.decision.Texts.printedMay(ability, step) || arcanum.engine.decision.Texts.of(ability) == null)
+        if (!arcanum.engine.decision.Texts.printedMay(ability, step) || arcanum.engine.decision.Texts.sentencesOf(ability) == null)
             castText(scope, step)?.let { return it }
         return arcanum.engine.decision.Texts.may(ability, step)
     }
@@ -449,8 +451,9 @@ internal object Steps {
             val rest = step.steps.drop(creating.size + putting.size)
             // cr 31, CR 701.10b, 608.2f: what each object gets first is worked out before any of them has got it
             val first = rest.firstOrNull()?.let { s -> scopes.map { Effects.asResolvesNow(it, s) } }.orEmpty()
-            fun eachInTurn() = scopes.forEachIndexed { i, sc ->
-                if (!gone(sc, step)) askingFor(sc, step.bind, scopes) { run(sc, listOf(first[i]) + rest.drop(1)) }
+            fun eachInTurn() = inOrder(scope, step, scopes, rest) { i, group ->
+                val sc = scopes[i]
+                if (!gone(sc, step)) askingFor(sc, step.bind, group) { run(sc, listOf(first[i]) + rest.drop(1)) }
             }
             // cr 62, CR 608.2f, 603.2c: tapping or untapping each is done to all of them at once
             if (rest.singleOrNull().let { it is Step.Do && (it.effect is Effect.Tap || it.effect is Effect.Untap) }) scope.act.recorder.tapsTogether(::eachInTurn)
@@ -465,6 +468,42 @@ internal object Steps {
         damageNames.forEach { (name, value) -> merged = merged.with(name, value) }
         scope.names = merged
     }
+
+    // cr 77
+    /**
+     * CR 608.2f: does [one] for each of [scopes], those of the loop [step] over objects, when it can't be done for all at once: those of one controller (or last
+     * controller) after those of another, in turn order from the active player, and several of one player's in the order [scope]'s player chooses. That is asked
+     * only where it can change what happens: cards revealed from one library "until they reveal a card that shares a card type with it", for objects of
+     * different card types. [one] is also given those its questions are asked with, in their order ([askingFor]): itself alone where that is chosen as it goes (STK-259).
+     */
+    private fun inOrder(scope: Scope, step: Step.ForEach, scopes: List<Scope>, steps: List<Step>, one: (Int, List<Scope>) -> Unit) {
+        if (step.each !is Each.Objects || scopes.size < 2) return scopes.indices.forEach { one(it, scopes) }
+        val bound = Objects.Bound(step.bind)
+        val turnOrder = scope.act.state.playersFrom(scope.act.state.turn.active)
+        val byPlayer = scopes.indices.groupBy { i -> scopes[i].eval().players(Players.ControllerOf(bound)).firstOrNull()?.let { turnOrder.indexOf(it) }?.takeIf { it >= 0 } ?: turnOrder.size }
+        val reveals = steps.any { s -> ((s as? Step.Do)?.effect as? Effect.RevealUntil)?.let { isAbout(it.filter, bound) } == true }
+        val types = if (!reveals) emptyList() else scopes.map { sc -> sc.eval().let { e -> e.objects(bound).flatMap { e.characteristics(it)?.types.orEmpty() }.toSet() } }
+        val inTurn = byPlayer.entries.sortedBy { it.key }.map { it.value }
+        fun matters(some: List<Int>) = reveals && some.map { types[it] }.distinct().size > 1
+        val known = if (inTurn.any(::matters)) null else inTurn.flatten().map { scopes[it] }
+        inTurn.forEach { theirs ->
+            val left = theirs.toMutableList()
+            while (left.isNotEmpty()) {
+                val next = if (!matters(left)) left.first() else {
+                    // the cards as they are now (exiled), which a player can be shown
+                    val cards = left.map { i -> scopes[i].eval().objects(bound).first().let { id -> (id as? ObjectId.Card)?.let { scope.act.state.current(it.card)?.id } ?: id } }
+                    left[cards.indexOf(scope.act.chooseObjects(scope.you, scope.self, cards, 1, 1, "Choose the next card (its controller reveals cards for it, one card after another)").single())]
+                }
+                left -= next
+                one(next, known ?: listOf(scopes[next]))
+            }
+        }
+    }
+
+    /** Whether [filter] is about [bound]. */
+    private fun isAbout(filter: arcanum.api.ObjectFilter, bound: Objects): Boolean =
+        kotlinx.serialization.json.Json.encodeToString(Objects.serializer(), bound) in
+            kotlinx.serialization.json.Json.encodeToString(arcanum.api.ObjectFilter.serializer(), filter)
 
     /** cr 29, CR 104.5, 800.4a: whether the player this [scope] of the loop [step] over players is for has lost, and so left, since it began. */
     private fun gone(scope: Scope, step: Step.ForEach): Boolean = step.each is Each.Players &&

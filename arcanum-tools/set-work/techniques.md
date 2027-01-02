@@ -77,7 +77,8 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - A reflexive "When you do" needs its action done (CR 603.12): `Blb.DO_THEN_WHEN_YOU_DO`'s `done` list gives the action a
   postBind + `If(NonEmpty)` (add there any action that can do nothing: an empty library mills and draws nothing, CR
   701.17b); an "any number"/"up to N" choice is `If(NonEmpty(bind))`, an attach `If(Exists(...))`, a search
-  `If(Searched(...))`. "You may X. If you do, Y. If you don't, Z." is one `If(Did, then = Y, otherwise = Z)`.
+  `If(Searched(...))`. Moves, token creations and payments that move something must also have got there, not been replaced
+  (CR 603.2g, 614.6): `Sentences.onlyWhenItHappened` adds that to all of them. "You may X. If you do, Y. If you don't, Z." is one `If(Did, then = Y, otherwise = Z)`.
 - An exile on a card that refers to cards "exiled with" it remembers them (`Sentences.remembersExile`, CR 607.2a), a
   replacement's exiles too (`ChangeDestination.remember`); on a transforming card every exile on either face links to
   "exiled with" on the other (one object, CR 607.1b). "target card exiled with <self>" needs `InZone(Exile)` or the engine
@@ -362,6 +363,12 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   holding only `Choose` steps (`DefinitionChecks` allows just that); a name bound in it then holds every player's objects.
 - "If a source/creature would deal damage ..., prevent that damage and [effect]": `Prevention.perSource` (once for each source);
   "If damage would be dealt ..." stays once per event. A shield's "If damage is prevented this way": `PreventDamage.additional`.
+- `InZone(Graveyard)` matches cards, never tokens: "if that [permanent] is put into a graveyard this way" is
+  `Effect.Destroy(preBind, arrivedOnly = true)` and a count of that name. "Return each card put into a graveyard this way" does
+  mean cards: `Where(Bound, InZone(Graveyard))`.
+- An ability lent by another object (borrowed, granted, gained as an effect resolved) stays its keyword's and says the whole keyword
+  line: ask `View.keywordOf` and `Texts.lent`, never the ability's own keyword field; costs paid for the object don't count
+  for it (`GrantedMemory.fromAnother`, CR 607.5).
 
 ## Engine scenarios
 - All setup (`battlefield`, `hand`, `library`, `life`, `turn`, `attach`, `effect`, `put`) comes before the first move;
@@ -593,6 +600,9 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - What was chosen before costs are paid is judged again after: an attacker or blocker that left to pay never attacked or blocked
   (CR 508.1k, 509.1g), while a target sacrificed to pay did become the target (CR 601.2c). Probe costs that take the chosen object.
 - What a permanent enters as (attacking, blocking, prepared, tribute paid) is part of entering: its own enters "if" must see it.
+- Whether something can be targeted: cast without a target, then look at `decision<Decision.Targets>().options`. A player
+  without creatures is never asked to block. Setup (`battlefield`, `library`, `turn`) comes before the first move.
+- A reveal made with an open decision is in the log only once that decision is answered: check what is visible meanwhile.
 
 ## Test conventions
 - Tokens made by one effect (a `ForEach` of only `CreateToken`, a together batch, "each player creates") enter as one
@@ -637,3 +647,8 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - A change to how a shared phrase is modelled moves many sets' tests at once: have a fresh reader check the changed
   expectations against the card texts before merging; bent expectations are where a real break hides.
 - After a global replace in a rule file read `git diff | grep "^-"`: a stray one breaks other sets' rules, which only the full run shows.
+- When builds wait long for a slot, write chunks without building, one fresh worker after the other on one branch, and build
+  them together: the queued build takes whatever the worktree holds when it starts. Instead of running the parser, compare a
+  read card's expected abilities with its model in `<plan>/parser-base.snapshot`, then judge both against the text.
+- Two lanes of one set share the base snapshot and `full-run/`: join their branches before the last run, one `--diff` for both.
+- A scenario's defender with no creature that could block declares nothing: `bob.blocks()` then fails, so give them one.

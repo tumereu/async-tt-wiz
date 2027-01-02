@@ -33,6 +33,7 @@ import arcanum.parser.OracleParser
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -59,7 +60,7 @@ class DtkFixesTest {
             haste(Objects.Bound("put chosen")),
             delayed(nextEndStep,
                 doing(Effect.Move(Objects.Where(Objects.Bound("put chosen"), inZone(Zone.Battlefield)), Destination(Zone.Library, libraryPosition = -1),
-                    postBind = "done this way")),
+                    postBind = "done this way")).thisWay(),
                 ifThen(Condition.NonEmpty("done this way"), reflexive(draw(1)))),
             abilityWord = "Landfall"),
     )

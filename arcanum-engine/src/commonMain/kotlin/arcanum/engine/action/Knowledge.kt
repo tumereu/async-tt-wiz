@@ -28,6 +28,11 @@ internal object Knowledge {
     /** Everyone may see [o] where it is (CR 400.2): face up in a public zone. */
     fun public(o: GameObject): Boolean = o.zone in PUBLIC_ZONES && !o.faceDown
 
+    // cubes4 chunk 07
+    /** The cards of [o], a merged permanent's every component's, that everyone may see where they are (CR 400.2, 731.2e). */
+    fun publicCards(o: GameObject): List<ObjectId.Card> = if (o.zone !in PUBLIC_ZONES) emptyList()
+        else (listOf(o.id) + (o.mergedAbove + o.mergedBelow).map { it.id }) - o.faceDownCards.toSet()
+
     /** Whether [player] may see what [o] is where it is: a public card, a card in their own hand or outside the game
      * (CR 402.3), a face-down permanent or spell they control (CR 708.5), a card they foretold (CR 702.143a); never a card in a
      * library or otherwise exiled face down (CR 406.3: only where an ability lets them look, [lookable]). [controller]: who controls it

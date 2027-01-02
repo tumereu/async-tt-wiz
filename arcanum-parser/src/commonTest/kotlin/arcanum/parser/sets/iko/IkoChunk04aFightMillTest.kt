@@ -25,6 +25,7 @@ import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 
 /** IKO chunk 04a: fight, mill, "if {X}{Y} was spent to cast this spell" (Mythos), lesser mana value than the creature that died. */
@@ -60,8 +61,9 @@ class IkoChunk04aFightMillTest {
         text = "Return target creature card from your graveyard to the battlefield. When you do, it fights up to one target creature you don't control. (Each deals damage equal to its power to the other.)",
     ) parsesTo abilities(
         spell(
-            move(target("card"), Zone.Battlefield, postBind = "moved-card"),
-            reflexive(doing(Effect.Fight(Objects.Bound("moved-card"), target("creature"))), targets = listOf(slot("creature", youDontControl, min = 0))),
+            move(target("card"), Zone.Battlefield, postBind = "moved-card").thisWay(),
+            ifThen(Condition.NonEmpty("moved-card"),
+                reflexive(doing(Effect.Fight(Objects.Bound("moved-card"), target("creature"))), targets = listOf(slot("creature", youDontControl, min = 0)))),
             targets = listOf(slot("card", inYourGraveyard(creature))),
         ),
     )

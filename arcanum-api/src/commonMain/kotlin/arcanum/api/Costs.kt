@@ -82,8 +82,10 @@ sealed interface CostPart {
      * [CostObjects.Choose.total]; crew taps other creatures, so its filter excludes the source, CR 702.122a). */
     @Serializable @SerialName("tap-objects") data class TapObjects(val what: CostObjects, val bind: String? = null) : CostPart
     // snc
-    /** Untap tapped objects you control: [what] chooses them ("Untap two tapped creatures you control", CR 118.3, 701.26). */
-    @Serializable @SerialName("untap-objects") data class UntapObjects(val what: CostObjects) : CostPart
+    /** Untap tapped objects you control: [what] chooses them ("Untap two tapped creatures you control", CR 118.3, 701.26). [bind] (pcube), of a
+     * cost paid as a spell or ability resolves, names those that became untapped: not one whose untapping was replaced (a stun counter, CR 122.1d, 614.6),
+     * which still pays the cost (CR 118.11). */
+    @Serializable @SerialName("untap-objects") data class UntapObjects(val what: CostObjects, val bind: String? = null) : CostPart
     @Serializable @SerialName("sacrifice") data class Sacrifice(
         val what: CostObjects, val preBind: String? = null, val postBind: String? = null,
         // emn

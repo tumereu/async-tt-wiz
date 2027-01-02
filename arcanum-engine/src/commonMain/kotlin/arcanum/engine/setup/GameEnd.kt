@@ -14,6 +14,7 @@ import arcanum.engine.action.NeedDecision
 import arcanum.engine.action.PlannedEvent
 import arcanum.engine.casting.Casting
 import arcanum.engine.casting.Snapshot
+import arcanum.engine.casting.madeSince
 import arcanum.engine.change.Change
 import arcanum.engine.change.Changes
 import arcanum.engine.change.GameEvent
@@ -116,23 +117,29 @@ internal object GameEnd {
                 else -> c
             })
         }
-        recorder.record(Change.Happened(GameEvent.Conceded(player)))
-        recorder.record(Change.Lost(player, null, LossReason.Conceded))
+        val resolving = (keep?.continuation as? Continuation.Resolving)?.takeIf { it.left == null }?.let { s.stackItems[it.item] }
+        val from = recorder.changes.size
+        concedes(recorder, player)
         if (over(s)) {
             close(recorder)
             return Outcome(recorder.changes.toList(), null)
         }
-        leave(recorder, player)
+        keep = when (val c = keep?.continuation) {
+            // cr 94: taking the cast back takes this back first (the changes come off last first), so it is among what the cast made
+            is Continuation.Announcing -> keep.copy(continuation = c.copy(made = c.made + recorder.madeSince(from), left = c.left + player))
+            // cr 94, CR 608.2m, 800.4a: what has started to resolve and leaves the Stack with them resolves fully, as it last existed there
+            is Continuation.Resolving -> if (resolving == null || resolving.id in s.stackItems) keep else keep.copy(continuation = c.copy(left = resolving))
+            else -> keep
+        }
         val setup = keep?.continuation as? Continuation.Setup
         val skip = (keep?.continuation as? Continuation.TurnBased)?.action as? arcanum.engine.decision.TurnAction.Skip
         val progress: Progress = when {
             setup != null -> Setup.run(recorder, setup.stage, setup.options, emptyList())
-            undone.isNotEmpty() && keep?.continuation is Continuation.Announcing -> Casting.payAgain(recorder, keep.continuation as Continuation.Announcing)
             // CR 800.4f: another player's cast asked them to pay part of it (assist): their part isn't paid; the cast goes on with
             // its next question (the caster paying the rest), asked anew, so a payment is never handed to another player
             // cr 71: also when the caster is paying the rest already: they are to pay their part now too
-            keep != null && (keep.continuation as? Continuation.Announcing)?.let { c -> keep.decision.player == player || c.choices.assist?.player == player } == true ->
-                Casting.advance(recorder, keep.continuation as Continuation.Announcing, recorder.changes.size)
+            // cr 94: so does any other cast, with what there is now to choose from
+            keep?.continuation is Continuation.Announcing -> sameQuestion(Casting.goOn(recorder, keep.continuation as Continuation.Announcing), keep)
             // ktk fixes: which effect skips a turn or step: the player who left takes none, and their effects are gone (CR 800.4a), so asked anew
             skip != null -> arcanum.engine.turn.Steps.resumeSkip(recorder, skip, null)
             // cr 49, CR 800.4a: a flow that is redone from the answers given so far is redone at once without the player who left: it asks what is
@@ -140,12 +147,7 @@ internal object GameEnd {
             keep != null && stillOpen(s, keep.continuation) && redone(keep.continuation) -> {
                 untilReturns(recorder)
                 val c = answered(keep.continuation, given(state, open!!.continuation, prefs))
-                val redone = Perform.resume(recorder, c, null)
-                // The same question is the same decision
-                val asks = (redone as? Progress.Waiting)?.pending
-                if (asks != null && LeftPlayers.reassigned(asks.decision, keep.decision.id, asks.decision.player) == keep.decision)
-                    Progress.Waiting(asks.copy(decision = keep.decision))
-                else redone
+                sameQuestion(Perform.resume(recorder, c, null), keep)
             }
             keep != null && stillOpen(s, keep.continuation) -> {
                 // CR 800.4g, h: their open decision goes to whoever decides it now
@@ -168,6 +170,21 @@ internal object GameEnd {
         val waiting = (final as? Progress.Waiting)?.pending
         if (waiting != null) recorder.record(Changes.pending(s, waiting))
         return Outcome(recorder.changes.toList(), waiting)
+    }
+
+    // cr 94
+    /** [player] concedes the game, loses it and, if it goes on, leaves it (CR 104.3a, 800.4a). */
+    fun concedes(recorder: Recorder, player: PlayerId) {
+        recorder.record(Change.Happened(GameEvent.Conceded(player)))
+        recorder.record(Change.Lost(player, null, LossReason.Conceded))
+        if (!over(recorder.state)) leave(recorder, player)
+    }
+
+    /** [now], what a flow asks as it is asked anew after a player left: the same question as [before] is the same decision. */
+    private fun sameQuestion(now: Progress, before: arcanum.engine.Pending): Progress {
+        val asks = (now as? Progress.Waiting)?.pending ?: return now
+        return if (LeftPlayers.reassigned(asks.decision, before.decision.id, asks.decision.player) != before.decision) now
+            else Progress.Waiting(asks.copy(decision = before.decision))
     }
 
     /**
@@ -256,10 +273,9 @@ internal object GameEnd {
         }
     }
 
-    /** An open flow can go on unless the Stack item it resolves has left the game, or the player who left was declaring attackers or
-     * blockers (paying for them) or saying which effect they play a land with. */
+    /** An open flow can go on unless the player who left was declaring attackers or blockers (paying for them) or saying which effect they play a land with.
+     * What is resolving goes on without its Stack item (CR 608.2m). */
     private fun stillOpen(s: GameState, c: Continuation): Boolean = when (c) {
-        is Continuation.Resolving -> c.item in s.stackItems || (c.left != null && !s.player(Resolution.controllerOf(Snapshot(s).board, c.left)).lost)
         is Continuation.Event -> (c.planned as? PlannedEvent.DeclareAttackers ?: c.planned as? PlannedEvent.DeclareBlockers ?: c.planned as? PlannedEvent.PlayLand)
             ?.let { !s.player(it.controller).lost } ?: true
         else -> true
@@ -323,6 +339,9 @@ internal object GameEnd {
     /** [leave] but for the priority: what [player], who has lost, has in the game leaves it or ends. */
     private fun endWhatIsTheirs(recorder: Recorder, player: PlayerId) {
         val s = recorder.state
+        // cr 94, CR 800.4a, 603.10a: what they own leaves as the effects giving them control end, so what looks back at it sees the game before either
+        // (as long as those who are leaving still controlled it: nothing is controlled by a player who has lost, CR 800.4b)
+        val before = s.deepCopy().also { then -> s.players.filter { it.lost && (it.id == player || inGame(s, it.id)) }.forEach { then.apply(Change.Lost(it.id, it.loss, null)) } }
         givingControl(Snapshot(s), player).forEach { recorder.record(Change.EffectRemoved(it)) }
         s.delayedTriggers.values.filter { it.controller == player && !it.oneShot }
             .forEach { recorder.record(Change.DelayedTriggerRemoved(it, listOf(Meaning.EffectEnded))) }
@@ -337,11 +356,11 @@ internal object GameEnd {
         // Every object they own leaves the game
         val owned = owned(s, player)
         removeSpells(recorder, owned)
-        if (owned.isNotEmpty()) recorder.record(Changes.move(s, owned, Zone.Outside))
+        if (owned.isNotEmpty()) recorder.record(seenIn(Recorder(before), Changes.move(s, owned, Zone.Outside)), justBefore = before)
         // What they still control is exiled
         val controlled = controlled(Snapshot(s), player)
         removeSpells(recorder, controlled)
-        if (controlled.isNotEmpty()) recorder.record(Changes.move(s, controlled, Zone.Exile))
+        if (controlled.isNotEmpty()) recorder.record(seenIn(recorder, Changes.move(s, controlled, Zone.Exile)))
         // cr 44, CR 701.3d, 702.103f: what was bestowed on those is a creature again at once
         arcanum.engine.sba.StateBasedActions.Bestow.hostsLeft(recorder, owned + controlled)
         // CR 800.4d: their triggered abilities aren't put on the Stack
@@ -361,6 +380,13 @@ internal object GameEnd {
         if (s.turn.active == player && s.turn.step == TurnStep.DeclareAttackers && !s.attackersDeclared) {
             recorder.record(Change.Combat(s.combat, s.combat?.copy(undeclared = false) ?: CombatState(), listOf(Meaning.AttackersDeclared)))
         }
+    }
+
+    // cr 94
+    /** [change] with what each permanent and spell it moves was in the game of [then], its controller too (CR 608.2h). */
+    private fun seenIn(then: Recorder, change: Change.ZoneChange): Change.ZoneChange {
+        val act = Act(then, Asker.NONE)
+        return change.copy(moves = change.moves.map { m -> if (m.from == Zone.Battlefield || m.from == Zone.Stack) m.copy(seen = act.snapshot(m.before.id)) else m })
     }
 
     /** [owner]'s face-down permanents, spells and conspiracies, and foretold cards still face down in exile, are revealed to all players (CR 708.9,

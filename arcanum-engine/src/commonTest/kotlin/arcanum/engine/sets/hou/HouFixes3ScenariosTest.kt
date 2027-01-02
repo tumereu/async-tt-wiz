@@ -157,10 +157,10 @@ class HouFixes3ScenariosTest {
     private val specter = Cards.invent("Houfix Specter", "{0}", "Creature — Specter", "When this creature enters, you may exile one or more creature cards from your " +
         "graveyard. When you do, each other creature gets -X/-X until end of turn, where X is the number of cards exiled this way.", "3/3")
 
-    // CR 603.12, 614.6: put into the hand instead, no card was exiled, but the player did what the ability asks about: it triggers, with X = 0
+    // CR 603.12, 603.2g, 614.6, 701.13a: put into the hand instead, no card was exiled, so nothing triggers, whatever the player chose
     @Test
-    fun whenYouDoTriggersThoughNoCardArrived() {
-        for ((enchantment, may, seen) in listOf(Triple(handInstead, true, true to 4), Triple(pebble, true, true to 3), Triple(pebble, false, false to 4))) scenario {
+    fun whenYouDoNeedsACardToHaveBeenExiled() {
+        for ((enchantment, may, seen) in listOf(Triple(handInstead, true, false to 4), Triple(pebble, true, true to 3), Triple(pebble, false, false to 4))) scenario {
             alice.battlefield(enchantment)
             alice.graveyard(elf)
             bob.battlefield(ox)

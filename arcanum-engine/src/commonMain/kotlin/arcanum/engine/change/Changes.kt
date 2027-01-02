@@ -288,7 +288,7 @@ internal class Recorder(val state: GameState, view: arcanum.engine.view.View? = 
         }
         val lookBack = applied.isEvent && arcanum.engine.trigger.Triggers.looksBack(applied)
         val before = justBefore ?: if (lookBack) state.deepCopy() else null
-        val viewBefore = if (lookBack) state.viewCache?.view else null
+        val viewBefore = if (lookBack && justBefore == null) state.viewCache?.view else null
         state.apply(applied)
         // cr 46: what the permanents it put onto the battlefield are there, for questions about it later
         val change = arcanum.engine.trigger.Entered.told(state, applied)

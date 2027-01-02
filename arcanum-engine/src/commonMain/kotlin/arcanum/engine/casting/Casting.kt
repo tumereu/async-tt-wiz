@@ -254,7 +254,29 @@ internal object Casting {
             ?: throw IllegalArgumentException("Only a cast or an activation can be cancelled")
         require(open.player == player) { "Only ${open.player} can cancel what they are casting or activating, not $player" }
         open.made.asReversed().forEach { recorder.record(Change.Reverted(it)) }
+        // cr 94, CR 104.3a: a player who left the game meanwhile has left it all the same
+        open.left.forEach { arcanum.engine.setup.GameEnd.concedes(recorder, it) }
         return Progress.Done
+    }
+
+    // cr 94
+    /** [open] as another player has left the game (CR 800.4a; their leaving is in its [Continuation.Announcing.made]): it asks what is still to be decided among what
+     * there is now. When it can't be completed any more, all of it is taken back (CR 734.1): the spell was the leaver's or a cost needs what has gone, or too few
+     * legal targets are left. */
+    fun goOn(recorder: Recorder, open: Continuation.Announcing): Progress {
+        val from = recorder.changes.size
+        val why = try {
+            val spell = (open.what as? Announced.Spell)?.card
+            if (spell == null || recorder.state.obj(spell)?.zone == Zone.Stack)
+                return if (open.choices.paying != null) payAgain(recorder, open) else advance(recorder, open, from)
+            "the spell left the game"
+        } catch (refused: IllegalArgumentException) {
+            refused.message
+        }
+        recorder.rollback(from)
+        recorder.keepUpTo = null
+        recorder.notes += "Taken back after a player left: $why"
+        return cancel(recorder, open, open.player)
     }
 
     /** Asks the next question, answering those with one possible answer (P5) unless the player is asked those too ([Answers.askedAnyway]), or finishes when

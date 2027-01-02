@@ -548,7 +548,11 @@ sealed interface GameEvent {
      * what they voted for, which may be gone right after (a token). */
     @Serializable @SerialName("voted") data class Voted(val vote: arcanum.engine.decision.Vote, val name: String? = null) : GameEvent
     /** [ids] were revealed to every player (CR 701.20). */
-    @Serializable @SerialName("revealed") data class Revealed(val player: PlayerId, val ids: List<ObjectId>) : GameEvent
+    @Serializable @SerialName("revealed") data class Revealed(val player: PlayerId, val ids: List<ObjectId>,
+        // cubes4 chunk 07
+        /** Those of [ids] revealed as they were put into a hidden zone from a public one (a resolving spell, a dying permanent: CR 400.2), where every
+         * player saw them: nothing new to anyone. */
+        val public: List<ObjectId> = emptyList()) : GameEvent
     /**
      * [player]'s choice from among a group of cards (those just revealed, looked at, exiled or milled:
      * [arcanum.engine.decision.Decision.ChooseObjects.among]) made without asking: exactly one combination of them was legal, so
@@ -627,7 +631,10 @@ sealed interface GameEvent {
     /** [attacker] became an attacking creature as attackers were declared, with power [power] then (CR 508.1k); recorded right
      * after the declaration ([Change.Combat] with [Meaning.AttackersDeclared]). Pack tactics totals it. cr 52: [seen]: all it was then, for "if you
      * attacked with a Warrior this turn" (CR 608.2i, 508.6). */
-    @Serializable @SerialName("attacked-with-power") data class AttackedWithPower(val attacker: ObjectId, val power: Int, val seen: SeenThen? = null) : GameEvent
+    @Serializable @SerialName("attacked-with-power") data class AttackedWithPower(val attacker: ObjectId, val power: Int, val seen: SeenThen? = null,
+        // cr 94
+        /** The planeswalker or battle it attacked, as it was then; null for a player. */
+        val target: SeenThen? = null) : GameEvent
     /** The Ring tempted [player] (CR 701.54d); [bearer]: the creature they chose as their Ring-bearer, if they could. */
     @Serializable @SerialName("ring-tempted") data class RingTempted(val player: PlayerId, val bearer: ObjectId?) : GameEvent
     /** Day became night ([night]) or night became day (CR 732.1a). */

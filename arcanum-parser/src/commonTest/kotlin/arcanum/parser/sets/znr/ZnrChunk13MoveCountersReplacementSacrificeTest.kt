@@ -4,6 +4,7 @@ import arcanum.api.*
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.cardFaces
+import arcanum.parser.cube.paidInto
 import arcanum.parser.cube.parsesTo
 import kotlin.test.Test
 
@@ -175,9 +176,9 @@ class ZnrChunk13MoveCountersReplacementSacrificeTest {
         When this creature enters, you may return a land you control to its owner's hand. When you do, this creature deals 2 damage to each opponent.
     """) parsesTo abilities(
         triggered(entersSelf,
-            Step.Pay(Cost(listOf(CostPart.ReturnToHand(CostObjects.Choose(and(land, you), count = n(1))))), steps = emptyList(), payer = Players.You,
+            Step.Pay(Cost(listOf(CostPart.ReturnToHand(CostObjects.Choose(and(land, you), count = n(1)), postBind = "moved this way"))), steps = emptyList(), payer = Players.You,
                 mandatory = false, bind = "paid"),
-            ifThen(Condition.Did("paid"), reflexive(damage(2, eachOpponent)))),
+            ifThen(paidInto(Zone.Hand), reflexive(damage(2, eachOpponent)))),
     )
 
     // CR 712.1, 702.19 (trample)

@@ -11,7 +11,7 @@ internal object Dka {
     // dka chunk 02: after "you may look at the top five cards of your library. If you do,"
     val MAY_PUT_FROM_AMONG_REST_BOTTOM = Regex("""You may put an? ([^.,]+?) from among them onto the battlefield, then you put the rest of those cards on the bottom of your library in any order\.""")
     // dka chunk 03: after "you may destroy target artifact": "If that artifact is put into a graveyard this way, this creature deals 3 damage to ..."
-    val IF_THAT_IS_PUT_INTO_GRAVEYARD_THIS_WAY = Regex("""If that (\w+) is put into a graveyard this way, (.+)""")
+    val IF_THAT_IS_PUT_INTO_GRAVEYARD_THIS_WAY = Regex("""If that (\w+) (is put into a graveyard|dies) this way, (.+)""")
     // dka chunk 05b: "you and each permanent you control gain protection from the color of your choice until end of turn."
     val YOU_AND_GAIN_PROTECTION_OF_CHOICE = Regex("""You and (?:each )?([^.,]+? you control) gain protection from the color of your choice until end of turn\.""")
     // dka chunk 06: "Spend this mana only to cast spells with flashback from a graveyard."
@@ -25,4 +25,7 @@ internal object Dka {
     val GAINS_ACTIVATED_ABILITIES_OF_THAT = Regex("""(.+?) gains all activated abilities of (?:that card|it) until end of turn\.""")
     // dka chunk 06: after "Destroy up to three target creatures and/or other planeswalkers."
     val RETURN_EACH_PUT_INTO_A_GRAVEYARD_THIS_WAY = Regex("""[Rr]eturn each (.*?card) put into a graveyard this way to the battlefield under your control\.""")
+
+    // sweep: what is said of each object an instruction did that to ("Return each card put into a graveyard this way …", "the number of cards milled this way")
+    val EACH_DONE_THIS_WAY = Regex("""\b(?:[Ee]ach|[Ee]very|[Aa]ll|number of) [^.]*?\b(exiled|destroyed|milled|sacrificed|discarded|put into (?:a|your|their) graveyards?) this way\b""")
 }

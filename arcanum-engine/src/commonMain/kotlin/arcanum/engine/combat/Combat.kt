@@ -199,7 +199,8 @@ internal object Combat {
         // afr pack tactics ("if you attacked with creatures with total power 6 or greater this combat") reads their power as
         // declared: from the view of the game now, the one the attack triggers were just detected in (no extra layer run)
         val view = Snapshot(state).view
-        still.forEach { record(Change.Happened(arcanum.engine.change.GameEvent.AttackedWithPower(it.attacker, view[it.attacker]?.characteristics?.power ?: 0, seen(view, it.attacker)))) }
+        still.forEach { record(Change.Happened(arcanum.engine.change.GameEvent.AttackedWithPower(it.attacker, view[it.attacker]?.characteristics?.power ?: 0, seen(view, it.attacker),
+            (it.target as? TargetRef.Object)?.let { t -> seen(view, t.id) }))) }
         // CR 702.154a, c: "When you do" (the linked trigger, 607.2h) sees each creature an attacker enlisted
         // cr 28, CR 702.154d: each for one of the attacker's enlist abilities, which are all alike
         still.filter { it.enlisted.isNotEmpty() }.forEach { a ->

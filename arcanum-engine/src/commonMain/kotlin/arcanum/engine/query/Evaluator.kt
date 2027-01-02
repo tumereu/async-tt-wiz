@@ -71,6 +71,10 @@ internal interface Board {
     /** The zone of an object that doesn't exist yet but is being tested as it would be (CR 614.12): an entering token. */
     fun proposedZone(id: ObjectId): Zone? = null
 
+    // cr 94
+    /** Whether [id] is about to enter the battlefield and is tested as the permanent it will be there (CR 614.12), wherever it is now. */
+    fun entering(id: ObjectId): Boolean = false
+
     /** cr 14: how an object that doesn't exist yet was cast: a token a copy of a spell becomes (CR 707.10, 608.3f). */
     fun castFacts(id: ObjectId): arcanum.engine.state.CastFacts? = null
 
@@ -620,6 +624,9 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             // combat (CR 802.2a)
             attackers.mapNotNull { id -> state.combat?.attackers?.firstOrNull { it.id == id } ?: attackedBefore(id) }
                 .mapNotNull { it.defender ?: arcanum.engine.combat.Battles.defender(state, board, it.target) }.distinct()
+                // cr 77, CR 508.5a: one defending player, whom the ability's controller chose ([arcanum.engine.resolution.Resolution.chooseDefending])
+                .let { among -> if (among.size < 2 || players != DEFENDING_ATTACKERS) among
+                    else (ctx.names[DEFENDING_PLAYER] as? arcanum.engine.state.NamedValue.Players)?.ids?.filter { it in among }?.ifEmpty { null } ?: among }
         }
         // mom: the player protecting each battle (CR 310.8)
         is Players.ProtectorOf -> objects(players.battles).mapNotNull { state.obj(it)?.protector }.distinct()
@@ -719,7 +726,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
                 ObjectCategory.Token -> o?.isToken ?: lki(id)?.token ?: false
                 // A permanent that left is read as it last existed (CR 608.2h): "a permanent you controlled left"; an object of the history
                 // read as of its event ([Context.asOf]) as it was then, so one that entered and has left since still entered as a permanent
-                ObjectCategory.Permanent -> (then?.zone ?: zoneOf(id)) == Zone.Battlefield || (o == null && lki(id)?.zone == Zone.Battlefield)
+                ObjectCategory.Permanent -> board.entering(id) || (then?.zone ?: zoneOf(id)) == Zone.Battlefield || (o == null && lki(id)?.zone == Zone.Battlefield)
                 // A card on the Stack is a spell (CR 112.1): also while it is being cast, before its item is (CR 601.2a), so effects
                 // that apply to spells apply to it as its costs are determined (CR 601.2b, 613.1). msh: with prospectiveCast, a card
                 // tested as the spell it would be as it is cast
@@ -739,7 +746,9 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             is ObjectFilter.OfColor -> colors(filter.color).any { c?.colors.orEmpty().contains(it) }
             // fra: a prepare spell (CR 723.3c, d)
             // cr 15, CR 723.3d: a copy of a prepare spell too, the copied spell read as it was as it was copied
-            ObjectFilter.PrepareSpell -> o?.prepareSpellOf != null || state.stackItems[id]?.let { item ->
+            // cr 94, CR 608.2h: one that has left the Stack as it last was there ("if you've cast a prepared spell this turn")
+            ObjectFilter.PrepareSpell -> o?.prepareSpellOf != null ||
+                lki(id)?.statuses.orEmpty().any { it is arcanum.engine.state.ObjectStatus.PrepareSpellOf } || (state.stackItems[id] ?: Lki.stackItem(state, id))?.let { item ->
                 val copied = (item.kind as? StackItemKind.SpellCopy)?.copied
                 copied != null && item.snapshots.any { it.id == copied && it.statuses.any { s -> s is arcanum.engine.state.ObjectStatus.PrepareSpellOf } }
             } == true
@@ -904,7 +913,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             // eld chunk 06b: the engine's games have no commanders (CR 903.3: a designation chosen before the game, not a characteristic)
             is ObjectFilter.CommanderOf -> false
             // woe: an Adventure in its copiable values, used or not (CR 716.2a, b)
-            ObjectFilter.HasAdventure -> arcanum.engine.view.Copiable(state).values(id)?.faceUp?.let { it.layout == arcanum.api.Layout.Adventure && it.faces.size > 1 } == true
+            // cr 94, CR 608.2h: one that has left its zone as it last existed there ("creatures that have an Adventure died this turn")
+            ObjectFilter.HasAdventure -> arcanum.engine.view.Copiable(state).let { it.values(id) ?: lki(id)?.copiable ?: it.lastKnown(id) }?.faceUp?.let { it.layout == arcanum.api.Layout.Adventure && it.faces.size > 1 } == true
             // spm: modified (CR 700.9): a counter on it, an Equipment attached, or an Aura its controller controls attached
             // soi sweep: one that left: what was attached to it as it last existed ("Destroy target creature. If it was modified, …", CR 608.2h)
             ObjectFilter.Modified -> (counterList(id)?.any { it.count > 0 } == true) || (if (o == null) lki(id)?.attachments.orEmpty()
@@ -1064,9 +1074,9 @@ internal class Evaluator(val board: Board, val ctx: Context) {
 
     /** cr 18: whether [paid] counts for the ability being read: a keyword's own ability counts only the payments made for that instance of the
      * keyword (CR 702.56b, 702.157b); any other ability ("if its offspring cost was paid") counts all of them. cr 50, CR 607.2i, 607.5, 702.33e: one that
-     * [id], its own object, has as a copy counts no additional cost and no instance's payment: they were made for the abilities the object was cast with. */
+     * [id], its own object, has as a copy (dka: or from another object, "has all activated and triggered abilities of") counts no additional cost and no instance's payment: they were made for the abilities the object was cast with. */
     private fun ofThisInstance(paid: arcanum.engine.state.PaidCost, id: ObjectId): Boolean {
-        if (id == ctx.self && GrantedMemory.ofACopy(ctx.names) && (paid.instance != null || facts(id)?.paid.orEmpty().any { it === paid })) return false
+        if (id == ctx.self && GrantedMemory.fromAnother(ctx.names) && (paid.instance != null || facts(id)?.paid.orEmpty().any { it === paid })) return false
         val instance = paid.instance ?: return true
         // cr 67, CR 607.2i, 701.59c: a cost another object's ability gave the spell is read only by an ability the same one gave it
         if (paid.keyword == null) return (ctx.origin ?: ctx.stackItem?.origin)?.givenBy == instance
@@ -1625,6 +1635,17 @@ internal class Evaluator(val board: Board, val ctx: Context) {
 
     // ---- Conditions
 
+    // zen chunk 04a
+    /** Whether [filter] asks only what players did ("an opponent drew three or more cards this turn"): that finds the actions of a player who has left the
+     * game too (CR 800.4i); a question about anything they have or are now is about the players still in it. */
+    private fun aboutThePast(filter: PlayerFilter): Boolean = when (filter) {
+        is PlayerFilter.ThisTurn -> true
+        is PlayerFilter.Where -> filter.condition is Condition.HappenedThisTurn || filter.condition is Condition.HappenedLastTurn
+        is PlayerFilter.And -> filter.all.any(::aboutThePast) &&
+            filter.all.all { it == PlayerFilter.Opponent || it == PlayerFilter.You || it == PlayerFilter.Any || aboutThePast(it) }
+        else -> false
+    }
+
     /** Whether [value] is a number of a single object ("its mana value") and there is no such object. */
     private fun ofNoObject(value: Value): Boolean = value is Value.Of && value.how == Combine.Single && objects(value.objects).isEmpty()
 
@@ -1638,7 +1659,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             compare(value(condition.left), condition.comparison, value(condition.right))
         is Condition.Exists -> each(condition.filter).size >= condition.atLeast
         is Condition.PlayerMatches -> players(condition.players).let { ps -> ps.isNotEmpty() && ps.all { matches(condition.filter, it) } }
-        is Condition.PlayerExists -> state.apnap().count { matches(condition.filter, it) } >= condition.atLeast
+        is Condition.PlayerExists -> (if (aboutThePast(condition.filter)) state.players.map { it.id } else state.apnap()).count { matches(condition.filter, it) } >= condition.atLeast
         is Condition.ObjectMatches -> objects(condition.objects).let { ids -> ids.isNotEmpty() && ids.all { matches(condition.filter, it) } }
         Condition.YourTurn -> state.turn.active == ctx.you
         is Condition.StepIs -> state.turn.step == condition.step
@@ -1722,6 +1743,11 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         const val EXCESS_PREFIX = "\$excess:"
         const val TARGETS_LEGAL_PREFIX = "\$targets-legal:"
         const val SEARCHED_PREFIX = "\$searched:"
+        // cr 77
+        /** The defending player an ability with several to mean was given by its controller as it resolves (CR 508.5a): what [DEFENDING_ATTACKERS]'s is then. */
+        const val DEFENDING_PLAYER = "\$defending-player"
+        /** "Defending player" in an ability triggered by several creatures attacking at once. */
+        val DEFENDING_ATTACKERS = Players.DefendingPlayerOf(Objects.EventObject(arcanum.api.EventRole.Object))
         /** sos: the player ledger key counting resolutions of spells named [name] that player controlled (CR 702.192a). */
         fun resolvedKey(name: String): String = "resolved:$name"
         /** The ledger key counting the extra turns a player has begun (CR 500.7). */

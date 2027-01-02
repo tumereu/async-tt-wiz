@@ -158,8 +158,8 @@ class VcubeChunk01MonarchTest {
     ) parsesTo abilities(
         Keyword.Menace,
         triggered(yourUpkeep,
-            Step.May(listOf(createTreasure(), reflexive(
-                doing(Effect.CreateToken(treasure, n(1), Players.Target("opponent"), tapped = true)), targets = listOf(targetOpponent))), Players.You)),
+            Step.May(listOf(create(treasure, bind = "done this way"), ifThen(Condition.NonEmpty("done this way"), reflexive(
+                doing(Effect.CreateToken(treasure, n(1), Players.Target("opponent"), tapped = true)), targets = listOf(targetOpponent)))), Players.You)),
         triggered(attacksSelf,
             damage(count(and(artifact, defendingOf(Objects.Self))), Recipients(players = Players.DefendingPlayerOf(Objects.Self)))),
     )

@@ -69,6 +69,7 @@ import arcanum.engine.state.StatusFlag
 import arcanum.engine.state.TargetRef
 import arcanum.engine.state.TokenIds
 import arcanum.engine.trigger.Triggers
+import arcanum.engine.view.keywordOf
 
 /**
  * Every one-shot [Effect] of arcanum-api (CR 610), performed through the event pipeline ([Actions]). Objects that left
@@ -249,10 +250,17 @@ internal object Effects {
                 scope.players(effect.players).forEach { p -> Actions.putCounters(act, cause, TargetRef.Player(p), effect.kind, amount) }
             }
             // ktk fixes, CR 701.19a: a regenerated permanent's controller taps it, whoever's effect regenerates it
-            is Effect.Tap -> if (effect.objects == Objects.Bound(Actions.REGENERATED)) onBattlefield(scope, effect.objects).forEach { id ->
-                Actions.tap(act, listOf(id), true, cause = scope.cause.copy(controller = act.controllerOf(id) ?: scope.cause.controller)) }
-                else Actions.tap(act, onBattlefield(scope, effect.objects), true, cause = scope.cause)
-            is Effect.Untap -> Actions.tap(act, onBattlefield(scope, effect.objects), false)
+            is Effect.Tap -> {
+                val tapped = if (effect.objects == Objects.Bound(Actions.REGENERATED)) onBattlefield(scope, effect.objects).flatMap { id ->
+                    Actions.tap(act, listOf(id), true, cause = scope.cause.copy(controller = act.controllerOf(id) ?: scope.cause.controller)) }
+                    else Actions.tap(act, onBattlefield(scope, effect.objects), true, cause = scope.cause)
+                // pcube fixes: what wasn't untapped doesn't become tapped (CR 701.26a)
+                effect.bind?.let { scope.bind(it, NamedValue.Objects(tapped)) }
+            }
+            is Effect.Untap -> {
+                val untapped = Actions.tap(act, onBattlefield(scope, effect.objects), false)
+                effect.bind?.let { scope.bind(it, NamedValue.Objects(untapped)) }
+            }
             is Effect.Attach -> {
                 // CR 701.3b: what can't legally be attached to it doesn't move
                 // (several at once: their new timestamps in APNAP order, CR 613.7m)
@@ -1287,25 +1295,14 @@ internal object Effects {
      * there they lie in the order their owner chose ([arranged], the objects they were), or in a [random] one. */
     private fun arrangeMerged(scope: Scope, after: List<ObjectId>, arranged: List<List<ObjectId>>, random: Boolean) {
         val act = scope.act
-        fun place(owner: arcanum.engine.state.PlayerId, order: List<ObjectId>) {
-            val library = act.state.player(owner).library.toList()
-            val next = order.iterator()
-            val now = library.map { if (it in order) next.next() else it }
-            if (now != library) act.record(Change.Reorder(Zone.Library, owner, library, now))
-        }
-        val put = after.mapNotNull { act.state.obj(it) }.filter { it.zone == Zone.Library }
         if (random) {
+            val put = after.mapNotNull { act.state.obj(it) }.filter { it.zone == Zone.Library }
             if (arcanum.engine.query.Merges.units(act.state, put.map { it.id }).all { it.size == 1 }) return
             put.groupBy({ it.owner }, { it.id }).forEach { (owner, cards) ->
-                place(owner, act.randomObjects(owner, scope.self, cards, cards.size))
+                Actions.placeInLibrary(act, owner, act.randomObjects(owner, scope.self, cards, cards.size))
                 arcanum.engine.action.LibraryPlaces.group(act.recorder, cards)
             }
-        } else arranged.forEach { order ->
-            val cards = order.mapNotNull { was -> put.firstOrNull { it.card == (was as? ObjectId.Card)?.card } }
-            val owner = cards.firstOrNull()?.owner ?: return@forEach
-            act.show(owner, cards.map { it.id })
-            place(owner, cards.map { it.id })
-        }
+        } else Actions.arrangeMerged(act, after, arranged)
     }
 
     /** An "until it leaves the battlefield" return's names (CR 610.3): the object it waits for, and the objects it returns
@@ -2093,7 +2090,10 @@ internal object Effects {
         // gtc backfill: a copy of the object an event names ("become a copy of that card", the card put into a graveyard) is
         // found now and kept by name (D37): the event is gone when the copy effect is applied later (CR 707.2)
         val fixed = mechanics.map { fix(e, it) }.map { thisAbility(scope, it) }.mapIndexed { index, m ->
-            abilitiesAsResolved(e, m) { ability, from -> names = names.with(arcanum.engine.query.GrantedMemory.lentAs(index, ability), NamedValue.Option(from.toString())) }
+            abilitiesAsResolved(act, e, m) { ability, from, keyword ->
+                names = names.with(arcanum.engine.query.GrantedMemory.lentAs(index, ability), NamedValue.Option(from.toString()))
+                if (keyword != null) names = names.with(arcanum.engine.query.GrantedMemory.lentKeyword(index, ability), NamedValue.KeywordValue(keyword))
+            }
         }.map { m ->
             if (m !is Mechanic.CopyOf || !m.objects.toString().contains("EventObject")) return@map m
             val of = e.objects(m.objects).firstOrNull() ?: return@map m
@@ -2214,18 +2214,13 @@ internal object Effects {
     /** hou chunk 06: a [Mechanic.GainAbilitiesOf] fixed as the effect is created ([Mechanic.GainAbilitiesOf.asResolved]): the keyword abilities of
      * its kinds its objects have now, each instance as it is ("hexproof from white" stays that, CR 702.11d), kept for the effect's duration
      * whatever later happens to those objects (CR 608.2h, 611.2c). dka: or the activated abilities they have now, or had as they last existed (a spell that
-     * has left the Stack): [lent] is told which object each came from, by its place among the abilities gained. */
-    private fun abilitiesAsResolved(e: Evaluator, m: Mechanic, lent: (ability: Int, from: ObjectId) -> Unit): Mechanic {
+     * has left the Stack): [lent] is told which object each came from and whose keyword's ability it is, if one's, by its place among the abilities gained. */
+    private fun abilitiesAsResolved(act: arcanum.engine.action.Act, e: Evaluator, m: Mechanic, lent: (ability: Int, from: ObjectId, keyword: arcanum.api.Keyword?) -> Unit): Mechanic {
         if (m !is Mechanic.GainAbilitiesOf || !m.asResolved) return m
         val kinds = m.onlyKeywords ?: return Mechanic.GainAbilities(e.objects(m.objects).flatMap { from ->
-            val has = e.characteristics(from)
-            arcanum.engine.view.lentAbilities(m, e, from, has?.abilities.orEmpty()) { e.controllerOf(from) }.map { inst ->
-                // a keyword's activated ability has no words of its own: the keyword's, which its new object doesn't have
-                val ability = inst.ability
-                from to if (ability is arcanum.api.Ability.Activated && ability.text == null)
-                    ability.copy(text = arcanum.engine.decision.Texts.of(ability, inst.origin, has)) else ability
-            }
-        }.mapIndexed { i, (from, ability) -> ability.also { lent(i, from) } })
+            val has = e.characteristics(from)?.abilities.orEmpty()
+            arcanum.engine.view.lentAbilities(m, e, from, has) { e.controllerOf(from) }.map { Triple(it.ability, from, act.view().keywordOf(act.state, it.origin, has)) }
+        }.mapIndexed { i, (ability, from, keyword) -> ability.also { lent(i, from, keyword) } })
         return Mechanic.GainAbilities(e.objects(m.objects).flatMap { id ->
             e.characteristics(id)?.abilities.orEmpty().mapNotNull { (it.ability as? arcanum.api.Keyword)?.takeIf { k -> k.kind in kinds } }
         }.distinct())

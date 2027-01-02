@@ -28,6 +28,7 @@ import arcanum.api.TurnStep
 import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
+import arcanum.parser.cube.paidInto
 import arcanum.parser.cube.parsesTo
 import kotlin.test.Test
 
@@ -223,8 +224,8 @@ class TlaChunk17MulticoloredTest {
     ) parsesTo abilities(
         triggered(youSacrificeAnother, counters(Objects.Self)),
         triggered(diesSelf,
-            Step.Pay(cost(CostPart.Exile(CostObjects.These(enteredOne), from = Zone.Graveyard)), payer = Players.You, bind = "exiled"),
-            Step.If(Condition.Did("exiled"), then = listOf(reflexive(move(target("card"), Zone.Battlefield),
+            Step.Pay(cost(CostPart.Exile(CostObjects.These(enteredOne), from = Zone.Graveyard, postBind = "moved this way")), payer = Players.You, bind = "exiled"),
+            Step.If(paidInto(Zone.Exile, paid = "exiled"), then = listOf(reflexive(move(target("card"), Zone.Battlefield),
                 targets = listOf(slot("card", and(creature, ObjectFilter.ManaValue(Comparison.AtMost, powerOf(leftOne)), inZone(Zone.Graveyard),
                     ObjectFilter.OwnedBy(PlayerFilter.You)))))))),
     )

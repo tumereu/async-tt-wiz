@@ -39,7 +39,9 @@ import arcanum.engine.state.StackItemKind
  * CR 707.2, 707.9), then the face-down values (layer 1b, CR 708.2a). The whole values, layout and all faces, are
  * [CopiableValues]; the faces an object has characteristics from now are [faces].
  */
-internal class Copiable(private val state: GameState, val reads: ViewReads = ViewReads()) {
+internal class Copiable(private val state: GameState, val reads: ViewReads = ViewReads(),
+    /** cr 77: whether every copy effect is taken as lasting ([stillLasts]). */
+    private val allLast: Boolean = false) {
     private val memo = mutableMapOf<ObjectId, Worked?>()
     /** Of the objects an "as ~ enters" ability made something ([FORM]): what they are without that. */
     private val beforeForm = mutableMapOf<ObjectId, Worked>()
@@ -261,12 +263,17 @@ internal class Copiable(private val state: GameState, val reads: ViewReads = Vie
 
     private var judgingDuration = false
 
+    // cr 77
+    /** Who controls each object after layer 2, for the durations of copy effects ([stillLasts]), worked out as though each of those effects lasts. */
+    private val controllers: Map<ObjectId, PlayerId> by lazy { LayerRun(state, reads = reads, copiesLast = true).controllers() }
+
     /** Whether a copy effect's "for as long as" condition holds. The condition is judged on the board as printed; while it is, the copy
-     * effects it reads about are taken as lasting, which ends the loop of a condition about a permanent that is itself copied. */
+     * effects it reads about are taken as lasting, which ends the loop of a condition about a permanent that is itself copied.
+     * cr 77, CR 611.2b, 613.1b: who controls a permanent is what the effects that change it make it ("for as long as you control this creature"). */
     private fun stillLasts(effect: EffectObject): Boolean {
-        if (effect.duration !is arcanum.api.Duration.AsLongAs || judgingDuration) return true
+        if (effect.duration !is arcanum.api.Duration.AsLongAs || judgingDuration || allLast) return true
         judgingDuration = true
-        try { return Layers.active(state, PrintedBoard(state, this), effect) } finally { judgingDuration = false }
+        try { return Layers.active(state, PrintedBoard(state, this, controllers), effect) } finally { judgingDuration = false }
     }
 
     /** A static ability with a copy effect (CR 613.2a, 707.2: "… is a copy of …") printed on [source], a permanent. */
@@ -433,9 +440,10 @@ internal class Copiable(private val state: GameState, val reads: ViewReads = Vie
         /** Whether [layout] is that of a card that can turn over to its other face (CR 712.7). */
         private fun doubleFaced(layout: Layout) = layout == Layout.Transform || layout == Layout.ModalDoubleFaced
 
-        /** The face up's values (CR 707.8): of a double-faced object whose faces are multi-part, that face's layout and parts. */
+        /** The face up's values (CR 707.8): of a double-faced object whose faces are multi-part, that face's layout and parts. cr 94, CR 731.2a, 702.140e:
+         * with the abilities it has from what is merged under it (a creature mutated under a melded permanent), which are copiable too. */
         private fun faceUp(values: CopiableValues) = if (values.faceParts.isNotEmpty()) values.faceUp
-            else CopiableValues.of(values.faces.getOrElse(values.up) { FaceDefinition("") })
+            else CopiableValues.of(values.faces.getOrElse(values.up) { FaceDefinition("") }.let { it.copy(abilities = it.abilities + values.gained) })
 
         /**
          * What a copy effect takes from [values]: of a double-faced object, the face up (CR 707.8); of a flip card both
@@ -670,11 +678,13 @@ internal data class IndexedFace(
 )
 
 /** The board as printed (copiable values only): what copy effects look at to find their original. */
-internal class PrintedBoard(override val state: GameState, private val copiable: Copiable) : Board {
+internal class PrintedBoard(override val state: GameState, private val copiable: Copiable,
+    /** cr 77: who controls the permanents and spells where effects count (layer 2); null: by default. */
+    private val controllers: Map<ObjectId, PlayerId>? = null) : Board {
     override fun characteristics(id: ObjectId): Characteristics? =
         copiable.faces(id)?.let { Copiable.initial(state.obj(id), it, state.obj(id)?.timestamp) }
 
-    override fun controller(id: ObjectId): PlayerId? = state.obj(id)?.let { it.controller ?: it.owner }
+    override fun controller(id: ObjectId): PlayerId? = controllers?.get(id) ?: state.obj(id)?.let { it.controller ?: it.owner }
         ?: state.stackItems[id]?.controller
 
     override fun readingEntered() {

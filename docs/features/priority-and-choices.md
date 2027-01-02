@@ -156,6 +156,7 @@ taps OK.
 ## Reveals
 
 - **HIS-110** Reveal stop: when cards are revealed (from a hand or library, a card a search found, a top card, each card a "reveal until" turns over: any reveal, whoever's spell, ability or action made it), each player's table stops at that event, live or in catch-up playback, the revealing player's too, and a panel above your hand (STK-044) shows them. (r62)
+- **HIS-303** A card everyone could see right before it was revealed opens no reveal panel: where an effect reveals cards as it puts them into a library instead of a graveyard, a spell that resolved or a permanent that died just goes there, while a milled or discarded card, hidden until then, shows in the panel. (proposed 2027-01-02)
 - **HIS-301** A companion revealed as the game starts shows the other player such a panel, titled "Alice revealed their companion", with OK; its own player, who chose it, sees none. (owner, 2026-12-29)
 - **HIS-150** The reveal panel is titled "<name> revealed · <source>", naming who revealed as the card says: the player whose hand or library the cards came from ("Bob revealed · Ember Exposure" when Alice's spell makes Bob reveal his hand; "You revealed · <source>" for your own; only "<name> revealed" when nothing made it). (r62)
 - **HIS-151** The reveal panel shows the revealed cards as cards at the Hand card size (TBL-034), wrapping onto more rows and scrolling when they don't fit (holding one inspects it, TBL-104), the source's card at its right at the Panels size, and the eye. Its OK is the main button (TRN-063) while it is open. (r62)

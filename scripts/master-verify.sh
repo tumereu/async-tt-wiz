@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# The rotating full run on master (owner, 2027-01-02). Set chunks and rules-fix lists merge with their own tests only
-# (merge-to-master.sh); this runner watches origin/master, and once N such merges (merge commits of set/* branches) have
-# landed since the last commit it tested, it tests the newest commit in its own worktree while merges go on. It never
+# The rotating full run on master (owner, 2027-01-02). Every merge is checked lightly: what compiles and the tests it
+# changes (scripts/merge-gate.sh). This runner watches origin/master, and once N merges (documentation-only ones aside)
+# have landed since the last commit it tested, it tests the newest commit in its own worktree while merges go on. It never
 # moves master, and sends nothing: whoever coordinates reads the result files and routes the failures.
 #   setsid nohup scripts/master-verify.sh [--every N] [--from <commit>] [--once] >/dev/null 2>&1 &
-#       --every N  a run every N set merges (default 4)
-#       --from     where the first run's range starts when no green run is there yet (default: N set merges back)
+#       --every N  a run every N merges (default 4)
+#       --from     where the first run's range starts when no green run is there yet (default: N merges back)
 #       --once     ends instead of waiting when no run is due
 #   scripts/master-verify.sh --stop              stops the runner and its build; an unfinished run leaves no result
 #   scripts/master-verify.sh --status            whether it runs, what it tests, and the newest result
@@ -14,11 +14,11 @@
 # A run, each stage a Gradle run through gradle-slot.sh, the later ones also when an earlier one failed:
 #   arcanum  the whole API, parser and engine JVM suites with the long random games, the tools' tests, setSupport,
 #            :automatum:jvmTest and :app-engine:test
+#   modules  the JVM suites of core, protocol, catalog, client-storage, app-ui and the server
 #   android  :androidApp:testDebugUnitTest (EngineWorkCountTest is in it)
-#   e2e      the merge gate's smoke set (scripts/lib/e2e-smoke.sh), which also builds the web client
-# Kotlin/Wasm tests run only in a release's final check (scripts/full-verify.sh). Two whole androidApp suites can't run at
-# once, so that merges don't wait for this one, the android stage first lets the full gates that are queued or running
-# finish (an hour at most).
+#   e2e      the smoke set (E2E_SMOKE below) and the e2e test classes changed since the last green run; it builds the web
+#            client (:webApp:webDist)
+# Kotlin/Wasm tests run only in a release's final check (scripts/full-verify.sh).
 # Results: $ATW_MASTER_VERIFY (default ~/projects/atw-cache/master-verify): <time>-<commit>.txt per run (green or FAILED,
 # the commit, the range since the last green run with its merges, the stages, and each failure with the first merge in the
 # range that touched its area), running.txt while one runs, runner.log, and logs/<time>-<commit>/.
@@ -28,6 +28,17 @@
 set -u
 usage() { sed -n '2,/^set -u/p' "$0" | sed '$d; s/^# \{0,1\}//' >&2; exit 2; }
 lib=$(cd "$(dirname "$0")" && pwd)/lib
+# The e2e smoke set: the core loop, a combat with its close animation (CMB-001), undo, the catch-up and the rewind on
+# return, and the web client (WebGameFlowTest: a game's turns in the browser against a phone).
+E2E_SMOKE=(
+    org.asyncttwiz.e2e.CoreLoopTest
+    org.asyncttwiz.e2e.CombatAnimationTest
+    org.asyncttwiz.e2e.QuickUndoTest
+    org.asyncttwiz.e2e.CatchUpPlaybackTest
+    org.asyncttwiz.e2e.RewindOnReturnTest
+    org.asyncttwiz.e2e.WebSmokeTest
+    org.asyncttwiz.e2e.WebGameFlowTest
+)
 every=4 from= once= action=run covers=
 while [ $# -gt 0 ]; do
     case $1 in
@@ -73,8 +84,6 @@ common=$(git rev-parse --path-format=absolute --git-common-dir) || exit 2
 main=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
 wt=${ATW_MASTER_WORKTREE:-$HOME/projects/atw-wt/master-verify-$(basename "$main")}
 [ -z "$from" ] || from=$(git rev-parse -q --verify "$from^{commit}") || { echo "master-verify: no such commit (--from)" >&2; exit 2; }
-# shellcheck source=scripts/lib/e2e-smoke.sh
-. "$lib/e2e-smoke.sh" || exit 2
 exec 9>"$locks/master-verify.lock"
 flock -n 9 || { echo "master-verify: already running (pid $(cat "$out/runner.pid" 2>/dev/null))" >&2; exit 3; }
 echo $$ >"$out/runner.pid"
@@ -87,7 +96,7 @@ finish() {
 trap finish EXIT
 trap 'say "stopped"; exit 143' TERM INT HUP
 
-set_merges() { git log --first-parent --merges --format='%H %s' "$@" | grep -E "^[0-9a-f]+ Merge branch 'set/"; } # newest first
+merges() { git log --first-parent --merges --format=%H "$@" -- . ':!docs' ':!release/notes' ':!*.md'; } # newest first
 checkout() { # the worktree at the commit, its build outputs kept
     git worktree prune
     if [ ! -e "$wt/.git" ]; then
@@ -138,22 +147,15 @@ stage() { # stage <name> <gradle arguments...>: its line goes to $stages, its fa
     why=$(excuse "$log" $rc) && failures+="$why, twice: master isn't tested there"$'\n'
     [ "$name" != e2e ] || cp -r "$wt/e2e/build/e2e/failures" "$logs/e2e-failures" 2>/dev/null
 }
-gates() { # a full merge gate is queued or running
-    local dir
-    for dir in "$locks"/merge-queue/*/; do
-        [ -e "$dir/alive" ] && [ ! -e "$dir/light" ] && ! flock -n "$dir/alive" true && return 0
-    done
-    return 1
-}
 verify() { # verify <commit>: one run
-    local name logs stages= failures= range r end t0=$SECONDS started args=() class
+    local name logs stages= failures= range r classes t0=$SECONDS started args=() class
     commit=$1 started=$(date '+%F %T')
     name=$(date +%Y%m%d-%H%M%S)-$(git rev-parse --short "$commit")
     logs=$out/logs/$name
     range=
     for r in $(results); do [ "$(field "$r" result)" = green ] && { range=$(field "$r" commit); break; }; done
     [ -n "$range" ] || range=$from
-    [ -n "$range" ] || range=$(set_merges "$commit" | sed -n "$((every + 1))s/ .*//p")
+    [ -n "$range" ] || range=$(merges "$commit" | sed -n "$((every + 1))p")
     [ -n "$range" ] || range=$(git rev-list --first-parent "$commit" | tail -1)
     mkdir -p "$logs"
     checkout "$commit" || { say "could not check out $commit in $wt"; exit 2; }
@@ -161,10 +163,12 @@ verify() { # verify <commit>: one run
     say "testing $(git log -1 --format='%h %s' "$commit"), logs: $logs"
     stage arcanum :arcanum-api:jvmTest :arcanum-parser:jvmTest :arcanum-engine:jvmTest :arcanum-tools:test \
         :arcanum-tools:setSupport :automatum:jvmTest :app-engine:test
-    end=$((SECONDS + 3600))
-    while gates && [ $SECONDS -lt $end ]; do sleep "$poll" 9>&- & wait $!; done
+    stage modules :core:jvmTest :protocol:jvmTest :catalog:jvmTest :client-storage:test :app-ui:test :server:test
     stage android :androidApp:testDebugUnitTest
-    for class in "${E2E_SMOKE[@]}"; do args+=(--tests "$class"); done
+    mapfile -t classes < <(printf '%s\n' "${E2E_SMOKE[@]}"
+        cd "$wt" && git diff --name-only --diff-filter=d "$range" "$commit" -- 'e2e/src/test/kotlin/*Test.kt' |
+            sed 's|^e2e/src/test/kotlin/||; s|\.kt$||; s|/|.|g')
+    for class in $(printf '%s\n' "${classes[@]}" | sort -u); do args+=(--tests "$class"); done
     stage e2e :e2e:test "${args[@]}"
     {
         echo "result: $([ -z "$failures" ] && echo green || echo FAILED)"
@@ -183,13 +187,13 @@ verify() { # verify <commit>: one run
     ls -d "$out"/logs/*/ | head -n -20 | xargs -r rm -rf
 }
 
-say "watching origin/master, a run every $every set merges (pid $$)"
+say "watching origin/master, a run every $every merges (pid $$)"
 while :; do
     git fetch -q origin master 2>/dev/null # the gate's pushes move origin/master here anyway
     head=$(git rev-parse -q --verify refs/remotes/origin/master) || { say "no origin/master"; exit 2; }
     newest=$(results | head -1)
     last=; [ -z "$newest" ] || last=$(field "$newest" commit)
-    if [ -z "$last" ] || [ "$(set_merges "$last..$head" | wc -l)" -ge "$every" ]; then
+    if [ -z "$last" ] || [ "$(merges "$last..$head" | wc -l)" -ge "$every" ]; then
         verify "$head"
         continue
     fi

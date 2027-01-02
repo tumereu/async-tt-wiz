@@ -223,7 +223,7 @@ object DefinitionChecks {
                 // rna: "the next time target creature adapts this turn, it adapts as though …" is used up by that adapt (CR 701.46a); rna chunk
                 // 07b: "that player skips their next untap step" by the step it skips (CR 614.10a)
                 if (type == "apply" && element["uses"] != null && (element["mechanics"] as? JsonArray).orEmpty()
-                        .none { (it as? JsonObject)?.typeName() in setOf("replacement", "prevention", "adapts-as-though-no-counters", "skip-step") })
+                        .none { (it as? JsonObject)?.typeName() in setOf("replacement", "prevention", "adapts-as-though-no-counters", "skip-step", "skip-combat-phase") })
                     found += "uses counts down a replacement or prevention shield; \"the next spell\" is Affected.NextSpells"
                 if (type == "exists" && (element.int("atLeast") ?: 1) > 1 && controlledByOpponents(element["filter"]))
                     found += "\"an opponent controls N or more\" is per opponent: PlayerExists(Where(…)) (CR 102.3)"

@@ -139,19 +139,22 @@ you update the catalog to match; everywhere else the catalog wins.
   `AndroidRegexCheckTest` (in `:androidApp:testDebugUnitTest`) fails on regex braces Android's ICU rejects but the JVM accepts.
   While implementing, run the tasks relevant to what you changed. Master is checked by a rotating run while merges go
   on (owner, 2027-01-02): the coordinator keeps `scripts/master-verify.sh` running (one on the machine), which after
-  every 4 merges of `set/*` branches runs the whole parser and engine suites with the long random games, setSupport, the
-  automatum, app-engine and androidApp suites and the e2e smoke set on the newest master, in its own worktree, and writes
-  what failed, and since which merge, to `~/projects/atw-cache/master-verify/`; the failures are fixed like any other.
+  every 4 merges (documentation-only ones aside) runs every JVM suite with the long random games, setSupport, the
+  androidApp suite, the e2e smoke set and the e2e tests changed since on the newest master, in its own worktree, and writes
+  what failed, and since which merge, to `~/projects/atw-cache/master-verify/`.
+  A red master is acceptable (owner, 2027-01-02: a solo project; efficient use of time and resources matters more):
+  merges never wait for green, and the run's failures are fixed in parallel while new work keeps merging. At the cut
+  point the owner picks, a release branch is cut and made fully green there.
   `scripts/full-verify.sh <log folder> release/<version>`, a release's final check, runs all the tasks above plus the
   full e2e.
 - **Merging to master:** master moves only through `scripts/merge-gate.sh <branch>`
   (set work: `arcanum-tools/set-work/bin/merge-to-master.sh`, which uses it). It
-  merges the branch into master in a separate worktree, runs the JVM suites of the
-  changed modules and their dependents, `:androidApp:testDebugUnitTest`, the
-  on-device tests' compile, the web build and an e2e smoke set there, and moves
+  merges the branch into master in a separate worktree, compiles everything there (main and test code of every
+  module, androidApp, the web client), runs the JVM test classes the merge adds or changes, and moves
   master to exactly that tested merge only if all pass (documentation-only merges:
-  the catalog check; set work's merges, chunks, rules fixes and a set's close, `--light`: only the set's own tests, the
-  rotating run covers the rest, and a set is done once a green one covers its close), then pushes master to origin. Workers never merge to master. A git hook refuses every other
+  the catalog check; `--light`: only the given `--extra` checks), then pushes master to origin. No whole suite, androidApp
+  suite or e2e runs in a merge (owner, 2027-01-02): the rotating run covers them, so run what your change can break before
+  you hand it over, and a set is done once a green rotating run covers its close. Workers never merge to master. A git hook refuses every other
   update of master (a plain merge, fast-forward or commit on master); enable it once
   per clone with `git config core.hooksPath "$(git rev-parse --show-toplevel)/.githooks"`
   in the main checkout. Emergency override, coordinator only:

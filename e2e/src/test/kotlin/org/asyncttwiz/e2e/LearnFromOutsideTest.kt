@@ -1,5 +1,6 @@
 package org.asyncttwiz.e2e
 
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -50,6 +51,13 @@ class LearnFromOutsideTest : E2e() {
         alice.text(takeALesson).performClick()
         waitUntil("the Lessons in Alice's panel", along = listOf(bob)) { alice.shows(hasContentDescription("Ember Treatise") and inPanel) }
         assertTrue(alice.shows(hasContentDescription("Ember Primer") and inPanel), "the Side's Lesson offered too: ${alice.screen()}")
+        // STK-299: the Lessons are drawn as cards, a hold inspecting them
+        val primer = alice.nodes(hasContentDescription("Ember Primer") and inPanel)[0]
+        assertEquals("Sorcery", primer.fetchSemanticsNode().config.getOrNull(org.asyncttwiz.android.ChoiceCardValues))
+        run(skip = java.time.Duration.ofMillis(500))
+        holding(primer) {
+            assertTrue(alice.shows(hasContentDescription("Card image: Ember Primer")), "the Primer inspected: ${alice.screen()}")
+        }
         assertFalse(alice.shows(hasContentDescription("Cinder Hound") and inPanel), "no Lesson, not offered: ${alice.screen()}")
         for (card in outside) assertFalse(bob.shows(hasContentDescription(card)), "$card not on Bob's phone: ${bob.screen()}")
 

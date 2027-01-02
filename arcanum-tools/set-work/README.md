@@ -31,7 +31,8 @@ Each set has its own worktree and orchestrator; the plan and merge steps take tu
 (`bin/set-plan.sh`, `bin/plan-lock.sh`, `bin/merge-to-master.sh`). About 6 sets at a time is the machine's limit: more
 saturates the build slots and memory.
 - **Integrate continuously,** so a general fix reaches the other sets within the hour: each chunk starts with
-  `bin/sync-master.sh <CODE>` (brings master in, retakes the base snapshot) and each accepted green chunk is merged with
+  `bin/sync-master.sh <CODE> <NN>` (brings master in, retakes the base snapshot, takes out cards other plans did or are
+  doing) and each accepted green chunk is merged with
   `bin/merge-to-master.sh <code> --chunk`. The set isn't in `supported-sets.txt` until its close, so a mid-set merge
   changes no supported set; supported cards changed outside the set must still be named with a reason.
 - **The rotating run.** The project's coordinator keeps one `scripts/master-verify.sh` running on the machine: after every
@@ -74,7 +75,7 @@ order only keeps progress easy to follow; it needn't be exact.
 Single cards from any printings are done the same way as a set: `<plan>/names.txt` makes `<CODE>` a card list (one name per
 line, a card's whole name or its front face's; `#` comments; `== Title` starts a group, and each group becomes one chunk).
 `<CODE>` must not be a real set's code. Every step and script below takes it like a set's; only the close differs: the names
-go into `supported-cards.txt` under a comment naming the list, not into `supported-sets.txt`; `setSupport` checks them only
+go into `supported-cards.txt` after a blank line, under a comment naming the list (later sets' plans show it), not into `supported-sets.txt`; `setSupport` checks them only
 with `-Psets=<CODE>` (`merge-to-master.sh` does so at the close); and the release note is the coordinator's.
 
 ## Steps
@@ -83,10 +84,14 @@ Below, `<code>` is the set code in lower case, `<CODE>` in upper case, `<plan>` 
 the brackets (`<wt>` and `<plan>` as absolute paths) and send them exactly.
 
 1. **Worktree.** `git worktree add ~/projects/atw-wt/set-<code> -b set/<code> master`. All workers work there, one at a time.
-2. **Plan.** In `<wt>`: `bin/set-plan.sh <CODE>` (coveredShapes, then setPlan, under the plan lock). It writes `<plan>`: `plan.tsv` (each card `UNREAD`, `TEST`
-   or `REPEAT`), `chunks/NN.md`, `digest.md`, `difficult.md` (over-inclusive warnings), `notes.md` and `audit/`.
+2. **Plan.** In `<wt>`: `bin/set-plan.sh <CODE>` (coveredShapes, then setPlan, under the plan lock). It writes `<plan>`: `plan.tsv` (each card `UNREAD`, `TEST`,
+   `REPEAT`, `SUPPORTED` or `COMES`), `chunks/NN.md`, `digest.md`, `difficult.md` (over-inclusive warnings), `notes.md` and `audit/`.
    `coveredShapes` writes one machine-wide file (`~/projects/atw-cache/set-plans/covered-shapes.tsv`), so sets take turns
    through the lock, and a set started from the same sources as the last run reuses its file.
+   No card is done twice: a card done with an earlier card list (`supported-cards.txt`) is `SUPPORTED`, and one in the chunks
+   or names of another plan without a `DONE` file `COMES` with that plan. Both get no chunk and no audit. `left-out.md` lists
+   them as this set prints them, in case its wording differs; count them in the plan's summary. The set can't close before
+   the plans its `COMES` cards come with have done them (`setSupport` names what is missing).
 3. **Starting point.** In `<wt>`: `bin/base-snapshot.sh <CODE> --from master` (the parser's model of every local card, to
    `<plan>/parser-base.snapshot`; `bin/set-tests.sh <code> --diff` compares against it).
 4. **Worker aids.** `python3 -I bin/chunk-pointers.py <wt> <plan>` adds, per card, the most alike existing parser test and
@@ -110,7 +115,9 @@ the brackets (`<wt>` and `<plan>` as absolute paths) and send them exactly.
    copies, replacements, layers, storm, meld); otherwise sonnet. Run `python3 -I bin/chunk-models.py <plan>` instead of
    reading `difficult.md`: it prints each chunk's cards, unread, cards in `difficult.md`'s "## Cards", whether it is
    test-only ("mechanical"), its theme and the model by this rule; pass `model: sonnet` for sonnet, nothing for default.
-   Each worker starts with `bin/sync-master.sh <CODE>` (its prompt says so), so it works on current master.
+   Each worker starts with `bin/sync-master.sh <CODE> <NN>` (its prompt says so), so it works on current master. It also runs
+   `bin/chunk-recheck.py`, as plans made days apart drift: a card another plan finished since this one was planned, or has in
+   its chunks and has started, leaves the chunk, with a line in the chunk file and the log saying where it went.
    After each reply:
    - `git -C <wt> status --short` must be empty and the reply must name a commit; otherwise send the worker back to finish.
    - If the reply says it skipped or didn't repeat the final `bin/set-tests.sh <code> --diff`, run it yourself in `<wt>`.
@@ -161,8 +168,8 @@ the brackets (`<wt>` and `<plan>` as absolute paths) and send them exactly.
     - Accept: every check green, every changed supported card named with a reason, nothing left in `fixes.md`. Then merge
       `set/<code>` to master by the project's merge rule (here: sets merge as soon as they are accepted) with
       `bin/merge-to-master.sh <code>` (in `<wt>`; the chunk merge's checks plus the set's `setSupport`).
-    - The set is done once a green rotating run covers that merge: `scripts/master-verify.sh --covers <merge commit>` says so
-      (exit 0). Don't wait for it with a running agent; a failure the run finds in the set's work is fixed and merged like a
+    - The set is done once a rotating run covers that merge with no failure traced to the set, other failures or not:
+      `scripts/master-verify.sh --covers <merge commit>` says so (exit 0). Don't wait for it with a running agent; a failure the run finds in the set's work is fixed and merged like a
       chunk, and the next run has to cover that merge. Then write `<plan>/DONE` (one line: merge commit, date, set, card
       counts; `set-tests.sh` stops watching the set's cards) and remove the worktree.
 

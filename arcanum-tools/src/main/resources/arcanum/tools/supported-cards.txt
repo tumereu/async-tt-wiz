@@ -2,6 +2,8 @@
 # One card name per line: a card's whole name, or its front face's for a card of several faces. A card listed here or
 # printed in a supported set is supported once Automatum finds nothing in it left to the players (the card catalog's
 # support marks, SYS-082).
+# Each list starts with a comment naming it, which a set's plan gives as the reason it leaves the list's cards out (setPlan).
+
 # Caleb Gannon's Powered Synergy Cube (owner, 2026-11-09): its cards that are in no supported set.
 Abrade
 Accursed Marauder

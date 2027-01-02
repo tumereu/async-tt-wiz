@@ -283,6 +283,101 @@ class SetPlanTest {
         assertEquals(1, chunksOf(cards, setOf("Zorble")).size)
     }
 
+    // ---- Cards other plans did or do
+
+    private val earlierList = Elsewhere(supported = mapOf("Ploom Warden" to "The Ploom Cube (its cards in no supported set)."))
+    private fun plan(vararg cards: PlannedCard) = SetPlanOutput("PLM", cards.toList(), RuleIndex(emptyList()), "")
+    private fun listed(text: String, name: String = "Ploom Warden") =
+        planCard(name, "normal", listOf(creature(text, name = name)), emptyList(), CoveredShapes(emptyMap()), earlierList)
+
+    @Test fun aListedCardIsSupportedAndNamesItsList() {
+        val card = listed("{T}: Add {G}.")
+        assertEquals(Verdict.Supported, card.verdict.verdict)
+        assertEquals("The Ploom Cube (its cards in no supported set).", card.reason)
+        assertFalse(card.needsWork)
+        assertEquals(Verdict.Test, listed("{T}: Add {G}.", name = "Ploom Keeper").verdict.verdict, "a card on no list")
+    }
+
+    @Test fun aListedFrontFaceSupportsTheWholeCard() {
+        val faces = listOf(creature("Flying"), creature("Trample", name = "Ploom Elder"))
+        val card = planCard("Ploom Warden // Ploom Elder", "transform", faces, emptyList(), CoveredShapes(emptyMap()), earlierList)
+        assertEquals(Verdict.Supported, card.verdict.verdict)
+    }
+
+    @Test fun aListedCardThatDoesNotReadStaysUnreadAndSaysSo() {
+        val card = listed("Frobnicate the zorble.")
+        assertTrue(card.unread)
+        assertTrue(card.reason.startsWith("$LISTED_BUT_NOT_PLAYED: first unread"), card.reason)
+    }
+
+    /** A folder of set plans: each path with its text. */
+    private fun plans(vararg files: Pair<String, String>): java.io.File = kotlin.io.path.createTempDirectory().toFile().also { dir ->
+        files.forEach { (path, text) -> java.io.File(dir, path).apply { parentFile.mkdirs() }.writeText(text) }
+    }
+
+    @Test fun cardsOfPlansNotDoneAreInFlight() {
+        val dir = plans(
+            "AAA/chunks/03a.md" to "# Chunk 3: x\n2 cards, 0 unread\n\n## Ploom Warden\n## Ploom Elder // Ploom Ghost\n",
+            "AAA/chunks/03-prep.md" to "## Ploom Note\n",
+            "BBB/chunks/01.md" to "## Ploom Done\n", "BBB/DONE" to "x",
+            "CCC.before-close/chunks/01.md" to "## Ploom Copy\n",
+            "PLM/chunks/01.md" to "## Ploom Own\n",
+        )
+        val inFlight = PlansInFlight.read(dir, "PLM")
+        assertEquals("AAA, chunk 03a", inFlight.of("Ploom Warden"))
+        assertEquals("AAA, chunk 03a", inFlight.of("Ploom Elder // Ploom Ghost"))
+        for (name in listOf("Ploom Note", "Ploom Done", "Ploom Copy", "Ploom Own")) assertNull(inFlight.of(name), name)
+        dir.deleteRecursively()
+    }
+
+    @Test fun aCardListsNamesAreInFlightUntilItsPlanJudgesThem() {
+        val dir = plans("CUB/names.txt" to "== Group\nPloom Warden\nPloom Elder\nPloom Scout\n",
+            "CUB/plan.tsv" to "#card\tverdict\treason\tshapes\nPloom Scout\tCOMES\tcomes with PLM, chunk 01\t\n")
+        val inFlight = PlansInFlight.read(dir, "PLM")
+        assertEquals("CUB, a card list not planned yet", inFlight.of("Ploom Warden"))
+        assertEquals("CUB, a card list not planned yet", inFlight.of("Ploom Elder // Ploom Ghost"), "a list may name a front face")
+        assertNull(inFlight.of("Ploom Scout"), "the list left it to this plan: left out of both, nobody would do it")
+        dir.deleteRecursively()
+    }
+
+    @Test fun aCardInFlightIsLeftOutUnlessItNeedsNoWork() {
+        val elsewhere = Elsewhere(inFlight = PlansInFlight(mapOf("Ploom Warden" to "AAA, chunk 03"), emptyMap()))
+        fun card(text: String, covered: CoveredShapes = CoveredShapes(emptyMap())) = planCard("Ploom Warden", "normal", listOf(creature(text)), emptyList(), covered, elsewhere)
+        val output = plan(card("Frobnicate the zorble."), *planned(2, "{T}: Add {G}.").toTypedArray())
+        assertEquals(listOf("Card 1", "Card 2"), output.chunks.flatMap { it.cards }.map { it.name })
+        assertTrue("Ploom Warden\tCOMES\tcomes with AAA, chunk 03" in output.planTsv(), output.planTsv())
+        assertEquals("66.7% (2 of 3)", output.coldRead(), "it doesn't read yet")
+        assertTrue("## COMES: comes with AAA, chunk 03" in assertNotNull(output.leftOutFile()))
+        assertEquals(Verdict.Comes, card("{T}: Add {G}.").verdict.verdict)
+        assertEquals(Verdict.Repeat, card("").verdict.verdict)
+    }
+
+    @Test fun supportedCardsAreInNoChunkOrAuditButListed() {
+        val output = plan(listed("{T}: Add {G}."), *planned(3, "{T}: Add {G}.", "Mana").toTypedArray())
+        assertEquals(listOf("Mana 1", "Mana 2", "Mana 3"), output.chunks.flatMap { it.cards }.map { it.name })
+        assertFalse(output.audit().batches.flatten().any { it.card == "Ploom Warden" })
+        assertTrue(output.digest().any { "3 TEST, 0 REPEAT, 1 SUPPORTED by an earlier card list, 0 COMES" in it }, output.digest()[2])
+        assertTrue("Ploom Warden\tSUPPORTED\tThe Ploom Cube" in output.planTsv())
+        val file = assertNotNull(output.leftOutFile())
+        assertTrue("## SUPPORTED: The Ploom Cube" in file && "### Ploom Warden\n" in file && "{T}: Add {G}." in file, file)
+    }
+
+    @Test fun aSetWithoutSupportedCardsSaysNothingOfThem() {
+        val output = plan(*planned(2, "{T}: Add {G}.").toTypedArray())
+        assertNull(output.leftOutFile())
+        assertFalse(output.digest().any { "SUPPORTED" in it })
+    }
+
+    @Test fun eachListedNameHasTheCommentRightAboveItsList() {
+        val lists = supportedCardLists(listOf("# What this file is.", "", "# First list, in", "# two lines.", "Aa", "", "Bb", "# Second list.", "Cc", "Aa"))
+        assertEquals(mapOf("Aa" to "First list, in two lines.", "Bb" to "First list, in two lines.", "Cc" to "Second list."), lists)
+    }
+
+    @Test fun everySupportedCardIsOnANamedList() {
+        val comments = supportedCardLists().values.toSet()
+        assertTrue(comments.none { it.isBlank() || "One card name per line" in it }, comments.toString())
+    }
+
     // ---- A set with no cards to plan
 
     private fun record(uuid: String, vararg flags: String) = com.google.gson.JsonObject().apply {

@@ -2385,10 +2385,12 @@ internal object Actions {
         return requests.indices.map { i -> made[i].orEmpty().map { it.id } }
     }
 
-    /** [id], just put onto the battlefield under [controller]'s control, is blocking [attacking] (CR 509.4, 509.1h), when it can be (CR 509.4a). */
+    /** [id], just put onto the battlefield under [controller]'s control, is blocking [attacking] (CR 509.4, 509.1h), when it can be (CR 506.3e, 509.4a). */
     private fun entersBlocking(act: Act, id: ObjectId, attacking: ObjectId, controller: PlayerId) {
         val combat = act.state.combat ?: return
         val attacker = combat.attackers.firstOrNull { it.id == attacking } ?: return
+        // cr 95, CR 506.3e, 506.4c: once the planeswalker or battle it attacked was removed from combat it attacks nothing, whoever defended against it
+        if (attacker.targetRemoved) return
         if ((attacker.defender ?: arcanum.engine.combat.Battles.defender(act.state, act.board(), attacker.target)) != controller) return
         // cr 33, CR 702.22h: the attacker's whole band becomes blocked by it
         val blocker = arcanum.engine.combat.Banding.blocks(combat, arcanum.engine.state.Blocker(id, listOf(attacker.id), controller))

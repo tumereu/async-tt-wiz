@@ -12070,10 +12070,14 @@ internal class Sentences(
         }
         // thb chunk 08a: Wrap in Flames: "[deals 1 damage to each of up to three target creatures.] Those creatures can't block this turn." (the
         // targets still legal as it resolves, CR 608.2b)
+        // pcube chunk 05: Sontaran General: after "goad up to one target creature that player controls" too
         Thb.THOSE_CREATURES_THIS_TURN.matchEntire(sentence)?.let { m ->
-            val damage = steps.lastOrNull().singleDamage() ?: return@let
-            val targets = damage.to.objects as? Objects.Target ?: return@let
-            if (damage.to.players != null || damage.to.target != null) return@let
+            val goaded = (((steps.lastOrNull() as? Step.Do)?.effect as? Effect.Action)?.action as? arcanum.api.KeywordAction.Goad)?.objects
+            val targets = if (goaded != null) goaded as? Objects.Target ?: return@let else {
+                val damage = steps.lastOrNull().singleDamage() ?: return@let
+                if (damage.to.players != null || damage.to.target != null) return@let
+                damage.to.objects as? Objects.Target ?: return@let
+            }
             val mechanics = predicates(m.groupValues[1]) ?: return@let
             return steps + Step.Do(Effect.ApplyMechanics(mechanics, Affected.Objects(targets), arcanum.api.Duration.EndOfTurn))
         }
@@ -13348,6 +13352,21 @@ internal class Sentences(
 
     /** khm: wordings of several sentences read as one. */
     private fun khmWhole(text: String, context: Context): List<Step>? {
+        // pcube chunk 05: Sandstone Oracle: an opponent of your choice as it resolves, not a target (CR 608.2d, 115.10); the hands are counted then
+        // (CR 608.2h)
+        Khm.CHOOSE_OPPONENT_MORE_CARDS_IN_HAND.matchEntire(text)?.let { m ->
+            val theirs = Value.HandSize(Players.Bound("opponent"))
+            val yours = Value.HandSize(Players.You)
+            val saved = context.difference to context.lastPlayer
+            context.difference = Value.Difference(theirs, yours)
+            context.lastPlayer = Players.Bound("opponent")
+            val then = try { effect(m.groupValues[1].replaceFirstChar { it.uppercase() } + ".", context) } finally {
+                context.difference = saved.first
+                context.lastPlayer = saved.second
+            } ?: return@let
+            return listOf(Step.Choose(arcanum.api.Choice.Player(PlayerFilter.Opponent), bind = "opponent", chooser = Players.You),
+                Step.If(arcanum.api.Condition.Compare(theirs, arcanum.api.Comparison.Greater, yours), then = then))
+        }
         // khm fixes: The Omenkeel: the damaged player's top cards, as many as the damage ("that many", read as in "that player mills that many
         // cards"); you may play the lands among them while each stays exiled (a card that leaves is a new object, CR 400.7)
         Khm.THAT_PLAYER_EXILES_THAT_MANY_MAY_PLAY_LANDS.matchEntire(text)?.let { m ->
@@ -24158,8 +24177,11 @@ internal class Sentences(
             // them return when it leaves, CR 610.3a, 610.3c)
             val until = m.groupValues[7].isNotEmpty()
             if (until && (m.groupValues[2].lowercase() == "destroy" || !isSelf(m.groupValues[8]))) return null
+            // pcube chunk 05: Echoing Truth returns them together (CR 400.3: each to its owner's hand)
+            val returns = m.groupValues[2].lowercase() == "return"
+            if (returns != m.groupValues[9].isNotEmpty() || returns && until) return null
             // fdn chunk 09: Maelstrom Pulse destroys them together
-            val exile = if (m.groupValues[2].lowercase() == "destroy") listOf(Step.Do(Effect.Destroy(all))) else if (until) exileUntilLeaves(all) else exile(all)
+            val exile = if (returns) listOf(Step.Do(Effect.Move(all, Destination(Zone.Hand)))) else if (m.groupValues[2].lowercase() == "destroy") listOf(Step.Do(Effect.Destroy(all))) else if (until) exileUntilLeaves(all) else exile(all)
             return if (m.groupValues[1].isEmpty()) exile else listOf(Step.May(exile, player = Players.You))
         }
         // rtr chunk 01: "Return the exiled cards to their owners' hands.", "Return the exiled cards to the battlefield under their
@@ -26016,6 +26038,8 @@ internal class Sentences(
             // stx chunk 07: Tempted by the Oriq (layer 2, indefinitely, CR 613.1b)
             verb == "gain control of" && rest.isEmpty() -> listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.ControlledBy(Players.You)), arcanum.api.Affected.Objects(it), arcanum.api.Duration.Indefinitely)))
             verb == "tap" && rest.isEmpty() -> listOf(Step.Do(Effect.Tap(it)))
+            // pcube chunk 05: Sontaran General (CR 701.15a)
+            verb == "goad" && rest.isEmpty() -> listOf(Step.Do(Effect.Action(arcanum.api.KeywordAction.Goad(it))))
             verb == "exile" && rest.isEmpty() -> listOf(Step.Do(Effect.Move(it, Destination(Zone.Exile)))) // mkm chunk 04
             verb == "return" && rest == " to its owner's hand" -> listOf(Step.Do(Effect.Move(it, Destination(Zone.Hand))))
             verb.startsWith("put ") -> {
@@ -26159,7 +26183,7 @@ internal class Sentences(
         // rtr chunk 08
         val ALL_GET_UNTIL_EOT = Regex("""All (.+) get ([+-](?:\d+|X))/([+-](?:\d+|X)) until end of turn(?: for each (.+))?\.""") // mh3 chunk 02: X; m13 chunk 03a: for each
         val EACH_DEALS_TO_ITS_CONTROLLER = Regex("""Each (\w+) deals (\d+) damage to its controller\.""")
-        val EXILE_TARGET_AND_SAME_NAME = Regex("""(You may )?([Ee]xile|[Dd]estroy) target (.+) and all (other )?(.+?)( that player controls| its controller controls)? with the same name as that \w+( until (.+?) leaves the battlefield)?\.""") // bro chunk 08: "all tokens that player controls"; rna chunk 06b: "all other nonland permanents", "until this creature leaves the battlefield"
+        val EXILE_TARGET_AND_SAME_NAME = Regex("""(You may )?([Ee]xile|[Dd]estroy|[Rr]eturn) target (.+) and all (other )?(.+?)( that player controls| its controller controls)? with the same name as that \w+( until (.+?) leaves the battlefield)?( to their owners' hands)?\.""") // pcube chunk 05: "Return … to their owners' hands"; bro chunk 08: "all tokens that player controls"; rna chunk 06b: "all other nonland permanents", "until this creature leaves the battlefield"
         val NOT_NAMED = Regex("""(.+) not named (.+)""")
         val DEALS_DAMAGE_EQUAL_TO_THAT_SPELLS_POWER = Regex("""(.+) deals damage equal to that spell's power to its controller\.""")
         val DEALS_TO_TARGET_AND_SAME_NAME = Regex("""(.+) deals (\d+) damage to target (\w+) and each other (\w+) with the same name as that \w+\.""")

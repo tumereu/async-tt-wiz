@@ -4387,6 +4387,10 @@ internal class Sentences(
         is EventPattern.Block -> Objects.EventObject(if (event.perAttacker && event.attacker !is ObjectFilter.Is) EventRole.OtherCombatant else EventRole.Object)
         is EventPattern.BecomesBlocked -> Objects.EventObject(if (event.perBlocker && event.blocker !is ObjectFilter.Is) EventRole.OtherCombatant else EventRole.Object)
         is EventPattern.Damage -> Objects.EventObject(damageThatRole(event))
+        // pcube chunk 02: a step has no object: in "At the beginning of the upkeep of enchanted creature's controller, … that creature" it is the enchanted
+        // one (pcube sweep: in its modes too)
+        is EventPattern.StepBegins -> if (event.whose == PlayerFilter.Is(Players.ControllerOf(Objects.AttachedTo(Objects.Self)))) Objects.AttachedTo(Objects.Self)
+            else Objects.EventObject(EventRole.Object)
         else -> Objects.EventObject(role = EventRole.Object)
     }
 
@@ -5321,9 +5325,6 @@ internal class Sentences(
         if (stateTriggerSelf) context.it = Objects.Self // fdn
         // chunk 20
         context.that = that
-        // pcube chunk 02: a step has no object: "At the beginning of the upkeep of enchanted creature's controller, … that creature": the enchanted one
-        if (event is EventPattern.StepBegins && that is Objects.EventObject && event.whose == PlayerFilter.Is(Players.ControllerOf(Objects.AttachedTo(Objects.Self))))
-            context.that = Objects.AttachedTo(Objects.Self)
         // ogw fixes: "Whenever you cast a spell that targets only a single creature, … that creature": the one it targeted as it was cast, not the spell
         namedTarget(event, text)?.let { if (it != Objects.Self) context.that = it; context.it = it }
         // lci chunk 04: what "it" names, given by the caller (the card a reflexive trigger's "this way" discarded)
@@ -5357,6 +5358,14 @@ internal class Sentences(
                         steps.clear(); steps += cleft
                         context.previous = targetsFrom to stepsFrom
                         continue
+                    }
+                    // pcube sweep: "that creature" is the one the sentences before named, where the trigger has no other object
+                    val thatNamed = thatNamedBefore(all, index, that, context)
+                    if (thatNamed != null) {
+                        context.that = thatNamed
+                        // some readers take "that creature" from "it": so is it too, unless the sentence says "it" first
+                        val said = THAT_PERMANENT.find(sentence)?.range?.first ?: 0
+                        if (!IT_OR_ITS.containsMatchIn(sentence.substring(0, said))) context.it = thatNamed
                     }
                     // hou sweep: "that creature" of a later sentence is the one just picked, not the trigger's own object
                     val aboutPicked = if (saysPicked(sentence, steps, context)) context.it to context.that else null
@@ -5393,6 +5402,10 @@ internal class Sentences(
                         if (put != null) {
                             if (context.it == put) context.it = aboutPut.first
                             if (context.that == put) context.that = aboutPut.second
+                        }
+                        if (thatNamed != null) {
+                            if (context.it == thatNamed) context.it = itBefore
+                            if (context.that == thatNamed) context.that = that
                         }
                         context.manifested = null
                         // "Return that creature to your hand at the beginning of the next end step.": [afterMove] names what the move put there itself
@@ -5711,6 +5724,20 @@ internal class Sentences(
             else -> false
         }
         else -> false
+    }
+
+    /** pcube sweep: what "that creature" (or another kind of permanent) in the sentence at [index] of [all] names when the ability has no object of its own it
+     * could be: a step has none, and in a trigger about this object it is never this object, which is "this creature" or "it" (CR 608.2c). The object the
+     * sentences before named as "it" ("Reveal the top card of your library. If it's a creature card, put it onto the battlefield. That creature gains
+     * haste …"), or the enchanted or equipped permanent the sentence before was about ("Untap equipped creature. That creature gains vigilance …", also in
+     * an activated ability). [that]: what it names otherwise; null: leave it so, as with a target or a trigger about another object. */
+    private fun thatNamedBefore(all: List<String>, index: Int, that: Objects?, context: Context): Objects? {
+        if (index == 0 || context.that != that || !THAT_PERMANENT.containsMatchIn(all[index]) || context.targets.any { it.what is TargetKind.Objects }) return null
+        val triggered = that is Objects.EventObject && (context.event is EventPattern.StepBegins || onlyThisNamed(context))
+        val activated = that == null && context.event == null && !isSpell
+        if (!triggered && !activated) return null
+        if (triggered && (context.it is Objects.Bound || context.it == Objects.AttachedTo(Objects.Self))) return context.it
+        return Objects.AttachedTo(Objects.Self).takeIf { namesOnlyAttached(all[index - 1]) }
     }
 
     /** rvr chunk 07: a delayed trigger returning "the exiled card" that this same ability exiled holds the card as a bound object (CR 603.7c),
@@ -18965,8 +18992,9 @@ internal class Sentences(
     }
 
     /** m13 sweep: whether [text] names the equipped or enchanted creature and neither a target, this object nor an "it"; m13 fixes: not in a quoted
-     * ability, whose equipped creature is another object's ('Create ... an Equipment token with "Equipped creature gets +1/+1."'). */
-    private fun namesOnlyAttached(text: String): Boolean = !isSpell && Ltr.NAMES_ATTACHED.containsMatchIn(text.replace(M13.QUOTED, "")) && !TARGET_WORD.containsMatchIn(text) &&
+     * ability, whose equipped creature is another object's ('Create ... an Equipment token with "Equipped creature gets +1/+1."'); pcube sweep: also an
+     * enchanted permanent, artifact, land or planeswalker. */
+    private fun namesOnlyAttached(text: String): Boolean = !isSpell && Pcube.NAMES_ATTACHED.containsMatchIn(text.replace(M13.QUOTED, "")) && !TARGET_WORD.containsMatchIn(text) &&
         !IT_WORD.containsMatchIn(text) && self.none { text.contains(it, ignoreCase = true) }
 
     /** thb fixes: "[move target X to a public zone], then [B]" where [B] says "it" or "that card": [first] with the moved card bound

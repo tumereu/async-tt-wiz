@@ -78,6 +78,8 @@ object DefinitionChecks {
         "cast" to setOf("object", "targeted"),
         // vcube sweep: the ability activated, its source and the objects it targeted (CR 602.2b, 113.7)
         "activate" to setOf("object", "source", "targeted"),
+        // pcube sweep: a step or phase beginning is about no object
+        "step-begins" to emptySet(),
     )
     /** grn sweep: the roles the event [pattern] matches gives its objects, which [Objects.EventObject] in a trigger on it may name (CR 603.2; the
      * parser picks the role "it" names in a trigger on several events by them). */
@@ -115,6 +117,18 @@ object DefinitionChecks {
      * target's controller, each opponent in turn, CR 608.2c), never an event's (CR 603.2): such a reading names nobody. */
     fun readsEventPlayerWithoutEvent(ability: Ability): Boolean =
         (ability is Ability.Spell || ability is Ability.Activated) && readsEventPlayer(json.encodeToJsonElement(Ability.serializer(), ability))
+
+    /** pcube sweep: whether [ability], or a trigger it creates or grants, triggers as a step or phase begins and reads an object of that event
+     * ([Objects.EventObject], a triggered ability's "that creature"): a step has none (CR 603.2), so such a reading names nothing. */
+    fun readsObjectOfStep(ability: Ability): Boolean {
+        val found = mutableListOf<String>()
+        visitAll(json.encodeToJsonElement(Ability.serializer(), ability)) { element ->
+            val events = (element["trigger"] as? JsonObject)?.get("events") as? JsonArray
+            if (events != null && events.any { (it as? JsonObject)?.typeName() == "step-begins" })
+                checkRoles(element["trigger"], listOfNotNull(element["instructions"], element["interveningIf"], element["triggersOnlyIf"]), found)
+        }
+        return found.isNotEmpty()
+    }
 
     private val eventPlayer: JsonElement by lazy { json.encodeToJsonElement(Players.serializer(), Players.EventPlayer) }
 

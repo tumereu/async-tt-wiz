@@ -10,6 +10,8 @@ internal object Pcube {
     const val YOU_MAY_PLANESWALK = "You may planeswalk."
     // pcube chunk 04: General Marhault Elsdragon, "it gets +3/+3 until end of turn for each creature blocking it"
     val BLOCKING_IT = Regex("""(.+) blocking it""")
-    // pcube chunk 04: in "on target creature equal to its power": a number that may be the target's
-    val ITS_OR_THAT = Regex("""\b(?:its|that)\b""")
+    // pcube chunk 04: in "on target creature equal to its power": a number that may be the target's; pcube sweep: also "the number of counters on it"
+    val ITS_OR_THAT = Regex("""\b(?:its?|that)\b""")
+    // pcube sweep: a sentence about the one permanent this is attached to ("Untap equipped creature."), not any enchanted one ("each enchanted creature")
+    val NAMES_ATTACHED = Regex("""(?<!\b(?:an|each|all|other|another|target) )\b(?:[Ee]quipped|[Ee]nchanted) (?:creature|permanent|artifact|land|planeswalker)\b""")
 }

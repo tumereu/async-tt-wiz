@@ -14,6 +14,8 @@ import arcanum.api.Value
 internal object TlaPhrases {
     // tla chunk 02: "there's a Lesson card in your graveyard", "there is a Lesson card in your graveyard"
     private val THERES_A = Regex("""there(?:'s| is) an? (.+? in your graveyard)""")
+    // ala chunk 02a: Windwright Mage: the same as "an artifact card is in your graveyard"
+    private val A_CARD_IS_IN_YOUR_GRAVEYARD = Regex("""an? (.+? card) is in your graveyard""")
     // tla chunk 03: "you sacrificed a permanent this turn"
     private val YOU_SACRIFICED_A = Regex("""you sacrificed an? (\w+) this turn""")
     // tla chunk 03: "A or B" of two conditions ("you control a land creature or a land entered the battlefield under your control this turn")
@@ -22,6 +24,9 @@ internal object TlaPhrases {
 
     fun condition(text: String, self: Set<String>): Condition? {
         THERES_A.matchEntire(text)?.let { m -> return Condition.Exists(Filters.noun(m.groupValues[1]) ?: return null, atLeast = 1) }
+        A_CARD_IS_IN_YOUR_GRAVEYARD.matchEntire(text)?.let { m ->
+            return Condition.Exists(Filters.noun(m.groupValues[1] + " in your graveyard") ?: return null, atLeast = 1)
+        }
         YOU_SACRIFICED_A.matchEntire(text)?.let { m ->
             val kind = if (m.groupValues[1] == "permanent") null else Filters.noun(m.groupValues[1]) ?: return null
             val yours = ObjectFilter.ControlledBy(PlayerFilter.You)

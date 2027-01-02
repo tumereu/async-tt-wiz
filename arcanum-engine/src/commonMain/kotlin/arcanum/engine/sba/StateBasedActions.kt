@@ -229,10 +229,12 @@ internal object StateBasedActions {
         // aer chunk 02: CR 614.1a, 704.7: "If you would lose the game, instead exile this creature and …": one replacement for every reason the
         // player would lose now. Its instructions run first; an object they moved isn't there for this check's other actions (a creature with
         // lethal damage exiled so isn't destroyed: a move skips what is gone, the rest is for what is still [there])
+        // ala chunk 02a, CR 704.5b: what this check has seen is done with before those instructions: a draw from an empty library they make ("instead …
+        // draw seven cards") came after it, so the next check sees it
+        emptyDraws.forEach { p -> act.record(Change.EmptyLibraryDraw(p, true, false)) }
         val lost = losers.mapNotNull { (player, reason) -> Actions.loss(act, null, player, reason) }
         // CR 704.3: all at once
         lost.forEach(act::record)
-        emptyDraws.forEach { p -> act.record(Change.EmptyLibraryDraw(p, true, false)) }
         if (strayTokens.isNotEmpty()) act.record(Change.Removed(strayTokens.map { Placed(it, state.positionOf(it.id)) }
             .sortedByDescending { it.index }.let { placed -> recomputeIndexes(act, placed) }))
         val graveyard = toGraveyard.distinct()

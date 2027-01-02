@@ -142,7 +142,7 @@ internal object Mh2 {
     val WITH_MANA_COST_OR = Regex("""(.+?) with mana cost (\{[^}]+\}) or (\{[^}]+\})""")
     val EACH_IS_A_TYPE_IN_ADDITION = Regex("""Each (\w+) is an? (\w+) in addition to its other (?:land )?types\.""")
     // mh2 chunk 15
-    val IF_MAY_CAST_WITHOUT_PAYING = Regex("""If (.+), you may cast (?:this spell|it) without paying its mana cost\.""")
+    val IF_MAY_CAST_WITHOUT_PAYING = Regex("""If (.+), you may cast (?:this spell|this creature|it) without paying its mana cost( and as though it had flash)?\.""") // ala chunk 02a: as though it had flash
     val THAT_PLAYER_SACRIFICES_OF_THEIR_CHOICE = Regex("""[Tt]hat player sacrifices an? (.+) of their choice\.""")
     val SKIP_YOUR_STEP = Regex("""Skip your (\w+) step\.""")
     val YOU_HAVE_SHROUD = Regex("""You have shroud\.""")

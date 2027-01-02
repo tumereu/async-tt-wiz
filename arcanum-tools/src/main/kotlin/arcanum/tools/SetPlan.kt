@@ -22,12 +22,15 @@ fun main(args: Array<String>) {
     val code = args.firstOrNull()?.uppercase() ?: error("Usage: setPlan CODE")
     var records: List<com.google.gson.JsonObject> = emptyList()
     val list = orStop { CardList.of(code) }
-    forEachPinnedSet(listOf(code)) { _, r -> records = r }
+    val otherSets = supportedSets() - code
+    val printings = SupportedPrintings()
+    forEachPinnedSet(listOf(code) + otherSets.keys) { set, r -> if (set == code) records = r else printings.add(set, otherSets.getValue(set), r) }
     noCardsReason(code, records)?.let { System.err.println(it); exitProcess(2) }
     val setCards = setCards(records)
     val covered = CoveredShapes.read(coveredShapesFile())
     val index = RuleIndex.at(ParserToolPaths.parserSources)
-    val elsewhere = Elsewhere(supportedCardLists(), PlansInFlight.read(ParserToolPaths.setPlans, code))
+    val elsewhere = Elsewhere(supportedCardLists(), PlansInFlight.read(ParserToolPaths.setPlans, code), printings)
+    printings.writeTo(ParserToolPaths.setPlans)
     val cards = setCards.map { card ->
         val keywords = card.faces.flatMap { face -> face.getAsJsonArray("keywords")?.map { it.asString }.orEmpty() }.distinct()
         planCard(card.name, card.layout, card.faces.map(::oracleCard), keywords, covered, elsewhere)
@@ -67,7 +70,7 @@ internal class PlannedCard(val name: String, val layout: String, val faces: List
     /** Why a card is unread, for the plan: its first unread clause, or that its layout or printed values couldn't be read. */
     val reason: String get() = when {
         !unread -> verdict.reason
-        else -> (if (verdict.reason.startsWith(LISTED_BUT_NOT_PLAYED)) "$LISTED_BUT_NOT_PLAYED: " else "") + (explanation?.firstUnread?.let { "first unread ${it.kind.label}: ${it.text.replace("\n", " / ")}" } ?: "layout $layout or its printed values can't be read")
+        else -> (if (verdict.reason.startsWith(SUPPORTED_BUT_NOT_PLAYED)) "$SUPPORTED_BUT_NOT_PLAYED: " else "") + (explanation?.firstUnread?.let { "first unread ${it.kind.label}: ${it.text.replace("\n", " / ")}" } ?: "layout $layout or its printed values can't be read")
     }
 
     val firstEffect: String by lazy {
@@ -84,23 +87,45 @@ private fun firstDoing(e: JsonElement): String? = when (e) {
     else -> null
 }
 
-/** What other plans did or do: [supported], the cards supported one by one with their list ([supportedCardLists]), and [inFlight]. */
-internal class Elsewhere(val supported: Map<String, String> = emptyMap(), val inFlight: PlansInFlight = PlansInFlight.NONE)
+/** The cards of the supported sets, by whole name, each with the first set read that prints it: every printing of a card has the same
+ * oracle text, and `setSupport` checks it there. */
+internal class SupportedPrintings {
+    private val sets = LinkedHashMap<String, Pair<String, String>>()
 
-/** Said of a listed card that is planned all the same; `chunk-recheck.py` leaves such a card in its chunk. */
-internal const val LISTED_BUT_NOT_PLAYED = "on supported-cards.txt, but not fully played"
+    /** The cards of set [code], named [name], from its card [records]. */
+    fun add(code: String, name: String, records: List<com.google.gson.JsonObject>) =
+        setCards(records, keepOnline = onlineSet(records)).forEach { sets.putIfAbsent(it.name, code to name) }
 
-/** A card on a list of [elsewhere] that plays fully is left out of the work, naming its list; one that doesn't (a list entry gone
- * wrong) is judged like any other card. One that needs work is left to the plan in flight that has it. */
+    /** Where [card] is supported; null when no set added prints it. */
+    fun of(card: String): String? = sets[card]?.let { (code, name) -> "printed in $code $name, a supported set" }
+
+    /** Writes `supported-names.tsv` into [plans] (the folder `set-plans`), which `chunk-recheck.py` reads: it can't read the pinned file. */
+    fun writeTo(plans: File) {
+        val part = File(plans, "supported-names.tsv.part")
+        part.writeText("#card\tset\tname\n" + sets.entries.joinToString("") { (card, set) -> "$card\t${set.first}\t${set.second}\n" })
+        check(part.renameTo(File(plans, "supported-names.tsv"))) { "Can't write supported-names.tsv in $plans" }
+    }
+}
+
+/** What other plans did or do: [supported], the cards supported one by one with their list ([supportedCardLists]), [printings] of the
+ * supported sets, and [inFlight]. */
+internal class Elsewhere(val supported: Map<String, String> = emptyMap(), val inFlight: PlansInFlight = PlansInFlight.NONE,
+    val printings: SupportedPrintings = SupportedPrintings())
+
+/** Said of a supported card that is planned all the same; `chunk-recheck.py` leaves such a card in its chunk. */
+internal const val SUPPORTED_BUT_NOT_PLAYED = "listed as supported, but not fully played"
+
+/** A card on a list or in a supported set of [elsewhere] that plays fully is left out of the work, naming that; one that doesn't (an
+ * entry gone wrong) is judged like any other card. One that needs work is left to the plan in flight that has it. */
 internal fun planCard(name: String, layout: String, faces: List<OracleCard>, keywords: List<String>, covered: CoveredShapes, elsewhere: Elsewhere = Elsewhere()): PlannedCard {
     val judged = judge(layout, faces, covered)
-    val list = elsewhere.supported[name] ?: elsewhere.supported[name.substringBefore(" // ")]
-    val plays = list != null && parsedCard(layout, faces)?.let { CardSupport.manualParts(it).isEmpty() } == true
+    val where = elsewhere.supported[name] ?: elsewhere.supported[name.substringBefore(" // ")] ?: elsewhere.printings.of(name)
+    val plays = where != null && parsedCard(layout, faces)?.let { CardSupport.manualParts(it).isEmpty() } == true
     val comesWith = if (plays || judged.verdict == Verdict.Repeat) null else elsewhere.inFlight.of(name)
     val verdict = when {
-        plays -> CardVerdict(Verdict.Supported, list, judged.shapes)
+        plays -> CardVerdict(Verdict.Supported, where, judged.shapes)
         comesWith != null -> CardVerdict(Verdict.Comes, "comes with $comesWith", judged.shapes)
-        list != null -> CardVerdict(judged.verdict, "$LISTED_BUT_NOT_PLAYED: ${judged.reason}", judged.shapes)
+        where != null -> CardVerdict(judged.verdict, "$SUPPORTED_BUT_NOT_PLAYED: ${judged.reason}", judged.shapes)
         else -> judged
     }
     val explanation = if (verdict.verdict != Verdict.Unread) null else {
@@ -248,7 +273,7 @@ internal class SetPlanOutput(val code: String, val cards: List<PlannedCard>, val
         add("# $code set plan: digest")
         add("")
         add("Parser ${OracleParser.VERSION}. ${cards.size} cards, cold read ${coldRead()}: ${cards.count { it.unread }} UNREAD, ${cards.count { it.verdict.verdict == Verdict.Test }} TEST, ${cards.count { it.verdict.verdict == Verdict.Repeat }} REPEAT" +
-            (if (leftOut.isEmpty()) "." else ", ${leftOut.count { it.verdict.verdict == Verdict.Supported }} SUPPORTED by an earlier card list, " +
+            (if (leftOut.isEmpty()) "." else ", ${leftOut.count { it.verdict.verdict == Verdict.Supported }} SUPPORTED by an earlier card list or set, " +
                 "${leftOut.count { it.verdict.verdict == Verdict.Comes }} COMES with another plan (both in no chunk: left-out.md)."))
         add("Layouts: " + cards.groupingBy { it.layout }.eachCount().entries.sortedBy { -it.value }.joinToString { "${it.key} ${it.value}" })
         add("")
@@ -276,7 +301,7 @@ internal class SetPlanOutput(val code: String, val cards: List<PlannedCard>, val
 
     /** The cards other plans did or do, by where, as this set prints them; null when it has none. */
     fun leftOutFile(): String? = leftOut.takeIf { it.isNotEmpty() }?.let { left ->
-        "# $code: ${left.size} cards left to other plans\n\nIn no chunk and not audited: supported by an earlier card list (`supported-cards.txt`), or in " +
+        "# $code: ${left.size} cards left to other plans\n\nIn no chunk and not audited: supported by an earlier card list (`supported-cards.txt`) or set, or in " +
             "the chunks of another plan. Look here when this set's wording of one may differ from what was or will be read there.\n" +
             left.groupBy { "${it.verdict.verdict.code}: ${it.reason}" }.entries.joinToString("") { (list, cards) ->
                 "\n## $list\n" + cards.joinToString("") { "\n### ${it.name}\n${printedCard(it)}\n" }

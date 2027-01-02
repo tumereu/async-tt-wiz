@@ -643,7 +643,7 @@ fun OpenSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, name
             }
         }
         is Decision.ChooseColors -> ColorsSection(cast, decision)
-        is Decision.ChooseObjects -> ObjectsSection(cast, flow, play, decision)
+        is Decision.ChooseObjects -> ObjectsSection(cast, flow, play, decision, names)
         is Decision.Divide -> {
             // Pre-filled with the engine's suggestion when it has one (combat damage: lethal to each in turn, I-D29)
             val suggested = decision.suggested.associate { it.target to it.amount }

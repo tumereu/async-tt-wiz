@@ -243,7 +243,7 @@ internal object Resolution {
                 val reveals = arcanum.engine.action.Knowledge.revealsSince(on, mark)
                 val kept = arcanum.engine.casting.AfterMana.keep(on, mark)
                 passOn()
-                return Progress.Waiting(Pending(n.decision, c.copy(kept = kept, keptFrom = if (kept.isEmpty()) 0 else counter), reveals, n.about, act.answeredFor.toList(), n.secret, n.group, act.voting))
+                return Progress.Waiting(Pending(n.decision, c.copy(kept = kept, keptFrom = if (kept.isEmpty()) 0 else counter), reveals, n.about, act.answeredFor.toList(), n.secret, n.group, act.voting, act.separating))
             }
         }
     }
@@ -257,7 +257,7 @@ internal object Resolution {
     /** Whether the action [step] was taken: a payment made, a "you may" that did something, any other step done. */
     /** Whether [recorder] recorded a change since [mark], a choice made without asking aside (a host's record: nothing was done). */
     private fun changedSince(recorder: Recorder, mark: Int): Boolean = recorder.changes.subList(mark.coerceAtMost(recorder.changes.size), recorder.changes.size)
-        .any { c -> (c as? arcanum.engine.change.Change.Happened)?.event !is arcanum.engine.change.GameEvent.ChosenWithoutAsking }
+        .any { c -> (c as? arcanum.engine.change.Change.Happened)?.event?.onlyRecorded != true }
 
     private fun actionDone(step: Step, scope: Scope, changed: Boolean): Boolean = when (step) {
         is Step.Pay -> (step.bind?.let { scope.names[it] } as? NamedValue.Payment)?.outcome == arcanum.engine.state.PayOutcome.Paid ||

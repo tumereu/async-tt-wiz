@@ -126,7 +126,7 @@ class DkaChunk06bUnreadTest {
 
     // CR 122.1: counters of another kind than the cost removed are not "removed this way"
     @Test
-    fun countersOfAnotherKindWerentRemovedThisWay() = assertTrue(OracleParser.parse(OracleCard("Jar of Watchful Eyes", "{3}", "Artifact",
+    fun countersOfAnotherKindWerentRemovedThisWay() = assertTrue(OracleParser.parse(OracleCard("Jar of Sleepless Eyes", "{3}", "Artifact",
         "{3}, {T}, Remove all eyeball counters from this artifact: Draw X cards, where X is the number of charge counters removed this way."))
         .abilities.single() is Ability.Unparsed)
 

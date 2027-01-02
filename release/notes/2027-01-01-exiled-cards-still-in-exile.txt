@@ -1,0 +1,1 @@
+2: Cards that look at the cards they exiled (their number, power, colors or card types) no longer look at ones that have left exile.

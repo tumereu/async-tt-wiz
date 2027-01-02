@@ -606,8 +606,10 @@ class PcubeSweepScenariosTest {
         alice.battlefield(sojourner)
         alice.activates("Pcubesweep Sojourner")
         playOut()
-        expect { alice.battlefield has "Pcubesweep Packmate" }
-        assertEquals(1, counterOn("Pcubesweep Packmate"))
+        assertEquals(1, state.objOrThrow(card(sojourner, zone = Zone.Battlefield)).face)
+        assertEquals(1, counterOn(sojourner))
+        // the back face is 3/3
+        expect { (sojourner.power to sojourner.toughness) shouldBe (4 to 4) }
     }
 
     // CR 603.12, 614.6: of two exiled, one that returned is enough; with none returned nothing triggers

@@ -37939,9 +37939,13 @@ internal class Sentences(
         }
         return when (val effect = (step as? Step.Do)?.effect) {
             is Effect.Move -> {
-                val name = effect.postBind ?: effect.preBind
-                Step.Do(if (name != null) effect.copy(arrivedOnly = true) else effect.copy(postBind = "done this way", arrivedOnly = true)) to
-                    listOf(arcanum.api.Condition.NonEmpty(name ?: "done this way"))
+                // "Exile target creature you control, then return it to the battlefield. When you do, put a +1/+1 counter on it.", "Return up to two
+                // creature cards from your graveyard to the battlefield. When you do, …": what the cards were named as before, in exile or chosen, is
+                // the name of the permanents they become (the move does that itself when it gives no name), which the trigger reads (CR 400.7, 400.7j)
+                val before = (effect.objects as? Objects.Bound)?.name?.takeIf { effect.to.zone == Zone.Battlefield }
+                val name = effect.postBind ?: effect.preBind ?: before ?: "done this way"
+                Step.Do(effect.copy(postBind = effect.postBind ?: name.takeIf { effect.preBind == null }, arrivedOnly = true)) to
+                    listOf(arcanum.api.Condition.NonEmpty(name))
             }
             // a token exiled instead of entering was never created (CR 701.7a, 701.7b)
             is Effect.CreateToken -> {

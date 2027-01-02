@@ -19,6 +19,7 @@ import arcanum.api.PlayerFilter
 import arcanum.api.TurnStep
 import arcanum.api.Zone
 import arcanum.engine.cards.Cards
+import arcanum.engine.cards.face
 import arcanum.engine.decision.Answer
 import arcanum.engine.decision.Decision
 import arcanum.engine.scenario.Scenario
@@ -101,6 +102,16 @@ class PcubeSweepScenariosTest {
     private val rekindle = Cards.invent("Pcubesweep Rekindle", "{0}", "Sorcery", "Return target creature card from your graveyard to the battlefield. When you do, you gain 2 life.")
     private val brood = Cards.invent("Pcubesweep Brood", "{0}", "Sorcery", "Create a 2/2 green Bear creature token. When you do, you gain 2 life.")
     private val veil = Cards.invent("Pcubesweep Veil", "{0}", "Instant", "Until end of turn, if a creature would enter and it wasn't cast, exile it instead.")
+
+    private val detour = Cards.invent("Pcubesweep Detour", "{0}", "Sorcery", "Exile target creature, then return it to the battlefield under its owner's control. When you do, put a +1/+1 counter on it.")
+    private val salvage = Cards.invent("Pcubesweep Salvage", "{0}", "Sorcery", "Return up to one creature card from your graveyard to the battlefield. When you do, put a +1/+1 counter on it.")
+    private val tandem = Cards.invent("Pcubesweep Tandem", "{0}", "Sorcery", "Exile two target creatures and/or lands you control, then return them to the battlefield under their owner's control. When you do, you gain 2 life.")
+    private val turncoat = Cards.invent("Pcubesweep Turncoat", "{2}{B}", "Creature — Human Rogue",
+        "{T}: Exile this creature, then return it to the battlefield under an opponent's control. When you do, put a +1/+1 counter on it.", "2/2")
+    private val sojourner = Cards.inventFaces("Transform",
+        face("Pcubesweep Sojourner", "{2}{G}", "Creature — Human Scout",
+            "{T}: Exile this creature, then return it to the battlefield transformed under its owner's control. When you do, put a +1/+1 counter on it.", "2/2", null, null),
+        face("Pcubesweep Packmate", null, "Creature — Wolf", "", "3/3", null, "G"))
 
     private val boar = Cards.invent("Pcubesweep Boar", "{2}{G}", "Creature — Boar", "", "4/4")
     private val whelp = Cards.invent("Pcubesweep Whelp", "{G}", "Creature — Bear", "", "1/1")
@@ -553,6 +564,68 @@ class PcubeSweepScenariosTest {
             playOut()
             expect { if (veiled) alice.battlefield.isEmpty() else alice.battlefield has (if (spell == rekindle) boar else "Bear Token") }
             assertEquals(if (veiled) 20 else 22, alice.life, "$spell, veiled: $veiled")
+        }
+    }
+
+    private fun Scenario.counterOn(name: String) = state.objOrThrow(card(name)).counters(CounterKind.PowerToughness(1, 1))
+
+    // CR 400.7, 400.7j, 603.12, 614.6: "it" is the permanent that a card exiled or chosen just before became, whoever controls it; none came: no trigger
+    @Test
+    fun whenYouDoIsAboutThePermanentTheCardBecame() {
+        for (spell in listOf(detour, salvage)) for (veiled in listOf(false, true)) scenario(players = 3) {
+            if (spell == detour) bob.battlefield(boar) else alice.graveyard(boar)
+            alice.hand(spell)
+            carol.hand(veil)
+            if (veiled) {
+                carol.castsWithoutCosts(veil)
+                resolveAll()
+            }
+            alice.castsWithoutCosts(spell, target = boar.takeIf { spell == detour })
+            playOut(boar)
+            val owner = if (spell == detour) bob else alice
+            expect { if (veiled) owner.exile has boar else owner.battlefield has boar }
+            assertEquals(if (veiled) 0 else 1, counterOn(boar), "$spell, veiled: $veiled")
+        }
+    }
+
+    // CR 400.7, 603.12: the same for this creature, returned under the control of an opponent its controller chooses
+    @Test
+    fun whenYouDoIsAboutThisCreatureReturnedUnderAnOpponentsControl() = scenario(players = 3) {
+        alice.battlefield(turncoat)
+        alice.activates(turncoat)
+        playOut()
+        answer(Answer.Player(carol.id))
+        playOut()
+        expect { carol.battlefield has turncoat }
+        assertEquals(1, counterOn(turncoat))
+    }
+
+    // CR 400.7, 603.12, 712.11a: and returned transformed
+    @Test
+    fun whenYouDoIsAboutThisCreatureReturnedTransformed() = scenario {
+        alice.battlefield(sojourner)
+        alice.activates("Pcubesweep Sojourner")
+        playOut()
+        expect { alice.battlefield has "Pcubesweep Packmate" }
+        assertEquals(1, counterOn("Pcubesweep Packmate"))
+    }
+
+    // CR 603.12, 614.6: of two exiled, one that returned is enough; with none returned nothing triggers
+    @Test
+    fun whenYouDoNeedsOnlyOneOfThemToHaveReturned() {
+        for ((second, life) in listOf("Forest" to 22, whelp to 20)) scenario(players = 3) {
+            alice.battlefield(boar, second)
+            alice.hand(tandem)
+            bob.hand(veil)
+            bob.castsWithoutCosts(veil)
+            resolveAll()
+            alice.castsWithoutCosts(tandem, targets = listOf(boar, second))
+            playOut()
+            expect {
+                alice.exile has boar
+                if (second == whelp) alice.exile has whelp else alice.battlefield has second
+            }
+            assertEquals(life, alice.life, second)
         }
     }
 

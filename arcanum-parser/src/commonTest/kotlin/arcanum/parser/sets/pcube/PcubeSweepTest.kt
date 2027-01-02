@@ -36,6 +36,7 @@ import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.paidInto
 import arcanum.parser.cube.parsesTo
+import arcanum.parser.cube.thisWay
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -272,6 +273,19 @@ class PcubeSweepTest {
             Step.Pay(Cost(listOf(CostPart.OneOf(listOf(cost(mana("{2}")), cost(exiles(moved)))))), payer = Players.You, bind = "paid"),
             ifThen(Condition.And(listOf(Condition.Did("paid"), Condition.Or(listOf(Condition.Not(Condition.NonEmpty(moved)),
                 Condition.Compare(Value.Count(Objects.Where(Objects.Bound(moved), inZone(Zone.Exile))), Comparison.AtLeast, n(1)))))), youGainTwo),
+        ))
+    }
+
+    // CR 400.7, 603.12, 614.6: the card that returned keeps the name it had in exile, which the trigger asks for and "it" reads
+    @Test
+    fun whenYouDoAfterReturningTheExiledCard() {
+        val exiled = Objects.Bound("exiled")
+        card(name = "Pcubesweep Rebound", cost = "{1}{W}", type = "Sorcery",
+            text = "Exile target creature you control, then return it to the battlefield under your control. When you do, put a +1/+1 counter on it.") parsesTo abilities(spell(
+            move(target("creature"), Zone.Exile, postBind = "exiled"),
+            move(exiled, Zone.Battlefield, postBind = "exiled", controller = Players.You).thisWay(),
+            ifThen(Condition.NonEmpty("exiled"), reflexive(counters(exiled))),
+            targets = listOf(slot("creature", creatureYouControl)),
         ))
     }
 

@@ -12,7 +12,7 @@
 # Extra test patterns apply to the engine only once the set's own engine tests exist.
 # Fails when a suite it ran executed no tests, even if Gradle passed.
 # Exit 6: everything passed but the comparison's gate (a supported or cube card's model changed, or a card stopped being read):
-# each such card is to be checked against its text.
+# each such card is to be checked against its text, and is listed until it has a reason (model-changes.py).
 # Run from the worktree root. --diff compares with the newest state of master that the commit contains, whose snapshot it
 # takes first (base-snapshot.sh; usually from its cache); the parserDiff output goes to <plan>/full-run/, or the folder
 # $ATW_DIFF_OUT (replaced each run). Its summary
@@ -145,6 +145,8 @@ finish()
 EOF
 summary=$?
 if [ $rc != 0 ] && [ $summary = 0 ] && [ -f "$out/parser-diff.txt" ] && [ $diff = 1 ] &&
-  [ "$(grep -o "Execution failed for task '[^']*'" "$log" | sort -u)" = "Execution failed for task ':arcanum-tools:parserDiff'" ]; then rc=6; fi
+  [ "$(grep -o "Execution failed for task '[^']*'" "$log" | sort -u)" = "Execution failed for task ':arcanum-tools:parserDiff'" ]; then
+  python3 -I "$T/model-changes.py" list "$CODE" "$out" "$(git rev-parse HEAD)" && rc=6
+fi
 [ $rc != 0 ] || rc=$summary
 exit $rc

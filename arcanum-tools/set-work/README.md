@@ -134,7 +134,8 @@ the brackets (`<wt>` and `<plan>` as absolute paths) and send them exactly.
        the same ones until the fix is in; the merge of the chunk that has the fix brings them all to master.
      - `conflict with master`: nothing to hand on, as the next worker's `sync-master.sh` meets it and resolves it.
      - `cards read differently` (merged or not): the lines. Each card is checked against its text, and the rule fixed if it's
-       read wrongly; one answered for an earlier chunk needs nothing more.
+       read wrongly. Supported and cube cards and cards no longer read stay listed until each has a reason
+       (`bin/check-and-merge.sh --explain <code> "<reason>" "<card>" ...`, run by the worker that checked them).
      With no chunk left to run, a fix worker gets just that.
    - Stop the worker (TaskStop), even if it says it is waiting for background work: a finished worker woken later by a
      leftover background command rereads its whole context each time.
@@ -155,8 +156,8 @@ the brackets (`<wt>` and `<plan>` as absolute paths) and send them exactly.
 
    Fix and sweep workers start with `sync-master.sh` too, and each of their replies is checked and merged like a chunk's
    (`bin/check-and-merge.sh <code> fixes-1`, `sweep`).
-10. **Close.** Once `bin/check-and-merge.sh --status <code>` exits 0 (no job left, every chunk in master) and nothing it handed
-    on is open. In `<wt>`:
+10. **Close.** Once `bin/check-and-merge.sh --status <code>` exits 0 (no job left, every chunk in master, every
+    listed changed card with a reason; `merge-to-master.sh` refuses the close without them) and nothing it handed on is open. In `<wt>`:
     - `bin/sync-master.sh <CODE>` (a conflict: resolve it as it says, then run it again).
     - `bin/set-tests.sh <code> --diff`, then `bin/plan-lock.sh bin/gradle-slot.sh :arcanum-tools:setPlan --args=<CODE>`:
       0 unread.

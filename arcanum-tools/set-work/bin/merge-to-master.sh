@@ -3,7 +3,8 @@
 # the gate's verify worktree, everything compiles and the tests the merge adds or changes run. The whole suites, setSupport
 # and the app's checks run on master every few merges (scripts/master-verify.sh). One gate runs at a time (the merge lock
 # ~/projects/atw-cache/locks/master-merge.lock), and gates waiting for it are served together.
-#   merge-to-master.sh <code>           the set's close: also setSupport for this set (or card list)
+#   merge-to-master.sh <code>           the set's close: also setSupport for this set (or card list). Refused (exit 2) while
+#                                       a changed card has no reason (check-and-merge.sh --explain)
 #   merge-to-master.sh <code> --chunk   without it: a list of rules fixes. A set's chunks go through check-and-merge.sh
 # After merging, set/<code> is fast-forwarded to the merge (its tree is master's).
 # Run from the set's worktree root. Exit 0 merged; 2 usage or setup; 3 master or its checkout not ready (retry in a few
@@ -16,6 +17,9 @@ case "$#:${2:-}" in 1:) ;; 2:--chunk) mode=chunk ;; *) echo "Usage: merge-to-mas
 code=$(echo "$1" | tr 'A-Z' 'a-z'); CODE=$(echo "$1" | tr 'a-z' 'A-Z'); branch=set/$code
 [ "$(git rev-parse --abbrev-ref HEAD)" = "$branch" ] || { echo "Run it in the worktree of $branch" >&2; exit 2; }
 [ -z "$(git status --porcelain --untracked-files=no)" ] || { echo "Commit first: the worktree has changes" >&2; exit 2; }
+if [ $mode = close ] && ! python3 -I "$(dirname "$0")/model-changes.py" open "$CODE"; then
+  echo "The set can't close before each has one" >&2; exit 2
+fi
 extras=(); [ $mode = chunk ] || extras=(--extra ":arcanum-tools:setSupport -Psets=$CODE")
 root=$(git rev-parse --show-toplevel)
 "$root/scripts/merge-gate.sh" "$branch" "${extras[@]}"

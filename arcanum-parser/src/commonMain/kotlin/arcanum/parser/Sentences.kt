@@ -5321,6 +5321,9 @@ internal class Sentences(
         if (stateTriggerSelf) context.it = Objects.Self // fdn
         // chunk 20
         context.that = that
+        // pcube chunk 02: a step has no object: "At the beginning of the upkeep of enchanted creature's controller, … that creature": the enchanted one
+        if (event is EventPattern.StepBegins && that is Objects.EventObject && event.whose == PlayerFilter.Is(Players.ControllerOf(Objects.AttachedTo(Objects.Self))))
+            context.that = Objects.AttachedTo(Objects.Self)
         // ogw fixes: "Whenever you cast a spell that targets only a single creature, … that creature": the one it targeted as it was cast, not the spell
         namedTarget(event, text)?.let { if (it != Objects.Self) context.that = it; context.it = it }
         // lci chunk 04: what "it" names, given by the caller (the card a reflexive trigger's "this way" discarded)

@@ -1,0 +1,1 @@
+3: Cards like "If a source would deal damage to you, prevent that damage and put a counter" now put a counter for each source when several deal damage at once.

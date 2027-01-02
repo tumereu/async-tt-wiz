@@ -143,7 +143,8 @@ class SharedFlow private constructor(
      * [Decision.ChooseObjects] of all its options, as scry's "Order on top" and "Order on the bottom" after "Put on the
      * bottom", CR 701.22, or cards going to a graveyard together, STK-289), the order in [then] of those cards answers it in the same call;
      * so does one that also orders cards the engine doesn't ask about (a discarded card a replacement exiles instead, CR 614.6). An order the
-     * engine doesn't ask (one card) is left out; whatever is still asked stays open.
+     * engine doesn't ask (one card) is left out; whatever is still asked stays open. Piles made a question each (CR 700.3,
+     * [arcanum.engine.Pending.separating]) are answered so too: [answer] the first asked now, [then] those after it but the last, in order.
      * @throws IllegalArgumentException when the engine refuses [answer] (nothing changes).
      */
     fun answer(answer: Answer, then: List<Answer.Objects>): EngineRun {
@@ -151,6 +152,11 @@ class SharedFlow private constructor(
         return call().apply {
             perform(Input.Answer(open.id, answer))
             val left = then.toMutableList()
+            // STK-296: the piles after the first, each of what is left then; one that has nothing left isn't asked
+            while (left.isNotEmpty() && pending?.let { it.decision.player == open.player && it.separating?.now?.isNotEmpty() == true } == true) {
+                val next = pending?.decision as? Decision.ChooseObjects ?: break
+                perform(Input.Answer(next.id, Answer.Objects(left.removeAt(0).chosen.filter { it in next.options })))
+            }
             while (left.isNotEmpty()) {
                 val next = pending?.decision as? Decision.ChooseObjects ?: break
                 if (next.player != open.player || next.source != open.source || next.min != next.options.size) break

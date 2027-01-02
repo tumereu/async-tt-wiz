@@ -5,6 +5,7 @@ AFR Adventures in the Forgotten Realms
 AKH Amonkhet
 BFZ Battle for Zendikar
 BLB Bloomburrow
+BNG Born of the Gods
 BRO The Brothers' War
 DFT Aetherdrift
 DGM Dragon's Maze

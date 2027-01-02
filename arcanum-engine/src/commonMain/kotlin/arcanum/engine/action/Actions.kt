@@ -2805,6 +2805,8 @@ internal object Actions {
                 act.recorder.notes += "Token ${shaped.id} enters as a copy of $of (CR 614.1c, 616.1c)"
             }
             val t = shaped
+            // cr 77, CR 800.4b: nor is one created that a replacement effect would put under the control of a player who has left the game
+            if (act.state.hasLeft(t.controller ?: controller)) return@mapNotNull null
             // snc fixes: a planeswalker or battle token enters with its printed loyalty or defense too (CR 306.5b, 310.4b, 111.10: the copy
             // of a planeswalker spell becoming a token; its X is the copied spell's, CR 107.3m)
             val printed = t.definition.faces.getOrNull(t.face)?.let { f ->

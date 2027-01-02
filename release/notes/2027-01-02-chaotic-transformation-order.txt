@@ -1,0 +1,1 @@
+3: When Chaotic Transformation exiles several permanents, the cards are now revealed for the active player's permanents first, and whoever cast it chooses the order when one player lost permanents of different types.

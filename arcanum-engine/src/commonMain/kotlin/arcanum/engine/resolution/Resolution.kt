@@ -224,6 +224,7 @@ internal object Resolution {
                 }
                 if (c.step < steps.size) {
                     val scope = Scope(act, causeOf(act, partOf(item, c.step)), partNames(item, c.step, c.names), item.event)
+                    chooseDefending(scope, item, steps[c.step])
                     // avr chunk 03b, CR 608.2c: a repeated process is carried out step by step too, so what one of them did is seen while the next asks
                     val process = (steps[c.step] as? Step.RepeatWhile)?.takeIf { !once && it.steps.isNotEmpty() }
                     val repeating = if (process != null) Steps.runOf(scope, process, c.repeating ?: Continuation.Repeating()) else null.also { Steps.run(scope, steps[c.step]) }
@@ -249,6 +250,34 @@ internal object Resolution {
                 return Progress.Waiting(Pending(n.decision, c.copy(kept = kept, keptFrom = if (kept.isEmpty()) 0 else counter), reveals, n.about, act.answeredFor.toList(), n.secret, n.group, act.voting, act.separating))
             }
         }
+    }
+
+    // cr 77
+    /**
+     * CR 508.5a, 802.2a: "defending player" in an ability that triggered on creatures attacking several players ("whenever you attack, defending player loses 2 life")
+     * is one of them, which its controller chooses before the first [step] that says it; the rest of the ability means the same one ([Evaluator.DEFENDING_PLAYER]).
+     * Where a target was chosen by it ("target creature defending player controls"), it is the player that target is or belongs to.
+     */
+    private fun chooseDefending(scope: Scope, item: StackItem, step: Step) {
+        val event = scope.event ?: return
+        if (event.objects.sumOf { if (it.role == arcanum.api.EventRole.Object) it.ids.size else 0 } < 2 || scope.names[Evaluator.DEFENDING_PLAYER] != null) return
+        val json = kotlinx.serialization.json.Json
+        val said = json.encodeToString(arcanum.api.Players.serializer(), Evaluator.DEFENDING_ATTACKERS)
+        if (said !in json.encodeToString(Step.serializer(), step)) return
+        val act = scope.act
+        val all = scope.players(Evaluator.DEFENDING_ATTACKERS)
+        if (all.size < 2) return
+        val e = scope.eval()
+        val targeted = Targeting.slotsOf(act, item).filter { said in arcanum.engine.casting.Targets.written(it.slot) }.flatMap { item.targets[it.key].orEmpty() }
+            .mapNotNull { ref -> when (ref) {
+                is TargetRef.Player -> ref.id
+                is TargetRef.Object -> if (act.state.obj(ref.id)?.zone == Zone.Graveyard) e.ownerOf(ref.id) else e.controllerOf(ref.id)
+            } }
+        val here = all.filterNot { act.state.player(it).lost }.ifEmpty { return }
+        val among = here.filter { it in targeted }.ifEmpty { here }
+        val chosen = if (among.size == 1) among.single() else (act.ask { arcanum.engine.decision.Decision.ChoosePlayer(it, scope.you, scope.self, among) } as Answer.Player).player
+        require(chosen in among) { "Not a defending player: $chosen" }
+        scope.names = scope.names.with(Evaluator.DEFENDING_PLAYER, NamedValue.Players(listOf(chosen)))
     }
 
     // dsk gaps
@@ -293,7 +322,8 @@ internal object Resolution {
         val source = selfOf(item)
         // reaudit cr 13, CR 112.2, 608.2b: targets are checked for the spell's controller now (a player who gained control of it)
         val controller = controllerOf(act, item)
-        var names = item.names
+        // cr 77: a "defending player" chosen for the ability that created this one isn't this one's
+        var names = if (Evaluator.DEFENDING_PLAYER in item.names.values) Bindings(item.names.values - Evaluator.DEFENDING_PLAYER) else item.names
         item.announced.forEach { (name, value) -> names = names.with(name, NamedValue.Number(value)) }
         var anyTargets = false
         var anyLegal = false

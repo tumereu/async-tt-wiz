@@ -131,7 +131,7 @@ class PcubeChunk05EntersTriggersAndSpellsTest {
     ) parsesTo abilities(
         Keyword.Flash,
         Keyword.Flying,
-        triggered(entersSelf, tapIt(Objects.Each(and(creature, not(you)))), abilityWord = "Psychic Defense"),
+        triggered(entersSelf, tapIt(Objects.Each(and(creature, ObjectFilter.ControlledBy(PlayerFilter.Not(PlayerFilter.You))))), abilityWord = "Psychic Defense"),
     )
 
     // CR 608.2c: the second sentence replaces the first for a Demon; "that creature" is the target, not the one entering

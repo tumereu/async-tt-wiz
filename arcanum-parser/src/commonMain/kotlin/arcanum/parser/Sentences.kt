@@ -4129,7 +4129,7 @@ internal class Sentences(
             val sources = Filters.noun(m.groupValues[2]) ?: return null
             val players = if (m.groupValues[1] == "opponent") PlayerFilter.Opponent else PlayerFilter.Any
             return arcanum.api.Trigger.On(listOf(EventPattern.Damage(sources, RecipientFilter(players = players), combat = true,
-                per = arcanum.api.DamageOccurrence.Recipient)), oneOrMore = true) to null
+                per = arcanum.api.DamageOccurrence.Recipient)), oneOrMore = true, batchPerPlayer = true) to null // cr 75: each of them, CR 603.2c
         }
         // afr chunk 09: "At the end of the first combat phase on your turn" (that phase's end of combat step, CR 511.2; the first: one beginning of
         // combat step so far this turn, CR 506.1)

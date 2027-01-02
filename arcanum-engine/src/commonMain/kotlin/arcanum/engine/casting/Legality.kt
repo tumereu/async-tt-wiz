@@ -1092,7 +1092,7 @@ internal object Legality {
     private fun notTheirs(snap: Snapshot, player: PlayerId, source: ObjectId, instance: AbilityInstance): String? =
         when (val ability = instance.ability) {
             is Ability.Activated ->
-                if (Mana.functionsFor(snap, player, source, ability)) null else "it can't be activated now (zone, cost, condition or who may activate)"
+                if (Mana.functionsFor(snap, player, source, instance)) null else "it can't be activated now (zone, cost, condition or who may activate)"
             is Ability.SpecialAction -> {
                 val o = snap.state.obj(source) ?: return "no such object"
                 val you = snap.board.controller(source) ?: o.owner

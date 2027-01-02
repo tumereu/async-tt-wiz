@@ -1809,6 +1809,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         a.instructions.steps.forEachIndexed { i, step ->
             val add = (step as? Step.Do)?.effect as? Effect.AddMana ?: return@forEachIndexed
             if (add.mana.kind !is ManaKind.Choose && add.mana.kind !is ManaKind.AsCouldProduce) return@forEachIndexed
+            if (!Mana.addsToActivator(step)) return@forEachIndexed // cr 75: each who gets it chooses as it is added
             val key = "$COLOR$i"
             val chosen = (choices.names[key] as? NamedValue.Colors)?.colors.orEmpty()
             // "In any combination of colors": a colour for each mana, else one for all of it

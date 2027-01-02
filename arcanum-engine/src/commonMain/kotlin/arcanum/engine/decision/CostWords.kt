@@ -4,17 +4,21 @@ import arcanum.api.CardType
 import arcanum.api.CardTypeRef
 import arcanum.api.Color
 import arcanum.api.ColorRef
+import arcanum.api.Combine
 import arcanum.api.Comparison
 import arcanum.api.Cost
+import arcanum.api.CostChange
 import arcanum.api.CostObjects
 import arcanum.api.CostPart
 import arcanum.api.CounterKind
 import arcanum.api.KeywordAction
+import arcanum.api.NumericProperty
 import arcanum.api.ObjectCategory
 import arcanum.api.ObjectFilter
 import arcanum.api.Objects
 import arcanum.api.PlayerFilter
 import arcanum.api.Players
+import arcanum.api.SharedQuality
 import arcanum.api.Status
 import arcanum.api.SubtypeRef
 import arcanum.api.Supertype
@@ -68,6 +72,28 @@ internal object CostWords {
             }
         } ?: return null
     }.ifEmpty { return null }.joinToString(", ")
+
+    /** The sentence of an equip ability's line that changes its cost ("This ability costs {1} less to activate for each color of the creature it targets.", CR 601.2f);
+     * null when it counts something these words don't say. */
+    fun equipChange(change: CostChange): String? {
+        val each = when (val times = change.times) {
+            is Value.Of -> ((times.property as? NumericProperty.Counters)?.kind?.let { "${Effects.counterLabel(it)} counter on the creature it targets" })
+                .takeIf { times.objects == EQUIPPED && times.how == Combine.Single }
+            is Value.CountDistinct -> "color of the creature it targets".takeIf { times.objects == EQUIPPED && times.quality == SharedQuality.Color }
+            is Value.Count -> (times.objects as? Objects.Each)?.filter?.let(::eachYouControl)
+            else -> null
+        } ?: return null
+        return "This ability costs ${change.mana} ${if (change is CostChange.Less) "less" else "more"} to activate for each $each."
+    }
+
+    private val EQUIPPED = Objects.Target("creature")
+
+    /** "other Equipment you control"; null unless [filter] asks for your permanents in words known here. */
+    private fun eachYouControl(filter: ObjectFilter): String? {
+        if (ObjectFilter.ControlledBy(PlayerFilter.You) !in (filter as? ObjectFilter.And)?.all.orEmpty()) return null
+        val one = words(filter, Zone.Battlefield)?.said(Amount(1), Zone.Battlefield, whose = YOU_CONTROL) ?: return null
+        return if (one.startsWith("another ")) "other " + one.removePrefix("another ") else one.substringAfter(' ')
+    }
 
     private val PAY_ITS_POWER = CostPart.PayLife(Value.Of(arcanum.api.NumericProperty.Power, Objects.Self, arcanum.api.Combine.Single))
 

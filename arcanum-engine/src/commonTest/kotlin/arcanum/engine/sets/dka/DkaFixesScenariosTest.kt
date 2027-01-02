@@ -1,18 +1,23 @@
 package arcanum.engine.sets.dka
 
 import arcanum.api.Ability
+import arcanum.api.Affected
 import arcanum.api.CardDefinition
 import arcanum.api.CardType
+import arcanum.api.Duration
 import arcanum.api.Effect
 import arcanum.api.FaceDefinition
 import arcanum.api.Instructions
 import arcanum.api.Keyword
 import arcanum.api.Layout
 import arcanum.api.ManaCost
+import arcanum.api.Mechanic
 import arcanum.api.ObjectFilter
 import arcanum.api.Objects
 import arcanum.api.Players
 import arcanum.api.Step
+import arcanum.api.TargetKind
+import arcanum.api.TargetSlot
 import arcanum.api.TurnStep
 import arcanum.api.Value
 import arcanum.api.Zone
@@ -152,6 +157,68 @@ class DkaFixesScenariosTest {
             // CR 701.3b: the Lich is no Equipment
             assertEquals(null, state.objOrThrow(card(lich)).attachedTo)
         }
+    }
+
+    private val perCounter = "Equip {3}. This ability costs {1} less to activate for each +1/+1 counter on the creature it targets."
+    private val perColor = "Equip {4}. This ability costs {1} less to activate for each color of the creature it targets."
+    private val perOther = "Equip {3}. This ability costs {1} less to activate for each other Equipment you control."
+    private val zealot = Cards.invent("Dka Fix Zealot", "{R}{W}", "Creature — Human Soldier", "", "2/2")
+
+    private fun Scenario.textOnStack(): String? = (state.stackItems.getValue(state.stack.single()).ability as? Ability.Activated)?.text
+
+    // CR 113.10, 702.6a, 601.2f: an equip ability another card lent says the sentence changing its cost, on the permanent and on the Stack, and costs that much less
+    @Test
+    fun aBorrowedEquipAbilitySaysWhatChangesItsCost() {
+        // each with the number of lands that pays for it: {3} less the other Equipment, {4} less two colors, {3} less no counters
+        for ((index, case) in listOf(perOther to 2, perColor to 2, perCounter to 3,
+            "Equip {3}. This ability costs {1} less to activate for each artifact creature you control." to 3).withIndex()) scenario(players = 3) {
+            val (line, lands) = case
+            val lender = Cards.invent("Dka Fix Lender $index", "{1}", "Artifact — Equipment", "Equipped creature gets +1/+0.\n$line")
+            alice.battlefield(zealot, blade, spare, *Array(lands) { "Plains" })
+            bob.graveyard(lender)
+            assertEquals(listOf<String?>(null, line), activatedTexts(blade))
+            alice.activates(blade, ability = 1, target = zealot)
+            assertEquals<String?>(line, textOnStack())
+            resolveAll()
+            assertEquals(TargetRef.Object(card(zealot)), state.objOrThrow(card(blade)).attachedTo)
+        }
+    }
+
+    // CR 113.10, 702.6a, 702.6d: of a card with two equip abilities each says its own line, whichever is printed first, on the permanent and on the Stack
+    @Test
+    fun eachOfTwoBorrowedEquipAbilitiesSaysItsOwnLine() {
+        for ((index, lines) in listOf(listOf(perColor, "Equip legendary creature {1}"), listOf("Equip {1}", perOther), listOf(perColor, perOther)).withIndex())
+            for (used in lines.indices) scenario {
+                val lender = Cards.invent("Dka Fix Twofold $index", "{1}", "Artifact — Equipment", lines.joinToString("\n"))
+                val hero = Cards.invent("Dka Fix Hero", "{1}{W}", "Legendary Creature — Human Soldier", "", "2/2")
+                alice.battlefield(hero, blade, "Plains", "Plains", "Plains")
+                bob.graveyard(lender)
+                assertEquals(listOf<String?>(null) + lines, activatedTexts(blade))
+                alice.activates(blade, ability = 1 + used, target = hero)
+                assertEquals<String?>(lines[used], textOnStack())
+            }
+    }
+
+    // CR 113.10, 611.2c, 702.6a: gained as an effect resolves, the lender's own equip ability says its line and the one an effect gave the lender only what it was given
+    @Test
+    fun anEquipAbilityAnEffectGaveTheLenderDoesntSayItsPrintedOnesLine() = scenario {
+        val lender = Cards.invent("Dka Fix Gifted Blade", "{1}", "Artifact — Equipment", perOther)
+        val smith = Cards.invent("Dka Fix Smith", "{3}", "Artifact", "Artifacts you control have equip {2}.")
+        // "Target creature gains all activated abilities of target permanent until end of turn."
+        val lending = Cards.define("Dka Fix Lending", CardDefinition(Layout.Normal, listOf(FaceDefinition("Dka Fix Lending", ManaCost.parse("{0}"), types = listOf(CardType.Instant),
+            abilities = listOf(Ability.Spell(Instructions(
+                targets = listOf("creature" to ObjectFilter.Type(CardType.Creature), "lender" to ObjectFilter.InZone(Zone.Battlefield)).map { (name, what) ->
+                    TargetSlot(name, TargetKind.Objects(what), min = Value.Fixed(1), max = Value.Fixed(1)) },
+                steps = listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.GainAbilitiesOf(Objects.Target("lender"), asResolved = true)),
+                    Affected.Objects(Objects.Target("creature")), Duration.EndOfTurn))))))))))
+        alice.battlefield(bear, mentor, lender, smith, "Plains")
+        alice.hand(lending)
+        alice.casts(lending, targets = listOf(bear, lender))
+        resolveAll()
+        assertEquals(listOf<String?>(perOther, "Equip {2}"), activatedTexts(bear))
+        // {2}, less {1} for the Mentor
+        alice.activates(bear, ability = 1, target = mentor)
+        assertEquals<String?>("Equip {2}", textOnStack())
     }
 
     private val masks = Cards.invent("Dka Fix Masks", "{4}{B}{B}", "Legendary Creature — Shapeshifter Spirit", """

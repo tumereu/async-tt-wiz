@@ -8037,7 +8037,14 @@ internal class Sentences(
         Frf.PREVENT_THEN_DEALS_THAT_MUCH.matchEntire(text)?.takeIf { isSelf(it.groupValues[4].ifEmpty { it.groupValues[5] }) }?.let { m ->
             return attempt(context) {
                 val prevent = effect(m.groupValues[1], context) ?: return@attempt null
-                val apply = (prevent.lastOrNull() as? Step.Do)?.effect as? Effect.ApplyMechanics ?: return@attempt null
+                val prevents = (prevent.lastOrNull() as? Step.Do)?.effect
+                // bng chunk 05c: Acolyte's Reward, "Prevent the next X damage … If damage is prevented this way, ~ deals that much damage to any target.":
+                // the shield does it each time it prevents some (CR 615.5, 615.7)
+                if (prevents is Effect.PreventDamage && prevents.additional == null && prevents.redirectTo == null && m.groupValues[3].isEmpty()) {
+                    val back = Step.Do(Effect.DealDamage(gtcRecipients(m.groupValues[6], context) ?: return@attempt null, Value.Bound("prevented"), Objects.Self))
+                    return@attempt prevent.dropLast(1) + Step.Do(prevents.copy(additional = Instructions(steps = listOf(back)), bind = "prevented"))
+                }
+                val apply = prevents as? Effect.ApplyMechanics ?: return@attempt null
                 val prevention = apply.mechanics.singleOrNull() as? Mechanic.Prevention ?: return@attempt null
                 if (prevention.additional != null || prevention.bind != null) return@attempt null
                 val prevented = Value.Bound("prevented")
@@ -23736,18 +23743,23 @@ internal class Sentences(
         // dmr chunk 07: also "… to target creature this turn." (a shield on that object, CR 615.7)
         // dom chunk 04: Healing Grace, "… to any target this turn by a source of your choice." (the source chosen as it resolves, CR 609.7a)
         // ths chunk 06c: also "the next 1 combat damage" (only combat damage uses the shield up)
+        // bng chunk 05c: also "the next X damage", X announced or defined by "where X is …" (found as the shield is made, CR 608.2h)
         Rtr.PREVENT_NEXT_TO_YOU.matchEntire(sentence)?.let { m ->
+            val amount = mechanicCount(m.groupValues[1]) ?: return@let
             val to = when (m.groupValues[3]) {
                 "you" -> arcanum.api.Recipients(players = Players.You)
+                "you and/or permanents you control" -> arcanum.api.Recipients()
                 "any target" -> { context.anyTarget(); arcanum.api.Recipients(target = "any") }
                 else -> arcanum.api.Recipients(objects = gtcSubject(m.groupValues[3], context)?.takeIf { it is Objects.Target } ?: return null)
             }
             val chosen = m.groupValues[4].isNotEmpty()
             return listOfNotNull(
                 SOURCE_OF_YOUR_CHOICE.takeIf { chosen },
-                Step.Do(Effect.PreventDamage(to, Value.Fixed(m.groupValues[1].toInt()),
+                Step.Do(Effect.PreventDamage(to, amount,
                     from = if (chosen) ObjectFilter.Is(Objects.Bound("source")) else ObjectFilter.Any, duration = arcanum.api.Duration.EndOfTurn,
-                    combat = true.takeIf { m.groupValues[2].isNotEmpty() })))
+                    combat = true.takeIf { m.groupValues[2].isNotEmpty() },
+                    // avr chunk 04a: one shield, for whatever permanents you control as the damage would be dealt (CR 611.2c)
+                    covers = if (m.groupValues[3].startsWith("you and/or ")) preventedDamageRecipient(m.groupValues[3].replaceFirst("and/or", "or")) else null)))
         }
         // rtr chunk 03: "Prevent all combat damage that would be dealt to you this turn." (CR 615.1a)
         if (sentence == "Prevent all combat damage that would be dealt to you this turn.") {
@@ -25905,7 +25917,7 @@ internal class Sentences(
         val CASTS_A_SPELL_FROM = Regex("""(a player|you) casts? an? (spell|.+ spell) from a graveyard""")
         val PUT_INTO_A_GRAVEYARD_FROM_ANYWHERE = Regex("""(.+) is put into a graveyard from anywhere""")
         // rtr chunk 03
-        val PREVENT_NEXT_TO_YOU = Regex("""Prevent the next (\d+) (combat )?damage that would be dealt to (you|any target|target [a-z ]+?) this turn( by a source of your choice)?\.""") // dom
+        val PREVENT_NEXT_TO_YOU = Regex("""Prevent the next (\d+|X) (combat )?damage that would be dealt to (you|you and/or permanents you control|any target|target [a-z ]+?) this turn( by a source of your choice)?\.""") // dom
         val THAT_PLAYER_SACRIFICES_UNLESS_PAYS_X = Regex("""That player sacrifices it unless they pay \{X\}, where X is its mana value\.""")
         val STEP_OF_ENCHANTED_CONTROLLER = Regex("""the beginning of the (upkeep|draw step) of enchanted (?:creature|permanent|land)'s controller""")
         val ENCHANTED_BECOMES_TAPPED = Regex("""enchanted (?:land|creature|permanent) becomes tapped""")

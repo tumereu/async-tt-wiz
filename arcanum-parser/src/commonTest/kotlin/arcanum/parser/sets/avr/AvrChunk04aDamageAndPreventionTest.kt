@@ -5,6 +5,7 @@ import arcanum.api.Combine
 import arcanum.api.Duration
 import arcanum.api.Effect
 import arcanum.api.EventPattern
+import arcanum.api.Instructions
 import arcanum.api.Keyword
 import arcanum.api.Mechanic
 import arcanum.api.NumericProperty
@@ -130,5 +131,20 @@ class AvrChunk04aDamageAndPreventionTest {
             untilEndOfTurn(Objects.Bound("them"), Mechanic.ControlledBy(Players.You)),
             untapIt(Objects.Bound("them")),
             gains(Objects.Bound("them"), Keyword.Haste)),
+    )
+
+    // CR 615.5, 615.7, 611.2c: one shield for you and whatever permanents you control then; 107.3a (X), 601.2c (the target chosen as it's cast)
+    @Test
+    fun divineDeflection() = card(
+        name = "Radiant Rebuff",
+        cost = "{X}{W}",
+        type = "Instant",
+        text = "Prevent the next X damage that would be dealt to you and/or permanents you control this turn. " +
+            "If damage is prevented this way, Radiant Rebuff deals that much damage to any target.",
+    ) parsesTo abilities(
+        spell(doing(Effect.PreventDamage(Recipients(), Value.Announced("X"), from = ObjectFilter.Any, duration = Duration.EndOfTurn,
+            additional = Instructions(steps = listOf(damage(Value.Bound("prevented"), toAny))), bind = "prevented",
+            covers = RecipientFilter(objects = and(permanentFilter, you), players = PlayerFilter.You))),
+            targets = listOf(anyTarget), announced = listOf("X")),
     )
 }

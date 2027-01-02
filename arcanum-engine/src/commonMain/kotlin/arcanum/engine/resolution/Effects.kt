@@ -2279,6 +2279,13 @@ internal object Effects {
 
     /** "Prevent the next N damage" (CR 615.7, D26): a shield effect object whose amount goes down as it prevents. */
     private fun preventDamage(scope: Scope, effect: Effect.PreventDamage) {
+        // avr chunk 04a: "you and/or permanents you control": one shield for whatever that is as the damage would be dealt (CR 615.7, 611.2c); one of 0 does nothing
+        effect.covers?.let { covers ->
+            val amount = scope.value(effect.amount)
+            if (amount > 0) applyMechanics(scope, listOf(Mechanic.Prevention(EventPattern.Damage(effect.from, covers, combat = effect.combat),
+                additional = effect.additional, bind = effect.bind)), null, effect.duration, null, amountLeft = amount)
+            return
+        }
         val targets = recipients(scope, effect.to)
         // dmr: "Prevent the next 5 damage … to any number of targets, divided as you choose": each target its own shield of its share (CR 601.2d, 615.7)
         val divided = scope.cause.item?.divided.orEmpty()
@@ -2303,7 +2310,8 @@ internal object Effects {
                 .with(REDIRECT_TO_PLAYERS, NamedValue.Players(refs.filterIsInstance<TargetRef.Player>().map { it.id }))
             arcanum.api.Recipients(objects = Objects.Bound(REDIRECT_TO), players = Players.Bound(REDIRECT_TO_PLAYERS))
         }
-        applyMechanics(scope, listOf(Mechanic.Prevention(pattern, redirectTo = redirect)), null, effect.duration, null, amountLeft = amount)
+        applyMechanics(scope, listOf(Mechanic.Prevention(pattern, additional = effect.additional, redirectTo = redirect, bind = effect.bind)), null, effect.duration, null,
+            amountLeft = amount)
         scope.names = saved
     }
 

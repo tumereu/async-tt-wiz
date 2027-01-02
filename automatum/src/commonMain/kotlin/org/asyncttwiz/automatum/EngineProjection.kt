@@ -183,8 +183,9 @@ object EngineProjection {
             val parts = if (playZone == PlayZone.BATTLEFIELD) obj.statuses.status<arcanum.engine.state.ObjectStatus.Merged>()?.let { it.above + it.below }.orEmpty() else emptyList()
             fun partShown(part: arcanum.engine.state.MergedPart): Pair<String, String> {
                 val prepared = byCard[part.id.card.value]
-                val partDigest = if (prepared != null && !part.token && !part.copyOfCard) prepared.definition
-                    else part.definition?.let { AtwTokens.submitted(it, token = true).also { d -> definitions[d.digest] = d }.digest }
+                // A card that started outside the game isn't among the prepared ones: its own card data by its identity, as digestOf finds it
+                val partDigest = (if (part.token || part.copyOfCard) null else prepared?.definition ?: part.definition?.let(shownObjects::cardData)?.digest)
+                    ?: part.definition?.let { AtwTokens.submitted(it, token = true).also { d -> definitions[d.digest] = d }.digest }
                         ?: prepared?.definition ?: UNKNOWN.digest.also { definitions[it] = UNKNOWN }
                 val faces = definitions[partDigest]?.definition?.faces.orEmpty()
                 return partDigest to ((faces.getOrNull(part.face) ?: faces.firstOrNull())?.faceId ?: "")

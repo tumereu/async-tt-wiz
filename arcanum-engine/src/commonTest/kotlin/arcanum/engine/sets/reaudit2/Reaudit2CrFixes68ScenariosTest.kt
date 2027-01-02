@@ -333,7 +333,7 @@ class Reaudit2CrFixes68ScenariosTest {
     // ---- 10. What the next spell has as it becomes cast
 
     private val squall = Cards.invent("Squall Totem C68", "{2}{U}{R}", "Artifact", "{0}: The next instant or sorcery spell you cast this turn has storm.")
-    private val spark = Cards.invent("Spark Jolt C68", "{R}", "Instant", "Spark Jolt C68 deals 2 damage to any target.")
+    private val spark = Cards.invent("Kindling Zap C68", "{R}", "Instant", "Kindling Zap C68 deals 2 damage to any target.")
     private val drip = Cards.invent("Slow Drip C68", "{R}", "Instant", "You gain 1 life.")
 
     // CR 702.40a, 611.2f, 601.2i: storm triggers as it is cast, for the two spells before it; the spell after it has none

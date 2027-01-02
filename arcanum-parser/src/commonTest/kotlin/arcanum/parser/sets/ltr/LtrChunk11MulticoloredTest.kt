@@ -234,9 +234,9 @@ class LtrChunk11MulticoloredTest {
         pt = "3/4",
     ) parsesTo abilities(
         Keyword.Haste,
-        triggered(entersSelf, move(target("creature"), Zone.Exile),
+        triggered(entersSelf, arcanum.api.Step.Do(arcanum.api.Effect.Move(target("creature"), arcanum.api.Destination(Zone.Exile), preBind = "exiled")),
             // the permanent as it last was, not the card in exile (CR 608.2h)
-            untilEndOfTurn(Objects.Each(and(legendary, creature, you)), has(Keyword.Protection(ObjectFilter.Shares(arcanum.api.SharedQuality.Color, target("creature"))))),
+            untilEndOfTurn(Objects.Each(and(legendary, creature, you)), has(Keyword.Protection(ObjectFilter.Shares(arcanum.api.SharedQuality.Color, Objects.Bound("exiled"))))),
             targets = listOf(slot("creature", and(creature, opponents, ObjectFilter.Power(Comparison.Greater, power(Objects.Self)))))),
     )
 

@@ -2,6 +2,7 @@ package arcanum.engine.casting
 
 import arcanum.api.Instructions
 import arcanum.api.Mechanic
+import arcanum.api.ObjectFilter
 import arcanum.api.Step
 import arcanum.api.TargetKind
 import arcanum.api.TargetSlot

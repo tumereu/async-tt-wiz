@@ -95,19 +95,20 @@ class Reaudit2CrFixes68ScenariosTest {
         assertEquals(9, state.cardsIn(Zone.Library, alice.id).size)
     }
 
-    private val pact = Cards.invent("Seized Shelter C68", "{W}", "Instant", "Gain control of target artifact. You gain protection from each of your opponents until your next turn.")
+    private val pact = Cards.invent("Seized Workshop C68", "{W}", "Instant", "Gain control of target artifact.")
 
     // CR 702.16k, 608.2b: judged again as it resolves, when Alice controls the artifact but not Bob's ability
     @Test
     fun theAbilityStaysItsControllersAfterItsSourceChangesHands() = scenario(players = 3) {
         libraries()
         bob.battlefield(grindstone)
-        alice.hand(pact)
+        alice.hand(pact, shelter)
         alice.passes()
         bob.activates(grindstone, target = "alice")
         bob.passes()
         carol.passes()
         alice.castsWithoutCosts(pact, target = grindstone)
+        alice.castsWithoutCosts(shelter)
         playOut()
         expect { grindstone.controller shouldBe alice.id }
         assertEquals(12, state.cardsIn(Zone.Library, alice.id).size)

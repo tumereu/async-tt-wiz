@@ -158,7 +158,8 @@ internal class EngineTableKit(val scenario: EngineCombatScenario = EngineCombatS
     /** Settles until [done] (at most [rounds] times), failing with [what] when it never holds. */
     fun playOn(what: String, rounds: Int = 20, bobActs: Boolean = true, done: () -> Boolean) {
         repeat(rounds) { if (done()) return; settle(bobActs) }
-        if (!done()) fail("$what: ${state().turn}; Alice: ${alice.device.status}; Bob: ${bob.device.status} at ${bob.device.model.engine.turn.step}")
+        if (!done()) fail("$what: ${state().turn}; Alice: ${alice.device.status}; Bob: ${bob.device.status} at ${bob.device.model.engine.turn.step}\n" +
+            "Alice's device: ${alice.device.recentRecord(25).joinToString("\n  ") { it.take(300) }}\n${AppLog.text().lines().takeLast(25).joinToString("\n  ") { it.take(300) }}")
     }
 
     /** Alice's own Main 1 with priority, the Stack empty. */

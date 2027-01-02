@@ -655,6 +655,48 @@ class EngineHandCastsTest {
         } finally { org.asyncttwiz.protocol.Faults.sink = sink }
     }
 
+    /** [state] after Alice cast the creature [card] and everything on the Stack resolved, its trigger targeting the only card it can. */
+    private fun resolved(state: arcanum.engine.state.GameState, card: String): arcanum.engine.state.GameState {
+        fun perform(input: Input) = arcanum.engine.Engine.perform(state, input, org.asyncttwiz.protocol.game.EnginePreferences.of(state)).changes.forEach(state::apply)
+        perform(Input.Cast(arcanum.engine.state.PlayerId(alice), table.obj(card)))
+        repeat(20) {
+            when (val open = state.pending?.decision) {
+                null -> if (state.stack.isEmpty()) return state else perform(Input.PassPriority(assertNotNull(state.priority.holder)))
+                is Decision.ManaPayment -> perform(Input.Answer(open.id, arcanum.engine.decision.Answer.ManaPayment(open.suggestion)))
+                is Decision.Targets -> perform(Input.Answer(open.id, arcanum.engine.decision.Answer.Targets(listOf(open.options.first()))))
+                else -> error("unexpected question $open")
+            }
+        }
+        error("never resolved")
+    }
+
+    // ZON-107, ZON-108, problem report JNS5SC (CR 702.34a, 613.1f): a card an effect gave flashback ("gains flashback until end of turn. The flashback
+    // cost is equal to its mana cost") is cast by a chip reading "Flashback" with that cost, in the cast panel too; an own permission whose
+    // ability the card hasn't now either is still reported, with the abilities it has
+    @Test fun aCardGivenFlashbackIsNamedByIt() {
+        table.put(alice, Zone.Battlefield, "Island", "Island", "Mountain")
+        val (adept) = table.put(alice, Zone.Hand, "Echoflash Adept")
+        val (spark) = table.put(alice, Zone.Graveyard, "Storm Spark")
+        val faults = mutableListOf<org.asyncttwiz.protocol.Fault>()
+        val sink = org.asyncttwiz.protocol.Faults.sink
+        org.asyncttwiz.protocol.Faults.sink = { faults += it }
+        try {
+            val state = resolved(table.state(), adept)
+            val plays = HandPlays.of(state, alice, null).of(spark)
+            val cast = plays.filterIsInstance<Input.Cast>().single()
+            val definition = state.obj(cast.card)?.definition
+            val chips = assertNotNull(HandCasts.chips(table.source(state), table.definitions, alice, spark, plays, CastFlow.Seeds(table::seed)))
+            assertEquals(listOf("Flashback" to "{R}"), chips.chips.map { it.name to it.cost })
+            val granted = GrantedAbilities.of(state, cast.card)
+            assertTrue(assertNotNull(CastFlow.wayLabel(definition, cast, granted)).startsWith("Flashback"))
+            assertTrue(table.plays(state).of(spark).any { it.text.startsWith("Flashback") }, "the card's menu names it too: ${table.plays(state).of(spark)}")
+            assertEquals(emptyList(), faults.map { it.key }, "nothing reported")
+            val missing = cast.copy(way = cast.way.copy(permission = cast.way.permission?.copy(ability = arcanum.engine.view.AbilityOrigin.Printed(0, 40))))
+            assertEquals("Cast", HandCasts.wayName(definition, missing, granted))
+            assertEquals(listOf("CastFlow: own permission ability without its text"), faults.map { it.key })
+        } finally { org.asyncttwiz.protocol.Faults.sink = sink }
+    }
+
     // ZON-107, ZON-108, problem reports GNSKNT, 8BQ8T5 (CR 702.143a, 702.170d): a foretold card cast from exile on a later turn for
     // its foretell cost, and a plotted card cast from exile without paying its mana cost, are plain casts from exile: a rule's
     // permission, with no text of the card's to add. Their chips and the cast panel's name read "Cast", and nothing is reported

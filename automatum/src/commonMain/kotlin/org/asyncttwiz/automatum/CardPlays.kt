@@ -170,7 +170,7 @@ class CardPlays private constructor(
 
             for (input in options) when (input) {
                 is Input.Cast -> (input.card as? ObjectId.Card)?.let { card ->
-                    add(card, CardPlay(CardPlay.Kind.Cast, CastFlow.wayLabel(state.obj(card)?.definition, input) ?: "Cast", input))
+                    add(card, CardPlay(CardPlay.Kind.Cast, CastFlow.wayLabel(state.obj(card)?.definition, input, GrantedAbilities.of(view, card)) ?: "Cast", input))
                 }
                 is Input.PlayLand -> (input.card as? ObjectId.Card)?.let { card ->
                     add(card, CardPlay(CardPlay.Kind.Play, HandCasts.wayName(state.obj(card)?.definition, input), input))
@@ -202,7 +202,7 @@ class CardPlays private constructor(
                         add(id, CardPlay(CardPlay.Kind.Play, HandCasts.wayName(o.definition, play), null, refusal(state, view, play)))
                     } else {
                         val cast = Input.Cast(me, id, HandCasts.plainWay(o.definition, characteristics.abilities))
-                        val label = if (cast.way == arcanum.engine.input.CastWay()) null else CastFlow.wayLabel(o.definition, cast)
+                        val label = if (cast.way == arcanum.engine.input.CastWay()) null else CastFlow.wayLabel(o.definition, cast, GrantedAbilities.of(view, id))
                         add(id, CardPlay(CardPlay.Kind.Cast, label ?: "Cast", null,
                             castRefusal(state, view, me, id, HandCasts.ownPermissions(view, me, o), leftOut, plain = cast)))
                     }

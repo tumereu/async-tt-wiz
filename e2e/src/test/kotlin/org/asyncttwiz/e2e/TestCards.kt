@@ -294,6 +294,12 @@ object TestCards {
         "Each opponent mills fourteen cards.\nCycling {R} ({R}, Discard this card: Draw a card.)\nWhen you cycle this card, each opponent mills four cards.")
     /** A free instant dealing 1 damage to any target (a targeted spell that needs no mana). */
     val flick = card("Ember Flick", "Instant", "{0}", "Ember Flick deals 1 damage to any target.")
+    /** Owner, 2027-01-01 (HIS-182, HIS-187): a free creature with flash, cast in the other player's main phase. */
+    val ambusher = card("Ember Ambusher", "Creature — Elemental", "{0}", "Flash", "1", "1")
+    /** Problem report JNS5SC: a free creature giving an instant or sorcery card in its controller's graveyard flashback. */
+    val recaller = card("Ember Recaller", "Creature — Elemental", "{0}", "When this creature enters, target instant or sorcery card in your graveyard " +
+        "gains flashback until end of turn. The flashback cost is equal to its mana cost. (You may cast that card from your graveyard for its " +
+        "flashback cost. Then exile it.)", "1", "1")
     /** ZON-108 (owner 2026-11-29): a free creature giving its controller's red permanent spells an optional cost, the Defilers' wording. */
     val defiler = card("Vahor's Ember Defiler", "Legendary Creature — Elemental", "{0}", "As an additional cost to cast red permanent spells, " +
         "you may pay 2 life. Those spells cost {R} less to cast if you paid life this way. This effect reduces only the amount of red mana you pay.", "3", "3")

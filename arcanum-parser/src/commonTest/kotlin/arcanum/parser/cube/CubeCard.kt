@@ -2,6 +2,7 @@ package arcanum.parser.cube
 
 import arcanum.api.Ability
 import arcanum.api.CardDefinition
+import arcanum.api.Comparison
 import arcanum.api.Condition
 import arcanum.api.Cost
 import arcanum.api.DamageTo
@@ -420,6 +421,11 @@ fun Step.thisWayAsItWas(name: String): Step = arrivedOnly { it.copy(preBind = na
 
 /** This move naming [name] the new objects of those it really put into its zone ([Effect.Move.postBind]), for what is done to them (CR 400.7j). */
 fun Step.thisWayNow(name: String): Step = arrivedOnly { it.copy(postBind = name) }
+
+/** "When you do" after a payment named [paid] that exiles, returns or puts something somewhere: it was paid, and something it moved, named [moved], got to [zone]
+ * (CR 603.12, 603.2g, 614.6). */
+fun paidInto(zone: Zone, paid: String = "paid", moved: String = "moved this way"): Condition = Condition.And(listOf(Condition.Did(paid),
+    Condition.Compare(Value.Count(Objects.Where(Objects.Bound(moved), ObjectFilter.InZone(zone))), Comparison.AtLeast, Value.Fixed(1))))
 
 private fun Step.arrivedOnly(named: (Effect.Move) -> Effect.Move): Step = Step.Do(named((this as Step.Do).effect as Effect.Move).copy(arrivedOnly = true))
 

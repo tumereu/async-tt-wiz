@@ -4,6 +4,7 @@ import arcanum.api.*
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.cardFaces
+import arcanum.parser.cube.paidInto
 import arcanum.parser.cube.parsesTo
 import kotlin.test.Test
 
@@ -228,13 +229,13 @@ class TdmChunk10BlueTest {
                 steps = listOf(
                     Step.Pay(
                         cost = Cost(
-                            parts = listOf(CostPart.Exile(what = CostObjects.Choose(filter = creature, count = n(1)), from = Zone.Graveyard)),
+                            parts = listOf(CostPart.Exile(what = CostObjects.Choose(filter = creature, count = n(1)), from = Zone.Graveyard, postBind = "moved this way")),
                         ),
                         payer = Players.You,
                         bind = "paid",
                     ),
                     Step.If(
-                        condition = Condition.Did(name = "paid"),
+                        condition = paidInto(Zone.Exile),
                         then = listOf(
                             doing(
                                 Effect.ReflexiveTrigger(

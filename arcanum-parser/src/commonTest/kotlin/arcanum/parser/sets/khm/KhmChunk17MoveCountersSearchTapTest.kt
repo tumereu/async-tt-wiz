@@ -3,6 +3,7 @@ package arcanum.parser.sets.khm
 import arcanum.api.*
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
+import arcanum.parser.cube.paidInto
 import arcanum.parser.cube.parsesTo
 import kotlin.test.Test
 
@@ -171,7 +172,7 @@ class KhmChunk17MoveCountersSearchTapTest {
             EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), from = Zone.Battlefield, to = Zone.Graveyard))),
             Step.Pay(Cost(listOf(CostPart.Exile(CostObjects.Choose(and(another, creature), n(1)), from = Zone.Graveyard, postBind = "exiled"))),
                 payer = Players.You, bind = "paid"),
-            ifThen(Condition.Did("paid"),
+            ifThen(paidInto(Zone.Exile, moved = "exiled"),
                 reflexive(counters(Objects.Each(and(creature, you, another, ObjectFilter.Shares(SharedQuality.CreatureType, Objects.Bound("exiled")))))))),
     )
 

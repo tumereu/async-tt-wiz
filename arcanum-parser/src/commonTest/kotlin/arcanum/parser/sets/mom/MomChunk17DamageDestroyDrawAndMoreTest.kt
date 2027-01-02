@@ -30,6 +30,7 @@ import arcanum.api.Subtype
 import arcanum.api.Zone
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
+import arcanum.parser.cube.paidInto
 import arcanum.parser.cube.parsesTo
 import kotlin.test.Test
 
@@ -289,8 +290,8 @@ class MomChunk17DamageDestroyDrawAndMoreTest {
     ) parsesTo abilities(
         Keyword.Vigilance, Keyword.Menace, Keyword.Lifelink,
         triggered(entersOrAttacksSelf,
-            Step.Pay(cost(CostPart.Exile(CostObjects.Choose(cardFilter, count = n(5)), from = Zone.Graveyard)), payer = Players.You, bind = "paid"),
-            Step.If(Condition.Did("paid"), then = listOf(reflexive(move(target("card"), Zone.Battlefield), targets = listOf(slot("card", inYourGraveyard(creature))))))),
+            Step.Pay(cost(CostPart.Exile(CostObjects.Choose(cardFilter, count = n(5)), from = Zone.Graveyard, postBind = "moved this way")), payer = Players.You, bind = "paid"),
+            Step.If(paidInto(Zone.Exile), then = listOf(reflexive(move(target("card"), Zone.Battlefield), targets = listOf(slot("card", inYourGraveyard(creature))))))),
     )
 
     // CR 603.12, 205.1b (a type added)

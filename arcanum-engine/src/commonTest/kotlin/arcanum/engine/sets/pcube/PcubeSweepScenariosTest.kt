@@ -1,7 +1,21 @@
 package arcanum.engine.sets.pcube
 
+import arcanum.api.Ability
+import arcanum.api.Affected
+import arcanum.api.CardDefinition
+import arcanum.api.CardType
 import arcanum.api.CounterKind
+import arcanum.api.Destination
+import arcanum.api.EventPattern
+import arcanum.api.FaceDefinition
 import arcanum.api.Keyword
+import arcanum.api.Layout
+import arcanum.api.ManaCost
+import arcanum.api.Mechanic
+import arcanum.api.Modification
+import arcanum.api.ObjectFilter
+import arcanum.api.Objects
+import arcanum.api.PlayerFilter
 import arcanum.api.TurnStep
 import arcanum.api.Zone
 import arcanum.engine.cards.Cards
@@ -66,6 +80,27 @@ class PcubeSweepScenariosTest {
     private val aegis = Cards.invent("Pcubesweep Aegis", "{2}{W}", "Enchantment", "Prevent all damage that would be dealt to you.")
     private val scapegoat = Cards.invent("Pcubesweep Scapegoat", "{2}{W}", "Enchantment — Aura", "Enchant creature\nAll damage that would be dealt to you is dealt to enchanted creature instead.")
     private val warded = Cards.invent("Pcubesweep Warded Ox", "{2}{W}", "Creature — Ox", "Prevent all damage that would be dealt to this creature.", "1/1")
+
+    // "When you do" after an action whose object a replacement effect sends elsewhere
+    /** An enchantment with "If a [type] card you own would be put into [zone], put it into [to] instead." */
+    private fun diversion(name: String, type: CardType, zone: Zone, to: Zone) = Cards.define(name, CardDefinition(Layout.Normal, listOf(
+        FaceDefinition(name, ManaCost.parse("{2}"), types = listOf(CardType.Enchantment), abilities = listOf(Ability.Static(listOf(Mechanic.Replacement(
+            EventPattern.ZoneChange(ObjectFilter.And(listOf(ObjectFilter.Type(type), ObjectFilter.OwnedBy(PlayerFilter.You))), to = zone),
+            modify = listOf(Modification.ChangeDestination(Destination(to))))), Affected.Objects(Objects.Self)))))))
+    private val clutch = diversion("Pcubesweep Clutch", CardType.Creature, Zone.Exile, Zone.Hand)
+    private val hollow = diversion("Pcubesweep Hollow", CardType.Land, Zone.Hand, Zone.Exile)
+    private val gleaning = Cards.invent("Pcubesweep Gleaning", "{0}", "Instant", "You may exile a card from your graveyard. When you do, you gain 2 life.")
+    private val remit = Cards.invent("Pcubesweep Remit", "{0}", "Instant", "You may exile a card from your graveyard. If you do, you gain 2 life.")
+    private val exhume = Cards.invent("Pcubesweep Exhume", "{0}", "Instant", "Exile target card from a graveyard. When you do, you gain 2 life.")
+    private val twofold = Cards.invent("Pcubesweep Twofold", "{0}", "Instant", "You may exile two cards from your graveyard. When you do, you gain 2 life.")
+    private val bargain = Cards.invent("Pcubesweep Bargain", "{0}", "Instant", "You may exile a creature card from your graveyard or discard a card. When you do, you gain 2 life.")
+    private val recant = Cards.invent("Pcubesweep Recant", "{0}", "Instant", "You may return a land you control to its owner's hand. When you do, you gain 2 life.")
+    private val forfeit = Cards.invent("Pcubesweep Forfeit", "{0}", "Instant", "You may sacrifice a creature. When you do, you gain 2 life.")
+    private val offering = Cards.invent("Pcubesweep Offering", "{0}", "Instant", "You may discard a card. When you do, you gain 2 life.")
+    private val sift = Cards.invent("Pcubesweep Sift", "{0}", "Instant", "Mill a card. When you do, you gain 2 life.")
+    private val rekindle = Cards.invent("Pcubesweep Rekindle", "{0}", "Sorcery", "Return target creature card from your graveyard to the battlefield. When you do, you gain 2 life.")
+    private val brood = Cards.invent("Pcubesweep Brood", "{0}", "Sorcery", "Create a 2/2 green Bear creature token. When you do, you gain 2 life.")
+    private val veil = Cards.invent("Pcubesweep Veil", "{0}", "Instant", "Until end of turn, if a creature would enter and it wasn't cast, exile it instead.")
 
     private val boar = Cards.invent("Pcubesweep Boar", "{2}{G}", "Creature — Boar", "", "4/4")
     private val whelp = Cards.invent("Pcubesweep Whelp", "{G}", "Creature — Bear", "", "1/1")
@@ -424,6 +459,100 @@ class PcubeSweepScenariosTest {
         expect {
             boar.tapped shouldBe true
             alice.life shouldBe 22
+        }
+    }
+
+    // CR 603.12, 603.2g, 614.6, 701.13a: a card put into the hand instead wasn't exiled, chosen or a target; "If you do" asks whether it was paid (CR 118.11, 118.12)
+    @Test
+    fun whenYouDoNeedsTheCardToHaveBeenExiled() {
+        for ((spell, gained) in listOf(gleaning to 0, exhume to 0, remit to 2)) scenario(players = 3) {
+            alice.battlefield(clutch)
+            alice.graveyard(boar, "Forest")
+            alice.hand(spell, spell)
+            alice.castsWithoutCosts(spell, target = boar.takeIf { spell == exhume })
+            playOut(boar)
+            expect { alice.hand has boar }
+            assertEquals(20 + gained, alice.life, spell)
+            alice.castsWithoutCosts(spell, target = "Forest".takeIf { spell == exhume })
+            playOut("Forest")
+            expect { alice.exile has "Forest" }
+            assertEquals(22 + gained, alice.life, spell)
+        }
+    }
+
+    // CR 603.12: one of the two was exiled
+    @Test
+    fun whenYouDoNeedsOnlyOneOfThemToHaveBeenExiled() = scenario {
+        alice.battlefield(clutch)
+        alice.graveyard(boar, "Forest")
+        alice.hand(twofold)
+        alice.castsWithoutCosts(twofold)
+        playOut(boar, "Forest")
+        expect {
+            alice.hand has boar
+            alice.exile has "Forest"
+            alice.life shouldBe 22
+        }
+    }
+
+    // CR 603.12, 614.6, 701.9a: of two ways to do it, the one chosen must have been done
+    @Test
+    fun whenYouDoAsksAboutTheWayChosen() {
+        for ((way, life) in listOf("exile" to 20, "discard" to 22)) scenario {
+            alice.battlefield(clutch)
+            alice.graveyard(boar)
+            alice.hand(bargain, "Island")
+            alice.castsWithoutCosts(bargain)
+            playOut(boar, "Island", options = listOf(way, way.replaceFirstChar { it.uppercase() }))
+            expect { if (way == "exile") alice.hand has boar else alice.graveyard has "Island" }
+            assertEquals(life, alice.life, way)
+        }
+    }
+
+    // CR 603.12, 614.6: a land exiled instead wasn't returned to the hand
+    @Test
+    fun whenYouDoNeedsTheLandToHaveBeenReturned() {
+        for (diverted in listOf(true, false)) scenario {
+            if (diverted) alice.battlefield(hollow)
+            alice.battlefield("Forest")
+            alice.hand(recant)
+            alice.castsWithoutCosts(recant)
+            playOut("Forest")
+            expect { if (diverted) alice.exile has "Forest" else alice.hand has "Forest" }
+            assertEquals(if (diverted) 20 else 22, alice.life)
+        }
+    }
+
+    // CR 701.21a, 701.9c, 701.17c, 614.6: sacrificed, discarded or milled into exile, it was still sacrificed, discarded or milled
+    @Test
+    fun whatIsSacrificedDiscardedOrMilledIntoExileWasDone() {
+        for (spell in listOf(forfeit, offering, sift)) scenario(players = 3) {
+            bob.battlefield(silence)
+            alice.battlefield(boar)
+            alice.hand(spell, "Island")
+            alice.library("Forest", "Forest")
+            alice.castsWithoutCosts(spell)
+            playOut(boar, "Island")
+            expect { alice.exile has mapOf(forfeit to boar, offering to "Island", sift to "Forest").getValue(spell) }
+            assertEquals(22, alice.life, spell)
+        }
+    }
+
+    // CR 603.12, 614.6, 701.7a, 701.7b: a creature exiled instead of entering wasn't returned to the battlefield, nor was a token created
+    @Test
+    fun whenYouDoNeedsTheCreatureToHaveEntered() {
+        for (spell in listOf(rekindle, brood)) for (veiled in listOf(true, false)) scenario(players = 3) {
+            alice.graveyard(boar)
+            alice.hand(spell)
+            bob.hand(veil)
+            if (veiled) {
+                bob.castsWithoutCosts(veil)
+                resolveAll()
+            }
+            alice.castsWithoutCosts(spell, target = boar.takeIf { spell == rekindle })
+            playOut()
+            expect { if (veiled) alice.battlefield.isEmpty() else alice.battlefield has (if (spell == rekindle) boar else "Bear Token") }
+            assertEquals(if (veiled) 20 else 22, alice.life, "$spell, veiled: $veiled")
         }
     }
 

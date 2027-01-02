@@ -56,9 +56,9 @@ class MidChunk14TokensDamageDelayedTest {
         name = "Graveyard Horde", cost = "{4}{B}", type = "Creature — Zombie", pt = "3/4",
         text = "When this creature enters, create two 2/2 black Zombie creature tokens with decayed. When you do, exile up to two target cards from graveyards. (A creature with decayed can't block. When it attacks, sacrifice it at end of combat.)",
     ) parsesTo abilities(
-        triggered(entersSelf, create(decayedZombie, n(2)),
-            reflexive(move(target("cards"), Zone.Exile),
-                targets = listOf(slot("cards", ObjectFilter.And(listOf(cardFilter, ObjectFilter.InZone(Zone.Graveyard))), min = 0, max = 2)))),
+        triggered(entersSelf, create(decayedZombie, n(2), bind = "done this way"),
+            ifThen(Condition.NonEmpty("done this way"), reflexive(move(target("cards"), Zone.Exile),
+                targets = listOf(slot("cards", ObjectFilter.And(listOf(cardFilter, ObjectFilter.InZone(Zone.Graveyard))), min = 0, max = 2))))),
     )
 
     // CR 702.147a (decayed)

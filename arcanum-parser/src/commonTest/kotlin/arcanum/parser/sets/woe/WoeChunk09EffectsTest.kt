@@ -207,7 +207,7 @@ class WoeChunk09EffectsTest {
                 Step.Choose(Choice.Objects(and(creature, inZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You)),
                     min = n(1), max = null), bind = "chosen", chooser = Players.You),
                 move(Objects.Bound("chosen"), Zone.Exile, postBind = "exiled").thisWay()), Players.You),
-            ifThen(Condition.NonEmpty("chosen"), reflexive(
+            ifThen(Condition.NonEmpty("exiled"), reflexive(
                 untilEndOfTurn(Objects.Each(and(another, creature)), Mechanic.ModifyPowerToughness(
                     Value.Times(Value.Count(Objects.Bound("exiled")), -1), Value.Times(Value.Count(Objects.Bound("exiled")), -1))))),
         ),

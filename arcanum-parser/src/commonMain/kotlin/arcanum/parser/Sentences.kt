@@ -5480,8 +5480,8 @@ internal class Sentences(
         } finally { announcedX = outerX }
         if (exiledCardUnread || !namePicked(steps)) return null
         exiledCard?.let { card -> ofTheExiledCard(steps, card)?.let { named -> steps.clear(); steps += named } } // bng fixes
-        val base = Instructions(targets = context.targets, steps = takenBackFromBattlefield(asTheyLastWere(playableWhileExiled(notPutThere(arrivedThisWay(delayedEventReferences(dropUnreadPutNames(localExileReturns(followTargetsToBattlefield(steps))),
-            context.targets), text), text), text))), replacements = context.replacements, announcedChoices = context.announcedChoices.toList())
+        val base = Instructions(targets = context.targets, steps = onlyWhenItHappened(takenBackFromBattlefield(asTheyLastWere(playableWhileExiled(notPutThere(arrivedThisWay(delayedEventReferences(dropUnreadPutNames(localExileReturns(followTargetsToBattlefield(steps))),
+            context.targets), text), text), text))), text), replacements = context.replacements, announcedChoices = context.announcedChoices.toList())
         val result = if (itNumber != null) base.withXCountedOnce(itX ?: return null) else if (x == null) base else base.withXCountedOnce(x).announcedAsCast(x)
         // one fixes: a spell or activated ability has no event player: "that player" (read without context as the event's player, as in "where X
         // is the number of artifacts that player controls") is the player the instructions named before ("Choose target opponent.", CR 608.2c)
@@ -14299,8 +14299,8 @@ internal class Sentences(
             arcanum.api.Mode(read.copy(steps = read.steps.map { replaceObjects(it, Objects.Remembered(EXILED_WITH), Objects.Bound("exiled")) }), text = line)
         }
         if (options.isEmpty()) return null
-        return Ability.Triggered(trigger, Instructions(steps = steps + Step.If(arcanum.api.Condition.NonEmpty("exiled"), then = listOf(Step.Do(Effect.ReflexiveTrigger(
-            Instructions(modes = arcanum.api.Modes(options, min = n, max = n, chooser = Players.You))))))), triggersOnlyIf = onlyIf)
+        return Ability.Triggered(trigger, Instructions(steps = whenItHappened(steps + Step.If(arcanum.api.Condition.NonEmpty("exiled"), then = listOf(Step.Do(Effect.ReflexiveTrigger(
+            Instructions(modes = arcanum.api.Modes(options, min = n, max = n, chooser = Players.You)))))))), triggersOnlyIf = onlyIf)
     }
 
     /** vow: static abilities. */
@@ -22948,7 +22948,7 @@ internal class Sentences(
             // battlefield, or another player controls it, CR 701.21a) or no counter put (CR 609.3) is no event, no trigger (CR 603.12)
             // war chunk 06: likewise "Exile it. When you do, …" of an object no target names (it left its zone, CR 400.7: nothing exiled; a
             // target that left makes the whole ability do nothing instead, CR 608.2b). Not a move onto the battlefield: the new permanent is named
-            // by its own reading (followTargetsToBattlefield, "it" above)
+            // by its own reading (followTargetsToBattlefield, "it" above). Any move must also have got there ([onlyWhenItHappened], CR 614.6)
             // war fixes 3: likewise "Mill three cards. When you do, …": an empty library mills no card (as many as possible, CR 701.17a-b), so
             // no mill happened and nothing triggers; fewer than three still triggers it. And "Draw four cards. When you do, …": a draw from an
             // empty library puts no card into the hand, so no card was drawn (CR 121.1, 121.4), nor was one whose draw was replaced (CR 603.2g)
@@ -37323,7 +37323,7 @@ internal class Sentences(
             return listOf(Step.May(listOf(Step.Do(Effect.ApplyMechanics(mechanics, Affected.Objects(Objects.Self), arcanum.api.Duration.Indefinitely))), Players.You))
         }
         // woe chunk 09: "You may exile one or more creature cards from your graveyard. When you do, each other creature gets -X/-X until end of turn,
-        // where X is the number of cards exiled this way." (chosen as it resolves; the reflexive trigger only when some were chosen to be, CR 603.12;
+        // where X is the number of cards exiled this way." (chosen as it resolves; the reflexive trigger only when some were exiled, CR 603.12;
         // the affected set fixed as it resolves, CR 611.2c)
         Woe.MAY_EXILE_FROM_GRAVEYARD_WHEN_YOU_DO_GET_MINUS_X.matchEntire(text)?.let { m ->
             val cards = Filters.all(Filters.noun(m.groupValues[1]) ?: return null, ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You))
@@ -37333,8 +37333,8 @@ internal class Sentences(
             return listOf(
                 Step.May(listOf(Step.Choose(arcanum.api.Choice.Objects(cards, min = Value.Fixed(1), max = null), bind = "chosen", chooser = Players.You),
                     Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Exile), postBind = "exiled"))), Players.You),
-                // hou fixes: "when you do" is about doing it (CR 603.12), wherever a replacement effect sent the cards; X counts those exiled (CR 614.6)
-                Step.If(arcanum.api.Condition.NonEmpty("chosen"), then = listOf(Step.Do(Effect.ReflexiveTrigger(Instructions(steps = listOf(
+                // pcube fixes: only when one of them was exiled: a card a replacement effect sent elsewhere wasn't (CR 603.2g, 614.6, 701.13a)
+                Step.If(arcanum.api.Condition.NonEmpty("exiled"), then = listOf(Step.Do(Effect.ReflexiveTrigger(Instructions(steps = listOf(
                     Step.Do(Effect.ApplyMechanics(listOf(Mechanic.ModifyPowerToughness(minusX, minusX)), Affected.Objects(Objects.Each(affected)),
                         arcanum.api.Duration.EndOfTurn)))))))))
         }
@@ -37685,10 +37685,10 @@ internal class Sentences(
         val n = Numbers.count(choose.groupValues[1]) ?: return null
         val options = modeLines.map { arcanum.api.Mode(instructions(modeBody(it), that = that(trigger)) ?: return null, text = it) }
         if (options.isEmpty()) return null
-        return Ability.Triggered(trigger, Instructions(steps = listOf(
+        return Ability.Triggered(trigger, Instructions(steps = whenItHappened(listOf(
             Step.Pay(Cost(parts), payer = Players.You, bind = "paid"),
             Step.If(arcanum.api.Condition.Did("paid"), then = listOf(Step.Do(Effect.ReflexiveTrigger(Instructions(
-                modes = arcanum.api.Modes(options, min = n, max = n, chooser = Players.You)))))))), triggersOnlyIf = onlyIf)
+                modes = arcanum.api.Modes(options, min = n, max = n, chooser = Players.You))))))))), triggersOnlyIf = onlyIf)
     }
 
     /** mh3: lines that are more than one ability. */
@@ -37875,6 +37875,109 @@ internal class Sentences(
         is Objects.Except -> allOfAGroup(objects.base)
         is Objects.Union -> objects.parts.any { allOfAGroup(it) }
         else -> false
+    }
+
+    /**
+     * pcube fixes: "Exile target card from a graveyard. When you do, …", "You may return a land you control to its owner's hand. When you do, …", "Create a
+     * … token. When you do, …": the reflexive trigger is about what happened (CR 603.12, 603.2g), and a replaced event never did (CR 614.6). Exiling an
+     * object is moving it to exile (CR 701.13a), as returning, putting and creating are to the zone they name, so one that a replacement effect sent
+     * elsewhere wasn't exiled: with none that arrived, nothing triggers. Sacrificing, discarding and milling are done wherever the cards end up
+     * (CR 701.9c, 701.17c), and so are destroying and paying a cost as such ("you may pay 2 life", CR 118.11). "If you do" asks only what was chosen
+     * (CR 118.12). [steps] of a [text] with such words, each such action naming what arrived and the trigger asking for it.
+     */
+    private fun onlyWhenItHappened(steps: List<Step>, text: String): List<Step> = if ("hen you do, " in text) whenItHappened(steps) else steps
+
+    /** [onlyWhenItHappened] of [steps] read from such a text; the same again for steps it has been through. */
+    private fun whenItHappened(steps: List<Step>): List<Step> {
+        val result = steps.map { step ->
+            val inner: Step = when (step) {
+                is Step.Pay -> step.copy(steps = whenItHappened(step.steps))
+                is Step.May -> step.copy(steps = whenItHappened(step.steps))
+                is Step.If -> step.copy(then = whenItHappened(step.then), otherwise = whenItHappened(step.otherwise))
+                is Step.ForEach -> step.copy(steps = whenItHappened(step.steps))
+                is Step.Do -> (step.effect as? Effect.CreateDelayedTrigger)?.let { later ->
+                    Step.Do(later.copy(instructions = later.instructions.copy(steps = whenItHappened(later.instructions.steps)))) } ?: step
+                else -> step
+            }
+            inner
+        }.toMutableList()
+        for (i in 1 until result.size) {
+            val step = result[i]
+            if (!onlyTriggers(step)) continue
+            val asked = (step as? Step.If)?.condition?.let { (it as? arcanum.api.Condition.And)?.all ?: listOf(it) }.orEmpty()
+            val paid = asked.filterIsInstance<arcanum.api.Condition.Did>().map { it.name }
+            // the payment it asks about, or else the instruction just before it
+            val at = if (paid.isEmpty()) i - 1 else (0 until i).lastOrNull { (result[it] as? Step.Pay)?.bind in paid } ?: continue
+            if (paid.isEmpty() && result[at] !is Step.Do) continue
+            val (action, happened) = actionThatHappened(result[at]) ?: continue
+            val more = happened.filter { it !in asked }
+            // all of a group is moved with none in it too (CR 608.2f), unless the trigger asks for one already
+            if (more.isNotEmpty() && movesAGroup(result[at])) continue
+            result[at] = action
+            if (more.isEmpty()) continue
+            result[i] = if (step is Step.If) step.copy(condition = arcanum.api.Condition.And(asked + more))
+                else Step.If(more.singleOrNull() ?: arcanum.api.Condition.And(more), then = listOf(step))
+        }
+        return result
+    }
+
+    /** Whether all [step] does is create a reflexive trigger, if what it asks holds. */
+    private fun onlyTriggers(step: Step): Boolean = when (step) {
+        is Step.Do -> step.effect is Effect.ReflexiveTrigger
+        is Step.If -> step.otherwise.isEmpty() && step.then.size == 1 && onlyTriggers(step.then.single())
+        else -> false
+    }
+
+    private fun movesAGroup(step: Step): Boolean = ((step as? Step.Do)?.effect as? Effect.Move)?.let { allOfAGroup(it.objects) } == true
+
+    /** [whenItHappened]: [step], a move, a token's creation or a payment with a move in it, naming what arrived, and what is true when something did. */
+    private fun actionThatHappened(step: Step): Pair<Step, List<arcanum.api.Condition>>? {
+        if (step is Step.Pay) {
+            step.cost?.let { cost -> return movedByPaying(cost)?.let { (named, arrived) -> step.copy(cost = named) to arrived } }
+            val last = step.steps.lastOrNull()?.takeIf { it is Step.Do && !movesAGroup(it) } ?: return null
+            return actionThatHappened(last)?.let { (named, arrived) -> step.copy(steps = step.steps.dropLast(1) + named) to arrived }
+        }
+        return when (val effect = (step as? Step.Do)?.effect) {
+            is Effect.Move -> {
+                val name = effect.postBind ?: effect.preBind
+                Step.Do(if (name != null) effect.copy(arrivedOnly = true) else effect.copy(postBind = "done this way", arrivedOnly = true)) to
+                    listOf(arcanum.api.Condition.NonEmpty(name ?: "done this way"))
+            }
+            // a token exiled instead of entering was never created (CR 701.7a, 701.7b)
+            is Effect.CreateToken -> {
+                val name = effect.bind ?: "done this way"
+                Step.Do(effect.copy(bind = name)) to listOf(arcanum.api.Condition.NonEmpty(name))
+            }
+            else -> null
+        }
+    }
+
+    /** [whenItHappened]: [cost] naming what its parts exile, return or put somewhere, and that something got to each zone it moves objects to. Of one of
+     * several ways to pay, or of all of a group, only if it moved anything. Null: it moves nothing so. */
+    private fun movedByPaying(cost: Cost): Pair<Cost, List<arcanum.api.Condition>>? {
+        fun arrived(objects: List<Objects>, zone: Zone): arcanum.api.Condition = arcanum.api.Condition.Compare(
+            Value.Count(Objects.Where(objects.singleOrNull() ?: Objects.Union(objects), ObjectFilter.InZone(zone))), arcanum.api.Comparison.AtLeast, Value.Fixed(1))
+        val always = linkedMapOf<Zone, List<Objects>>()
+        val ifAny = mutableListOf<arcanum.api.Condition>()
+        var unnamed = 0
+        fun name(bound: String?): String = bound ?: run { unnamed += 1; if (unnamed == 1) "moved this way" else "moved this way $unnamed" }
+        fun moves(what: CostObjects, name: String, zone: Zone, oneWay: Boolean) {
+            val objects = Objects.Bound(name)
+            if (oneWay || what is CostObjects.These && allOfAGroup(what.objects))
+                ifAny += arcanum.api.Condition.Or(listOf(arcanum.api.Condition.Not(arcanum.api.Condition.NonEmpty(name)), arrived(listOf(objects), zone)))
+            else always[zone] = always[zone].orEmpty() + listOf(objects)
+        }
+        fun named(part: CostPart, oneWay: Boolean): CostPart = when (part) {
+            is CostPart.Exile -> name(part.postBind).let { n -> moves(part.what, n, Zone.Exile, oneWay); part.copy(postBind = n) }
+            is CostPart.ReturnToHand -> name(part.postBind).let { n -> moves(part.what, n, Zone.Hand, oneWay); part.copy(postBind = n) }
+            is CostPart.PutOnBottomOfLibrary -> name(part.postBind).let { n -> moves(part.what, n, Zone.Library, oneWay); part.copy(postBind = n) }
+            is CostPart.PutIntoGraveyard -> name(part.postBind).let { n -> moves(part.what, n, Zone.Graveyard, oneWay); part.copy(postBind = n) }
+            is CostPart.OneOf -> part.copy(options = part.options.map { way -> way.copy(parts = way.parts.map { named(it, oneWay = true) }) })
+            else -> part
+        }
+        val parts = cost.parts.map { named(it, oneWay = false) }
+        val conditions = always.map { (zone, objects) -> arrived(objects, zone) } + ifAny
+        return if (conditions.isEmpty()) null else cost.copy(parts = parts) to conditions
     }
 
     /** mh3 chunk 10: whether [filter] admits only creatures ("another creature", "a nontoken creature"). */

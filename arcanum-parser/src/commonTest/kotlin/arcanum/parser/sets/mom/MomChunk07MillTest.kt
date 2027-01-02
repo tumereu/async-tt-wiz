@@ -43,6 +43,7 @@ import arcanum.parser.OracleCard
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
 import arcanum.parser.cube.cardFaces
+import arcanum.parser.cube.paidInto
 import arcanum.parser.cube.parsesTo
 import kotlin.test.Test
 
@@ -99,8 +100,8 @@ class MomChunk07MillTest {
         Keyword.Flying,
         triggered(diesSelf,
             mill(2, eachPlayer),
-            Step.Pay(cost(CostPart.Exile(CostObjects.These(Objects.EventObject(EventRole.After)), from = Zone.Graveyard)), payer = Players.You, bind = "paid"),
-            Step.If(Condition.Did("paid"), then = listOf(reflexive(move(target("card"), Zone.Library, position = 0),
+            Step.Pay(cost(CostPart.Exile(CostObjects.These(Objects.EventObject(EventRole.After)), from = Zone.Graveyard, postBind = "moved this way")), payer = Players.You, bind = "paid"),
+            Step.If(paidInto(Zone.Exile), then = listOf(reflexive(move(target("card"), Zone.Library, position = 0),
                 targets = listOf(slot("card", inYourGraveyard(or(creature, battle))))))),
         ),
     )

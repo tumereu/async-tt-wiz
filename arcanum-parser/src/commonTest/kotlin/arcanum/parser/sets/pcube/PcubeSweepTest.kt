@@ -34,6 +34,7 @@ import arcanum.api.DefinitionChecks
 import arcanum.parser.OracleParser
 import arcanum.parser.cube.abilities
 import arcanum.parser.cube.card
+import arcanum.parser.cube.paidInto
 import arcanum.parser.cube.parsesTo
 import kotlin.test.Test
 import kotlin.test.assertFalse
@@ -250,6 +251,27 @@ class PcubeSweepTest {
             Step.Choose(arcanum.api.Choice.Objects(creature, min = n(0), max = n(2)), bind = "untapped", chooser = Players.You),
             doing(Effect.Untap(Objects.Bound("untapped"), bind = done)),
             ifThen(Condition.NonEmpty(done), youGainTwo),
+        ))
+    }
+
+    // CR 701.13a, 614.6: what a replacement effect sent elsewhere wasn't exiled; "If you do" asks only whether it was paid (CR 118.11, 118.12); of two ways to
+    // pay, the exile is asked about only when it was the one chosen
+    @Test
+    fun whenYouDoAfterExilingACard() {
+        fun exiles(bind: String?) = CostPart.Exile(CostObjects.Choose(cardFilter, count = n(1)), from = Zone.Graveyard, postBind = bind)
+        val moved = "moved this way"
+        card(name = "Pcubesweep Gleaning", cost = "{0}", type = "Instant", text = "You may exile a card from your graveyard. When you do, you gain 2 life.") parsesTo abilities(spell(
+            Step.Pay(Cost(listOf(exiles(moved))), payer = Players.You, bind = "paid"),
+            ifThen(paidInto(Zone.Exile), youGainTwo),
+        ))
+        card(name = "Pcubesweep Remit", cost = "{0}", type = "Instant", text = "You may exile a card from your graveyard. If you do, you gain 2 life.") parsesTo abilities(spell(
+            Step.Pay(Cost(listOf(exiles(null))), payer = Players.You, bind = "paid"),
+            ifThen(Condition.Did("paid"), gainLife(2)),
+        ))
+        card(name = "Pcubesweep Ransom", cost = "{0}", type = "Instant", text = "You may pay {2} or exile a card from your graveyard. When you do, you gain 2 life.") parsesTo abilities(spell(
+            Step.Pay(Cost(listOf(CostPart.OneOf(listOf(cost(mana("{2}")), cost(exiles(moved)))))), payer = Players.You, bind = "paid"),
+            ifThen(Condition.And(listOf(Condition.Did("paid"), Condition.Or(listOf(Condition.Not(Condition.NonEmpty(moved)),
+                Condition.Compare(Value.Count(Objects.Where(Objects.Bound(moved), inZone(Zone.Exile))), Comparison.AtLeast, n(1)))))), youGainTwo),
         ))
     }
 

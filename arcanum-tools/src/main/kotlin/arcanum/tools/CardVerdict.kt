@@ -20,6 +20,10 @@ internal sealed interface Verdict {
     data object Test : Verdict { override val code = "TEST" }
     /** All its abilities' shapes are tested and nothing connects them: no new test. */
     data object Repeat : Verdict { override val code = "REPEAT" }
+    /** An earlier card list did it (`supported-cards.txt`): no work and no audit. */
+    data object Supported : Verdict { override val code = "SUPPORTED" }
+    /** It needs work that another plan, not done yet, does ([PlansInFlight]): none here. */
+    data object Comes : Verdict { override val code = "COMES" }
 }
 
 /** A card's [verdict], the failing condition as its [reason] (the first in detail, the others by letter) and each ability's shape id. */

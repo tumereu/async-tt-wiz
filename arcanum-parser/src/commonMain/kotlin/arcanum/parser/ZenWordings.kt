@@ -1,5 +1,7 @@
 package arcanum.parser
 
+import arcanum.api.Choice
+import arcanum.api.ColorRef
 import arcanum.api.Comparison
 import arcanum.api.Condition
 import arcanum.api.EventPattern
@@ -9,8 +11,18 @@ import arcanum.api.ObjectFilter
 import arcanum.api.Objects
 import arcanum.api.PlayerFilter
 import arcanum.api.Players
+import arcanum.api.Step
 import arcanum.api.Value
 import arcanum.api.Zone
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 /** zen: phrases read by [Conditions]: what the Traps ask about the turn so far and about the combat. */
 internal object ZenPhrases {
@@ -69,4 +81,35 @@ internal object ZenPhrases {
     private fun opponentDid(atLeast: Int, measure: Measure, event: (PlayerFilter) -> EventPattern): Condition =
         Condition.PlayerExists(PlayerFilter.And(listOf(PlayerFilter.Opponent,
             PlayerFilter.Where(Condition.HappenedThisTurn(event(PlayerFilter.Is(Players.Tested)), atLeast, measure)))), atLeast = 1)
+}
+
+/**
+ * zen chunk 08: [steps] with "the chosen color" meaning the one they have a player choose as the ability resolves ("Choose a color. All creatures
+ * gain protection from the chosen color until end of turn.", CR 608.2c, 608.2d). A phrase read by itself takes it for the color its permanent
+ * remembers ("As this creature enters, choose a color.", CR 607.2d), which only an ability that chooses none itself can mean.
+ */
+internal fun withOwnChosenColor(steps: List<Step>): List<Step> {
+    val json = Json
+    val serializer = ListSerializer(Step.serializer())
+    val before = json.encodeToJsonElement(serializer, steps)
+    val color = json.encodeToJsonElement(Choice.serializer(), Choice.Color()).jsonObject["type"]
+    val choose = json.encodeToJsonElement(Step.serializer(), Step.Choose(Choice.Color(), bind = "color", chooser = Players.You)).jsonObject["type"]
+    val names = mutableSetOf<String>()
+    fun find(e: JsonElement) {
+        if (e is JsonObject && e["type"] == choose && (e["choice"] as? JsonObject)?.get("type") == color && e["remember"]?.jsonPrimitive?.booleanOrNull != true)
+            e["bind"]?.jsonPrimitive?.contentOrNull?.let { names += it }
+        when (e) { is JsonObject -> e.values.forEach(::find); is JsonArray -> e.forEach(::find); else -> {} }
+    }
+    find(before)
+    val name = names.singleOrNull() ?: return steps
+    val remembered = json.encodeToJsonElement(ColorRef.serializer(), ColorRef.Remembered("color"))
+    val chosen = json.encodeToJsonElement(ColorRef.serializer(), ColorRef.Chosen(name))
+    fun named(e: JsonElement): JsonElement = when {
+        e == remembered -> chosen
+        e is JsonObject -> JsonObject(e.mapValues { named(it.value) })
+        e is JsonArray -> JsonArray(e.map(::named))
+        else -> e
+    }
+    val after = named(before)
+    return if (after == before) steps else json.decodeFromJsonElement(serializer, after)
 }

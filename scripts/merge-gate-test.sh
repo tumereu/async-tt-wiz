@@ -54,10 +54,10 @@ setup() { # setup <case>: the case's own folders, stubs and throwaway repository
 # $DAEMONS: the pids of stand-ins for Kotlin daemons; while it exists, a build whose own has gone starts one
 if [ -e "$DAEMONS" ] && ! { [ -s "$DAEMONS.own" ] && kill -0 "$(cat "$DAEMONS.own")" 2>/dev/null; }; then
     # shellcheck disable=SC2086 # the daemon's arguments, one word each
-    setsid bash -c 'sleep 120; :' daemon ${1#*=} >/dev/null 2>&1 6>&- 7>&- &
+    setsid bash -c 'sleep 120; :' daemon $ATW_KOTLIN_MARK >/dev/null 2>&1 6>&- 7>&- &
     echo $! | tee "$DAEMONS.own" >>"$DAEMONS"
 fi
-shift # the gate's Kotlin daemon options
+[[ $1 != -Pkotlin.daemon.jvmargs=* ]] || shift # from a copy of the gate from before 2027-01-02
 lanes=$(find . -name 'lane-*' -not -path './.git/*' | sed 's|.*/lane-||; s|\..*||' | sort | xargs)
 echo "$lanes | $*" >>"$STAGES"
 if [[ " $* " == *" -PtestCards=record "* ]]; then
@@ -189,7 +189,7 @@ case_three() { # a docs-only full gate, a light chunk and a full gate together: 
     setup three
     lane c docs/lane-c.md
     lane d core/lane-d.txt
-    lane e app-ui/lane-e.txt
+    lane e app-ui/lane-e.txt "app-ui/src/commonTest/kotlin/x/LaneETest.kt=class LaneETest" "e2e/src/test/kotlin/x/LaneEFlowTest.kt=class LaneEFlowTest"
     hold
     gate c
     gate d --light --extra ":core:jvmTest"
@@ -200,12 +200,13 @@ case_three() { # a docs-only full gate, a light chunk and a full gate together: 
     check "all exit 0" eval 'exits c 0 && exits d 0 && exits e 0'
     check "all in master, one merge commit each" eval "in_master c && in_master d && in_master e && first_parents 3 && merges \"Merge branch 'lane/c' Merge branch 'lane/d' Merge branch 'lane/e'\""
     check "each gate ends as alone" eval 'ends_merged c && ends_merged d && ends_merged e'
-    check "every stage on all three merges" lanes_tested "c d e" "c d e" "c d e" "c d e" "c d e" "c d e" "c d e"
-    tasks=$(sed 's/^.* | //' "$STAGES" | cut -d' ' -f1-2)
-    check "catalog (docs), jvm of the full gate's module, both extras, android, web, e2e" eval \
-        '[ "$(sed -n "1,2p;5,7p" <<<"$tasks")" = "$(printf "%s\n" checkFeatureCatalog "-Parcanum.skipLongTests=true :app-ui:test" \
-            ":androidApp:compileDebugAndroidTestKotlin :androidApp:testDebugUnitTest" :webApp:webDist ":e2e:test --tests")" ] &&
-         [ "$(sed -n 3,4p <<<"$tasks" | sort)" = "$(printf "%s\n" :app-ui:check :core:jvmTest)" ]'
+    check "every stage on all three merges" lanes_tested "c d e" "c d e" "c d e" "c d e" "c d e"
+    tasks=$(sed 's/^.* | //' "$STAGES")
+    check "everything compiles, the catalog check with it" eval 'sed -n 1p <<<"$tasks" | grep -q "^checkFeatureCatalog .*:androidApp:compileDebugUnitTestKotlin" &&
+         sed -n 2p <<<"$tasks" | grep -q "^:webApp:compileKotlinWasmJs "'
+    check "the test the full gate's merge adds, not the e2e one, then both extras; no whole suite" eval \
+        '[ "$(sed -n 3p <<<"$tasks")" = ":app-ui:testAndroidHostTest --tests LaneETest --continue" ] &&
+         [ "$(sed -n "4,\$p" <<<"$tasks" | sort)" = "$(printf "%s\n" :app-ui:check :core:jvmTest)" ]'
     check "master pushed, the queue empty" eval 'pushed && drained'
 }
 

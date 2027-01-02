@@ -35,6 +35,7 @@ import org.asyncttwiz.protocol.StarterChoice
 import org.asyncttwiz.protocol.SubmittedDefinition
 import org.asyncttwiz.protocol.game.EnginePreferences
 import org.asyncttwiz.protocol.game.EngineView
+import org.asyncttwiz.protocol.game.GameCards
 import org.asyncttwiz.protocol.game.GameModel
 import org.asyncttwiz.protocol.game.TableState
 
@@ -61,7 +62,9 @@ internal class EngineScene(private val active: String = ALICE) {
     fun put(player: String, zone: Zone, vararg cards: Card, change: (GameObject) -> GameObject = { it }): List<ObjectId.Card> = cards.map { card ->
         val id = ObjectId.Card(CardId("$player.${objects.size}"), 0)
         val here = PlayerId(player).takeIf { zone == Zone.Battlefield }
-        objects[id] = change(GameObject(id, PlayerId(player), here, zone, card.engine, timestamp = ++clock, controlSince = here?.let { ControlSince(it, 1) }))
+        // A card outside the game isn't among the play's prepared cards: the table finds its card data by its identity, which a game's cards have
+        val engine = if (zone == Zone.Outside) GameCards.identified(card.engine, card.data.definition, card.data.digest) else card.engine
+        objects[id] = change(GameObject(id, PlayerId(player), here, zone, engine, timestamp = ++clock, controlSince = here?.let { ControlSince(it, 1) }))
         zones.getOrPut(player to zone) { mutableListOf() } += id
         data[id.card.value] = card.data
         id
@@ -72,7 +75,7 @@ internal class EngineScene(private val active: String = ALICE) {
         for (player in players) if (zones[player to Zone.Library] == null) put(player, Zone.Library, LAND, LAND, LAND)
         GameState.of(
             players = players.map { p -> PlayerState(PlayerId(p), 20, library = zones[p to Zone.Library].orEmpty(), hand = zones[p to Zone.Hand].orEmpty(),
-                graveyard = zones[p to Zone.Graveyard].orEmpty()) },
+                graveyard = zones[p to Zone.Graveyard].orEmpty(), outside = zones[p to Zone.Outside].orEmpty()) },
             objects = objects, battlefield = objects.values.filter { it.zone == Zone.Battlefield }.map { it.id },
             exile = objects.values.filter { it.zone == Zone.Exile }.map { it.id },
             turn = TurnState(3, PlayerId(active), TurnStep.PrecombatMain, turnStarted = players.associate { PlayerId(it) to if (it == active) 3 else 2 }),
@@ -120,13 +123,13 @@ internal class EngineScene(private val active: String = ALICE) {
     /** The choice open on [viewer]'s board [play], as their panel draws it. */
     fun flows(viewer: String, play: TableBoard = board(viewer)): SharedFlowController = SharedFlowController(viewer, { play }, { }).also { it.load(play) }
 
-    /** The play as it started: every card in its owner's library. */
+    /** The play as it started: every card in its owner's library but those outside the game, of which it has only the card data. */
     private fun base(): PlayState {
         state
         val containers = players.flatMap { p -> PlayZone.entries.filter { it != PlayZone.STACK }.map { PlayContainer("$p/$it", it, p) } } +
             PlayContainer("stack", PlayZone.STACK)
         return PlayState("game", "play", "round", "start", PlayRoot("root", "branch"),
-            BoardState(players.map { PlayPlayer(it) }, objects.values.map { o ->
+            BoardState(players.map { PlayPlayer(it) }, objects.values.filter { it.zone != Zone.Outside }.map { o ->
                 val card = data.getValue(o.card.value)
                 PlayCard(o.card.value, card.digest, o.owner.value, "${o.owner.value}/${PlayZone.LIBRARY}", card.definition.faces.first().faceId)
             }, containers, org.asyncttwiz.protocol.TurnState(active)),

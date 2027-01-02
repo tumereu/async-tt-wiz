@@ -178,12 +178,13 @@ object HandCasts {
         val chosen = extras.indices.map { i -> counted(times, keys, named[i], i).coerceAtLeast(0).let { if (extras[i].second.repeatable) it else minOf(it, 1) } }
         val current = probe { if (chosen == times && (keys == null || keys == named) && first != null) first else start(plays[way], chosen, named) }
         val cardDefinition = definitionOf(source, definitions, cardId, plays)
+        val granted = grantedOf(source, plays)
         val printed = printedCosts(source, plays)
         val ways = plays.mapIndexed { i, input ->
             val probe = if (i == way) current else probe { start(input, emptyList(), null) }
             val plain = if (i == way && chosen.any { it > 0 }) probe { start(input, emptyList(), null) } else probe
-            CastWayChip(input, wayName(cardDefinition, input), shownCost(plain.cost, plain.more) ?: printed[i].takeIf { !plain.affordable || free(input) },
-                wayText(cardDefinition, input, ownCost(source, input)),
+            CastWayChip(input, wayName(cardDefinition, input, granted), shownCost(plain.cost, plain.more) ?: printed[i].takeIf { !plain.affordable || free(input) },
+                wayText(cardDefinition, input, ownCost(source, input), granted),
                 probe.affordable || (i == way && chosen.none { it > 0 } && input in offered))
         }
         val extraChips = extras.mapIndexed { i, (instance, mechanic) ->
@@ -229,6 +230,7 @@ object HandCasts {
         if (plays.isEmpty()) return null
         fun start(input: Input, chosen: List<Int>): CastFlow = CastFlow.start(source, viewer, input, seeds, extras = chosen)
         val cardDefinition = definitionOf(source, definitions, cardId, plays)
+        val granted = grantedOf(source, plays)
         val printed = printedCosts(source, plays)
         // Each way begun plainly: its own cost and payment, and the extras it has; the engine's words for one it won't begin
         val unbegun = arrayOfNulls<String>(plays.size)
@@ -246,7 +248,7 @@ object HandCasts {
         val state by lazy { source.run { error("No randomness while asking why a way can't be done") }.working }
         val view by lazy { Engine.view(state) }
         fun refused(input: Input, refusal: CardPlay.Refusal) =
-            CardPlay(menuKind(cardDefinition, input), wayText(cardDefinition, input, ownCost(source, input)) ?: wayName(cardDefinition, input), null, refusal)
+            CardPlay(menuKind(cardDefinition, input), wayText(cardDefinition, input, ownCost(source, input), granted) ?: wayName(cardDefinition, input, granted), null, refusal)
         // The card's own reason, once nothing of it can be done: what its casts have in common, a land's play its own
         fun cardRefused(): CardPlay {
             val casts = plays.filterIsInstance<Input.Cast>()
@@ -262,8 +264,8 @@ object HandCasts {
             combos[i].map { times ->
                 val probe = if (times.none { it > 0 }) plain[i] else probe { start(plays[i], times) }
                 val on = extras[i].filterIndexed { e, _ -> times[e] > 0 }
-                val name = chipName(wayName(cardDefinition, plays[i]), on.map { it.second })
-                val texts = listOfNotNull(wayText(cardDefinition, plays[i], ownCost(source, plays[i]))) + on.mapNotNull { (instance, _) ->
+                val name = chipName(wayName(cardDefinition, plays[i], granted), on.map { it.second })
+                val texts = listOfNotNull(wayText(cardDefinition, plays[i], ownCost(source, plays[i]), granted)) + on.mapNotNull { (instance, _) ->
                     val text = extraText(cardDefinition, instance)
                     begun[i]?.let { granted(it, instance, text) } ?: text
                 }
@@ -371,6 +373,12 @@ object HandCasts {
                 val obj = when (input) { is Input.Cast -> input.card; is Input.Activate -> input.source; is Input.PlayLand -> input.card; else -> null }
                 obj?.let { source.run { error("No randomness while naming ways") }.working.obj(it)?.definition }
             }
+
+    /** The abilities the card of [plays] has now ([GrantedAbilities]). */
+    private fun grantedOf(source: CastFlow.Source, plays: List<Input>): GrantedAbilities {
+        val card = plays.firstNotNullOfOrNull { input -> when (input) { is Input.Cast -> input.card; is Input.Activate -> input.source; else -> null } }
+        return GrantedAbilities { card?.let { Engine.view(source.run { error("No randomness while naming ways") }.working)[it] }?.characteristics?.abilities.orEmpty() }
+    }
 
     /**
      * Every way to cast [cardId] the card has (ZON-080, owner playtest 2026-11-05 evening: the list comes from the card, the
@@ -566,10 +574,10 @@ object HandCasts {
     }
 
     /** The printed text of a way, for its chip's details: its alternative cost's or special action's; null for a face. */
-    private fun wayText(definition: CardDefinition?, input: Input, own: arcanum.api.Cost?): String? = when (input) {
-        is Input.Cast -> input.way.alternative?.let { CastFlow.abilityText(definition, it) }
+    private fun wayText(definition: CardDefinition?, input: Input, own: arcanum.api.Cost?, granted: GrantedAbilities): String? = when (input) {
+        is Input.Cast -> input.way.alternative?.let { CastFlow.abilityText(definition, it, granted) }
         // TBL-115: a special action as an ability reads ("{1}{R}: Plot", "{2}: Foretell")
-        is Input.Activate -> (CastFlow.specialActionText(definition, input.ability) ?: CastFlow.abilityText(definition, input.ability))
+        is Input.Activate -> (CastFlow.specialActionText(definition, input.ability) ?: CastFlow.abilityText(definition, input.ability, granted))
             ?.let { CastFlow.payingText(it, own, input.paying) }
         else -> null
     }
@@ -712,8 +720,8 @@ object HandCasts {
     }
 
     /** The name of [input] on its chip: "Play" (or "Play <face>") for a land, "Cast" for the plain cast, else the way
-     * ([CastFlow.wayLabel]) with its mana symbols left to the chip's cost. */
-    fun wayName(definition: CardDefinition?, input: Input): String = when (input) {
+     * ([CastFlow.wayLabel]) with its mana symbols left to the chip's cost. [granted]: the card's abilities now, naming what an effect gave it. */
+    fun wayName(definition: CardDefinition?, input: Input, granted: GrantedAbilities = GrantedAbilities.None): String = when (input) {
         is Input.PlayLand -> if (input.face == 0) "Play" else definition?.faces?.getOrNull(input.face)?.name?.let { "Play $it" }
             ?: org.asyncttwiz.protocol.Faults.placeholder("CastFlow", "land face without its name", "Play",
                 mapOf("card" to (definition?.faces?.joinToString(" // ") { it.name } ?: "?"), "face" to "${input.face}"))
@@ -723,18 +731,18 @@ object HandCasts {
             if (way.fused) CastFlow.fusedName(definition)?.let { parts += it }
             else if (way.face != 0) definition?.faces?.getOrNull(way.face)?.name?.let { parts += it }
             if (way.prototyped) CastFlow.prototypeText(definition)?.let(::withoutSymbols)?.let { parts += it }
-            way.alternative?.let { origin -> parts += CastFlow.abilityText(definition, origin)?.let(::withoutSymbols)?.ifBlank { null }
-                ?: CastFlow.unnamedWay("alternative cost without its ability's text", definition, input) }
+            way.alternative?.let { origin -> parts += CastFlow.abilityText(definition, origin, granted)?.let(::withoutSymbols)?.ifBlank { null }
+                ?: CastFlow.unnamedWay("alternative cost without its ability's text", definition, input, granted) }
             // ZON-107, ZON-108 (owner playtest 2026-11-19, N9): a card's own permission by its keyword ("Flashback"); any other
             // (an Adventure's card cast from exile, another object's permission) adds nothing: a plain "Cast" from that zone
-            CastFlow.permissionPart(definition, input)?.let { parts += withoutSymbols(it).ifBlank { it } }
+            CastFlow.permissionPart(definition, input, granted)?.let { parts += withoutSymbols(it).ifBlank { it } }
             parts.joinToString(" · ").ifEmpty { "Cast" }
         }
         // A special action or an ability from the hand: its keyword ("Plot", "Foretell", "Cycling", "Swampcycling") or the
         // word before its dash ("Channel"); a plain "cost: effect" ability is "Activate"
         is Input.Activate -> if (input.ability == FORETELL) "Foretell"
             else if (CastFlow.companionAction(definition, input.ability)) CastFlow.COMPANION
-            else CastFlow.abilityText(definition, input.ability)?.let { text ->
+            else CastFlow.abilityText(definition, input.ability, granted)?.let { text ->
                 // ZON-108 (owner, 2026-12-31): beside its {0}, a cost without mana by its words ("Cycling—Pay 2 life"): the chip's cost says none
                 if (input.paying?.let { manaOf(it) == null } == true) CastFlow.payingText(text, input.paying, input.paying).substringBefore('(').trim().trimEnd('.') else
                 if (':' in text.substringBefore('(') && '—' !in text.substringBefore(':')) "Activate" else withoutSymbols(text).ifBlank { null }

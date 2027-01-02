@@ -336,14 +336,14 @@ class CastFlow private constructor(
 
         /** What [Input.Cast] [way] says beside the plain cast: its face when the card has several to cast ("Reel // Rend
          * (fused)" for both halves of a fuse card, CR 702.102a), its alternative cost ("Flashback", "Evoke") and where it
-         * is cast from; null for the plain cast of the front face. */
-        fun wayLabel(definition: CardDefinition?, way: Input.Cast): String? {
+         * is cast from; null for the plain cast of the front face. [granted]: see [abilityText]. */
+        fun wayLabel(definition: CardDefinition?, way: Input.Cast, granted: GrantedAbilities = GrantedAbilities.None): String? {
             val parts = mutableListOf<String>()
             if (way.way.fused) fusedName(definition)?.let { parts += it }
             else if (way.way.face != 0 || (definition?.faces?.size ?: 1) > 1) definition?.faces?.getOrNull(way.way.face)?.name?.let { parts += it }
             if (way.way.prototyped) prototypeText(definition)?.let { parts += it }
-            way.way.alternative?.let { parts += abilityText(definition, it) ?: unnamedWay("alternative cost without its ability's text", definition, way) }
-            permissionPart(definition, way)?.let { parts += it }
+            way.way.alternative?.let { parts += abilityText(definition, it, granted) ?: unnamedWay("alternative cost without its ability's text", definition, way, granted) }
+            permissionPart(definition, way, granted)?.let { parts += it }
             return parts.joinToString(" · ").ifEmpty { null }
         }
 
@@ -351,26 +351,28 @@ class CastFlow private constructor(
          * permission ability by its printed text ("Flashback {R}"); nothing for a permission without an ability of the card's
          * (an Adventure's card cast from exile, CR 716.3d; another object's or a rule's "you may cast it": a foretold or plotted
          * card's, CR 702.143a, 702.170d), which is a plain cast from where the card is (its zone badge says where). An own
-         * ability whose text can't be found is a fault. */
-        fun permissionPart(definition: CardDefinition?, cast: Input.Cast): String? {
+         * ability whose text can't be found is a fault. An ability an effect gave the card ("gains flashback", problem report JNS5SC) is
+         * its own too, named from the card's abilities now ([granted]). */
+        fun permissionPart(definition: CardDefinition?, cast: Input.Cast, granted: GrantedAbilities = GrantedAbilities.None): String? {
             val permission = cast.way.permission ?: return null
             if (permission.source != cast.card || permission.ability == null) return null
             // Problem reports GNSKNT, 8BQ8T5: a mark's permission (foretold, plotted) has a rule's origin, no text of the card's
             if (permission.ability is AbilityOrigin.Rule) return null
-            return permissionText(definition, cast) ?: unnamedWay("own permission ability without its text", definition, cast)
+            return permissionText(definition, cast, granted) ?: unnamedWay("own permission ability without its text", definition, cast, granted)
         }
 
         /** The placeholder rule (owner, 2026-11-11): a way that can't be named is shown by its generic word and reported. */
-        internal fun unnamedWay(what: String, definition: CardDefinition?, cast: Input.Cast): String =
+        internal fun unnamedWay(what: String, definition: CardDefinition?, cast: Input.Cast, granted: GrantedAbilities = GrantedAbilities.None): String =
             org.asyncttwiz.protocol.Faults.placeholder("CastFlow", what, "Cast",
-                mapOf("card" to (definition?.faces?.joinToString(" // ") { it.name } ?: "?"), "way" to cast.way.toString().take(300)))
+                mapOf("card" to (definition?.faces?.joinToString(" // ") { it.name } ?: "?"), "way" to cast.way.toString().take(300),
+                    "abilities now" to granted.said().take(300)))
 
         /** ZON-079: the printed text of the card's own ability whose permission [cast] uses ("Flashback {R}"), null for a
          * permission from elsewhere (another object's, a rule's) or none. */
-        fun permissionText(definition: CardDefinition?, cast: Input.Cast): String? {
+        fun permissionText(definition: CardDefinition?, cast: Input.Cast, granted: GrantedAbilities = GrantedAbilities.None): String? {
             val permission = cast.way.permission ?: return null
             if (permission.source != cast.card) return null
-            return permission.ability?.let { abilityText(definition, it) }?.ifBlank { null }
+            return permission.ability?.let { abilityText(definition, it, granted) }?.ifBlank { null }
         }
 
         /** The prototype of a card cast prototyped for another alternative cost ([arcanum.engine.input.CastWay.prototyped], CR 719.3) by its
@@ -394,12 +396,13 @@ class CastFlow private constructor(
             return HandCasts.withoutSymbols(plain) + (HandCasts.manaOf(said)?.let { " $it" } ?: AbilityText.cost(said).ifEmpty { null }?.let { "—$it" }.orEmpty())
         }
 
-        /** The printed text (or keyword) of the ability at [origin] of [definition]. */
-        fun abilityText(definition: CardDefinition?, origin: AbilityOrigin): String? = when (origin) {
+        /** The printed text (or keyword) of the ability at [origin] of [definition]; one the card doesn't have printed, which an effect or
+         * another object's static ability gives it (CR 613.1f), from its abilities now ([granted]). */
+        fun abilityText(definition: CardDefinition?, origin: AbilityOrigin, granted: GrantedAbilities = GrantedAbilities.None): String? = when (origin) {
             is AbilityOrigin.Printed -> definition?.faces?.getOrNull(origin.face)?.abilities?.getOrNull(origin.index)?.let(::text)
-            is AbilityOrigin.Expansion -> abilityText(definition, origin.keyword)
+            is AbilityOrigin.Expansion -> abilityText(definition, origin.keyword, granted)
             is AbilityOrigin.Rule -> ruleText(definition, origin)
-            else -> null
+            else -> text(granted.of(origin))
         }
 
         /**
@@ -529,6 +532,23 @@ class CastFlow private constructor(
             is Ability.Unparsed -> ability.text
             else -> null
         }
+    }
+}
+
+/**
+ * The abilities a card has now, to name those it doesn't have printed ([CastFlow.abilityText]): flashback an effect gave it until end of turn
+ * (problem report JNS5SC). Worked out only when one is asked for.
+ */
+class GrantedAbilities(abilities: () -> List<arcanum.engine.view.AbilityInstance>) {
+    private val now by lazy(LazyThreadSafetyMode.NONE, abilities)
+    internal fun of(origin: AbilityOrigin): Ability? = now.firstOrNull { it.origin == origin }?.ability
+    /** Every ability with where it is from, for a report. */
+    internal fun said(): String = now.joinToString { "${CastFlow.text(it.ability) ?: it.ability.toString().take(60)} (${it.origin.key})" }
+
+    companion object {
+        val None = GrantedAbilities { emptyList() }
+        fun of(view: arcanum.engine.view.View, card: ObjectId?) = GrantedAbilities { card?.let { view[it] }?.characteristics?.abilities.orEmpty() }
+        fun of(state: GameState, card: ObjectId?) = GrantedAbilities { card?.let { Engine.view(state)[it] }?.characteristics?.abilities.orEmpty() }
     }
 }
 

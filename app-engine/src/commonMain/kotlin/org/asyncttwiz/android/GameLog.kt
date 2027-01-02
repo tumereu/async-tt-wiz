@@ -89,9 +89,13 @@ class GameLog(gameId: String, private val me: PlayerId) {
         // STK-291: a vote, with the votes given before this one
         val voting = pending.voting?.let { v -> "; a vote of ${v.voters.map { it.value.take(8) }}, given so far: " +
             v.votes.joinToString(prefix = "[", postfix = "]") { "${it.voter.value.take(8)} for ${name(state, it.choice)} (${it.choice})" } }.orEmpty()
+        // STK-296: piles being made: those of the players before, and this one's so far
+        val separating = pending.separating?.let { s -> fun piles(of: List<List<ObjectId>>) = of.map { pile -> pile.map { "${name(state, it)} ($it)" } }
+            "; one of ${s.of} piles, made before by others " + s.made.joinToString(prefix = "[", postfix = "]") { "${it.player.value.take(8)}: ${piles(it.piles)}" } +
+                ", by this player so far ${piles(s.now)}" }.orEmpty()
         // D10: the object it asks about (a copy's new targets name the spell or ability it copies, CR 707.10c)
         return ("$game ${at(state)}: asks ${d.player.value.take(8)}: ${d.kind} ${d.id.value}$about $asked${d.source?.let { " (source $it)" }.orEmpty()}" +
-            earlier + voting).take(MAX_DECISION)
+            earlier + voting + separating).take(MAX_DECISION)
     }
     private var loggedDecision: arcanum.engine.decision.DecisionId? = null
 
@@ -155,6 +159,9 @@ class GameLog(gameId: String, private val me: PlayerId) {
                 answers.rows.zip(shown.rows).joinToString("; ") { (r, s) -> "${r.cards.map { c -> state.current(c)?.definition?.faces?.firstOrNull()?.name ?: "hidden card" }} " +
                     "(${r.decision.player.value.take(8)}${if (r.secret) ", secret" else ""}): ${s.words}" }
         }
+        // STK-297: every player's piles and the picks
+        reveal.piles?.let { p -> return "$game ${at(state)}: piles panel in ${reveal.event.take(8)}, by ${p.item}: " + p.picks.joinToString("; ") { pick ->
+            "${pick.separated.player.value.take(8)} ${pick.separated.piles.map { pile -> pile.map { "${pick.nameOf(it)} ($it)" } }}, Pile ${pick.picked + 1} picked at random" } }
         // STK-291: a finished vote
         reveal.votes?.let { v -> return "$game ${at(state)}: votes panel in ${reveal.event.take(8)}, called by ${v.item}: " +
             v.votes.joinToString { "${it.voter.value.take(8)} for ${(it.choice as? ObjectId.Card)?.card?.let { c -> state.current(c) }?.definition?.faces?.firstOrNull()?.name} (${it.choice})" } }

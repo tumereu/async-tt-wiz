@@ -174,6 +174,9 @@ fun SharedFlowHost(toolkit: TableToolkitController, play: TableBoard, scene: Tab
             // STK-291 (owner, 2026-12-25): while another player votes, the votes given so far
             decision != null && decision.player.value != viewer && flow.state.pending?.voting?.votes?.isNotEmpty() == true ->
                 VotesPanel(flows, play, flow.state.pending?.voting?.votes.orEmpty(), names, decision)
+            // STK-296: while another player separates their permanents, the piles made so far
+            decision != null && decision.player.value != viewer && flow.state.pending?.separating?.made?.any { m -> m.piles.any { it.isNotEmpty() } } == true ->
+                PilesMadePanel(flows, play, flow.state.pending?.separating?.made.orEmpty(), names, decision)
             // I-D56 §14: the waiting bar ([EngineAsyncHost]) says what the other player decides; nobody chooses or passes
             // for them (STK-031, STK-038 gone)
             holder != viewer -> {}
@@ -388,7 +391,9 @@ internal fun aboutObjects(flows: SharedFlowController, flow: SharedShown, decisi
     val sourceCard = item.source ?: decision.source?.takeIf { it !is ObjectId.StackItem }
     val options: Set<ObjectId> = when (decision) {
         // STK-224: the group's cards it can't choose show with the choice ("Other cards"), not as what it is about
-        is Decision.ChooseObjects -> (decision.options + decision.others).toSet()
+        // STK-296: nor do the piles made before it, which show beside it
+        is Decision.ChooseObjects -> (decision.options + decision.others +
+            flow.state.pending?.separating?.let { s -> s.made.flatMap { it.piles.flatten() } + s.now.flatten() }.orEmpty()).toSet()
         // STK-229: a pile choice's cards show in its piles (a face-down pile's as backs), not as what it is about
         is Decision.ChooseOption -> decision.piles?.let { (it.first + it.second).toSet() }.orEmpty()
         is Decision.Targets -> decision.options.filterIsInstance<TargetRef.Object>().map { it.id }.toSet()

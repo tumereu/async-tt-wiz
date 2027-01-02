@@ -4,6 +4,8 @@ import arcanum.api.Affected
 import arcanum.api.Duration
 import arcanum.api.EventRole
 import arcanum.api.Instructions
+import arcanum.api.KeywordKind
+import arcanum.api.KeywordKindSerializer
 import arcanum.api.Mechanic
 import arcanum.api.Trigger
 import kotlinx.serialization.Serializable
@@ -55,6 +57,10 @@ data class EffectObject(
     /** The words of the spell or ability that created it which say this replacement or prevention effect ("If that creature would die this turn,
      * exile it instead."), for a choice among several (CR 616.1); null for other effects, or when it has no text. */
     val text: String? = null,
+    // bng sweep
+    /** The abilities this effect would have added to objects that couldn't have them as it was created: that part of it never applies to those
+     * objects, also once they could have them (CR 113.11). */
+    val notGained: List<NotGained> = emptyList(),
 ) {
     /**
      * The objects of [role] in the event of the triggered ability that created it ("it doesn't untap during its
@@ -111,3 +117,8 @@ data class DelayedTrigger(
      * return that card …"), as its own text when it triggers (CR 603.7a); null when the creating ability has no text. */
     val text: String? = null,
 )
+
+// bng sweep
+/** The [keywords] an effect doesn't add to [id], which couldn't have them as the effect was created (CR 113.11). */
+@Serializable
+data class NotGained(val id: ObjectId, val keywords: List<@Serializable(with = KeywordKindSerializer::class) KeywordKind>)

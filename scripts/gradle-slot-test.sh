@@ -55,11 +55,14 @@ case_room() { # builds start while their memory fits, whatever slots the caller 
     check "each slot has its own daemons' folder" '[ "$(grep -o "kotlin-[0-9]" "$c/args" | sort -u | wc -l)" = 3 ]'
     check "nothing is left behind" '[ -z "$(ls "$c/locks/queue")$(ls "$c/locks" | grep -e need -e gradle-out)" ]'
 }
-case_default() { # with no setting: a small one fits beside two large ones, a third large one doesn't
+case_default() { # with no setting: two small ones fit beside a large one, nothing beside two large ones
     rm "$c/locks/build-memory-gb"; export SLEEP=4
-    build a $large; build b $large; build small $small; until_true 'started a && started b && started small'
-    build big $large; sleep 0.8
-    check "the small one runs, the third large one waits" 'started small && ! started big'
+    build a $large; build b $small; build d $small
+    check "a large and two small ones run at once" 'until_true "started a && started b && started d"'
+    wait
+    build e $large; build f $large; until_true 'started e && started f'
+    build small $small; sleep 0.8
+    check "a small one waits for two large ones" '! started small'
     wait
 }
 case_order() { # a large build that has no room yet isn't passed by later small ones

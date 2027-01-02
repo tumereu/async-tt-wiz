@@ -131,6 +131,7 @@ internal object Restrictions {
         Mechanic.DamageNotRemovedInCleanup -> "Damage stays on it"
         // CR 101.2: other things that can't happen to it
         Mechanic.CantBeCountered -> "Can't be countered"
+        is Mechanic.CantBeCounteredBy -> "Can't be countered by some spells or abilities"
         Mechanic.CantBeCopied -> "Can't be copied"
         is Mechanic.CantBeActivated -> if (mechanic.manaAbilities) "Its abilities can't be activated" else "Its abilities can't be activated, but for mana"
         Mechanic.CantBeRegenerated -> "Can't be regenerated"

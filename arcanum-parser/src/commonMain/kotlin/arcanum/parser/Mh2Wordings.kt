@@ -133,7 +133,7 @@ internal object Mh2 {
     val EXILE_UP_TO_ONE_YOU_OWN_THEN_SEARCH_PUT_BOTH = Regex("""Exile up to one target (.+?) you own, then search your library for an? (.+?) card\. Put both cards onto the battlefield under your control, then shuffle\.""")
     val DOESNT_UNTAP_IF_HAS_COUNTER = Regex("""(.+) doesn't untap during your untap step if it has an? (\S+) counter on it\.""")
     val TARGET_BECOMES_TYPE_IN_ADDITION_UNTIL_EOT = Regex("""Target (.+?) becomes an? (\w+(?: \w+)?) in addition to its other (colors and )?types until end of turn\.""")
-    val AS_ENTERS_EXILE_A_CARD_FROM_A_GRAVEYARD = Regex("""As (.+?) enters, exile an? (.+?) card from (a|your) graveyard\.""") // dtk chunk 08b: your
+    val AS_ENTERS_EXILE_A_CARD_FROM_A_GRAVEYARD = Regex("""As (.+?) enters, exile (an?|any number of) (.+?) cards? from (a|your) graveyard\.""") // dtk chunk 08b: your; m12 chunk 04a: any number
     val UNTIL_EOT_BECOMES_COPY_OF_EXILED_EXCEPT = Regex("""Until end of turn, (.+?) becomes a copy of the exiled card, except it's an? (\w+) (\w+) in addition to its other types\.""")
     val ARTIFACT_LANDWALK = Regex("""[Aa]rtifact landwalk""")
     val DEALS_COMBAT_DAMAGE_TO_A_CREATURE = Regex("""(.+) deals combat damage to a creature""")

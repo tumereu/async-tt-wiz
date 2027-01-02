@@ -161,7 +161,7 @@ object Functioning {
 
     private fun Mechanic.isOwnCastingRule(): Boolean = when (this) {
         is Mechanic.AlternativeCost, is Mechanic.AdditionalCost, is Mechanic.PayManaBy, Mechanic.CantSpendMana,
-        is Mechanic.XAtLeast, Mechanic.CantBeCountered, Mechanic.CantBeCopied -> true
+        is Mechanic.XAtLeast, is Mechanic.XPaidWith, Mechanic.CantBeCountered, Mechanic.CantBeCopied -> true
         is Mechanic.CostChange -> what.isSelf()
         else -> false
     }

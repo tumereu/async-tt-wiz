@@ -5,7 +5,8 @@
 # Room is counted in memory, not in a number of builds: a build asks for its peak, $need GB (see below), and starts when
 # that plus what the running ones asked for fits $L/build-memory-gb (default 32), and that plus what the build cgroup
 # really uses fits the cgroup's cap ($cap). The first is more than the cap because peaks are short and seldom meet: two
-# large builds used 2-15 GB (2027-01-02). It starts in one of 4 slots ($L/heavy-<n>.lock, held while it runs; $L/heavy-<n>.need says what it asked for).
+# large builds side by side, each peaking at 10-12 GB, used 13 GB on average and 20 at most (2027-01-02). It starts in
+# one of 4 slots ($L/heavy-<n>.lock, held while it runs; $L/heavy-<n>.need says what it asked for).
 # Waiters take turns by their tickets in $L/queue, oldest first; the merge gate (one at a time, under the merge lock) is
 # always first. Every caller gets the same limits: when each brought its own (ARCANUM_GRADLE_SLOTS, now ignored), a
 # waiter that could only try taken slots held up everyone behind it for hours with other slots free (2027-01-01).
@@ -35,7 +36,8 @@ poll=${ATW_SLOT_POLL:-5} stall=${ATW_BUILD_STALL:-1800}
 begin=$SECONDS; end=$((SECONDS + 10800))
 
 # What the build asks for, in GB, and its Kotlin daemon's heap. Large: whole suites, and anything that compiles the app,
-# the server or Wasm. Small: the Arcanum and shared modules' compiles, tools and chosen test classes.
+# the server or Wasm. Small: the Arcanum and shared modules' compiles, tools (setSupport and parseParity peaked at 6)
+# and chosen test classes.
 need=8 heap=6g suite=0 filtered=0 option=
 for a in "$@"; do
   if [ "$option" = --tests ]; then option=$a; continue; fi
@@ -44,7 +46,7 @@ for a in "$@"; do
     --tests|--tests=*) filtered=1 ;;
     :androidApp:testDebugUnitTest|androidApp:testDebugUnitTest) suite=1 need=12 heap=7g ;;
     -*) ;;
-    *[wW]asm*|*parseParity|*webApp:*|*e2e:*|*androidApp:*|*app-ui:*|*app-engine:*|*server:*|*client-storage:*) need=12 heap=7g ;;
+    *[wW]asm*|*webApp:*|*e2e:*|*androidApp:*|*app-ui:*|*app-engine:*|*server:*|*client-storage:*) need=12 heap=7g ;;
     test|jvmTest|check|build|assemble*) need=12 heap=7g ;;
   esac
 done

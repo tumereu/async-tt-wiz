@@ -1309,6 +1309,8 @@ internal object Payment {
         val chosenSteps = choiceSteps.map { it.second }.toSet()
         /** Adds the mana of the step [i], [add], read from [now] with [known]; false when its colours weren't all chosen as it was activated: they are asked as it is made. */
         fun adds(i: Int, step: Step, add: Effect.AddMana, now: Snapshot, known: Bindings): Boolean {
+            // cr 75, CR 106.4: mana others get is added as its instruction is followed
+            if (!Mana.addsToActivator(step)) return false
             val colors = (plan.choices.names[Plan.COLOR + i] as? NamedValue.Colors)?.colors.orEmpty()
             val one = ability.copy(instructions = ability.instructions.copy(steps = listOf(Mana.withChosenColors(ability, step))))
             // CR 608.2h: what a sacrificed or discarded object could produce is read as it last existed, before paying
@@ -1336,7 +1338,7 @@ internal object Payment {
         countActivation(recorder, plan.sourceId, plan.origin, loyalty = false)
         if (!nested) Casting.keepPriority(recorder, plan.player)
         val rest = steps.withIndex().filterNot { (i, it) ->
-            (i < acts && it is Step.Do && it.effect is Effect.AddMana) || (it is Step.Choose && it.choice is arcanum.api.Choice.Color && it.bind in answered) ||
+            (i < acts && Mana.addsToActivator(it)) || (it is Step.Choose && it.choice is arcanum.api.Choice.Color && it.bind in answered) ||
                 (it is Step.Choose && it in chosenSteps) || it in numbers
         }
         if (rest.isNotEmpty()) {
@@ -1355,11 +1357,11 @@ internal object Payment {
         outer.producing?.let { made ->
             outer.producing = null
             var asked = 0
-            addMana(recorder, made.player ?: plan.player, replacements!!.of(made.units) { effects ->
+            made.units.forEach { (player, units) -> addMana(recorder, player, replacements!!.of(units) { effects ->
                 // ogw sweep, CR 616.1: which applies first decides the type of the mana: said already in a payment, else asked (the payment redone with the answer, D29)
                 (order.getOrNull(asked++) ?: outer.ask { id -> Decision.ChooseReplacement(id, plan.player, plan.sourceId, effects.mapIndexed { i, e -> ReplacementOption(i, e.source, e.text) }) } as Answer.Replacement)
                     .index.also { require(it in effects.indices) { "No replacement $it" } }
-            })
+            }) }
         }
         arcanum.engine.trigger.Triggers.resolveManaTriggers(outer, triggered)
         return Progress.Done

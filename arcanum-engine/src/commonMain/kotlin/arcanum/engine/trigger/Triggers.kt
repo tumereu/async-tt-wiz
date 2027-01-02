@@ -561,7 +561,8 @@ internal object Triggers {
                     val found = if (past) EventMatcher.instances(then, p, c, door = door, history = true)
                         else if (sight == null) EventMatcher.instances(e, p, c, door = door) else occurrences(sight, p, c, door)
                     // gtc: "whenever a +1/+1 counter is put on …" triggers once per counter put (CR 603.2c)
-                    if (p is arcanum.api.EventPattern.CountersPut && !trigger.oneOrMore) found.flatMap { t -> List(t.amount ?: 1) { t.copy(amount = 1) } }
+                    // cr 75, CR 122.7: "when the third plan counter is put on …" once, however many were put
+                    if (p is arcanum.api.EventPattern.CountersPut && !trigger.oneOrMore && p.reaching == null) found.flatMap { t -> List(t.amount ?: 1) { t.copy(amount = 1) } }
                     else found
                 }
                 val batches = when {

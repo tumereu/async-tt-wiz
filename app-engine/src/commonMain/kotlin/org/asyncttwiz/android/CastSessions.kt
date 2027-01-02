@@ -159,10 +159,12 @@ class CastSessions(private val viewer: String, private val log: EngineLog = Engi
     /** One step's work, on [play] (the board the step names) with the stacks of the board acted on ([stacks]). */
     private inner class Step(val session: Long, val play: TableBoard?, val stacks: () -> List<List<String>>?) {
         private fun board(): TableBoard = requireNotNull(play) { "No board to cast on" }
+        /** Who casts: the player whose side the board is drawn from (TRN-172: the one whose turn this player controls), else this player. */
+        private val caster: String = play?.engine?.viewer?.value ?: viewer
 
         fun start(op: CastOp.Start): Outcome {
             val play = board()
-            val plays = AutomatumBoards.handPlays(play, viewer)
+            val plays = AutomatumBoards.handPlays(play, caster)
             val offered = plays.of(op.cardId)
             val name = cardName(play, op.cardId)
             val begin = op.way ?: offered.firstOrNull() ?: run {
@@ -171,7 +173,7 @@ class CastSessions(private val viewer: String, private val log: EngineLog = Engi
                 return Outcome.Drop(cantNow(play, op.cardId))
             }
             val flow = try {
-                CastFlow.start(source(play), viewer, begin, seeds(), extras = op.extras, quick = op.quick)
+                CastFlow.start(source(play), caster, begin, seeds(), extras = op.extras, quick = op.quick)
             } catch (_: IllegalArgumentException) {
                 return Outcome.Drop(cantNow(play, op.cardId))
             }
@@ -184,11 +186,11 @@ class CastSessions(private val viewer: String, private val log: EngineLog = Engi
             val cardId = op.cardId
             val name = cardName(play, cardId)
             val cant = cantNow(play, cardId)
-            val offered = AutomatumBoards.handPlays(play, viewer).of(cardId)
+            val offered = AutomatumBoards.handPlays(play, caster).of(cardId)
             val definitions = AutomatumBoards.definitions(play)
             val src = source(play)
             val seeds = seeds()
-            val chips = op.known?.takeIf { it.cardId == cardId } ?: HandCasts.chips(src, definitions, viewer, cardId, offered, seeds)
+            val chips = op.known?.takeIf { it.cardId == cardId } ?: HandCasts.chips(src, definitions, caster, cardId, offered, seeds)
                 ?: return Outcome.Drop(cant).also { AppLog.info("cast", "Cast of $name ($cardId) from the hand refused: no way to cast it now") }
             if (!chips.affordable) {
                 // Prod reports V5LJML, SFBXD9: which ways the card has and that none can be done now
@@ -198,16 +200,16 @@ class CastSessions(private val viewer: String, private val log: EngineLog = Engi
             }
             if (!chips.choice) {
                 val chip = chips.chips.first()
-                val flow = try { CastFlow.start(src, viewer, chip.input, seeds, extras = chip.times, quick = op.quick) }
+                val flow = try { CastFlow.start(src, caster, chip.input, seeds, extras = chip.times, quick = op.quick) }
                     catch (_: IllegalArgumentException) { return Outcome.Drop(cant) }
                 return settle(flow, fresh = true, waits = null, op.autotap, keep = null, ways = listOf(chip.input))
             }
             // The panel: the first way the player can pay, its extras off
-            val first = HandCasts.options(src, definitions, viewer, cardId, offered, 0, emptyList(), seeds) ?: return Outcome.Drop(cant)
+            val first = HandCasts.options(src, definitions, caster, cardId, offered, 0, emptyList(), seeds) ?: return Outcome.Drop(cant)
             val way = first.ways.indexOfFirst { it.affordable }.coerceAtLeast(0)
-            val options = if (way == 0) first else HandCasts.options(src, definitions, viewer, cardId, offered, way, emptyList(), seeds)
+            val options = if (way == 0) first else HandCasts.options(src, definitions, caster, cardId, offered, way, emptyList(), seeds)
                 ?: return Outcome.Drop(cant)
-            val flow = try { CastFlow.start(src, viewer, options.chosen.input, seeds, extras = options.times, extraKeys = options.extras.map { it.key },
+            val flow = try { CastFlow.start(src, caster, options.chosen.input, seeds, extras = options.times, extraKeys = options.extras.map { it.key },
                 quick = op.quick) }
                 catch (_: IllegalArgumentException) { return Outcome.Drop(cant) }
             return settle(flow, fresh = true, waits = WAYS_OPEN, op.autotap, keep = null, ways = listOf(options.chosen.input), hand = options,
@@ -218,10 +220,10 @@ class CastSessions(private val viewer: String, private val log: EngineLog = Engi
             val play = board()
             val input = op.input
             val ways = if (input is Input.Activate) listOf(input)
-                else AutomatumBoards.handPlays(play, viewer).of(op.cardId).takeIf { input in it } ?: listOf(input)
+                else AutomatumBoards.handPlays(play, caster).of(op.cardId).takeIf { input in it } ?: listOf(input)
             val name = cardName(play, op.cardId)
             val flow = try {
-                CastFlow.start(source(play), viewer, input, seeds(), quick = op.quick)
+                CastFlow.start(source(play), caster, input, seeds(), quick = op.quick)
             } catch (_: IllegalArgumentException) {
                 return Outcome.Drop(if (input is Input.Activate) "$name: that can't be done now." else cantNow(play, op.cardId))
             }
@@ -231,12 +233,12 @@ class CastSessions(private val viewer: String, private val log: EngineLog = Engi
         fun handChoice(f: CastFlow, op: CastOp.HandChoice): Outcome {
             val play = board()
             val c = op.choices
-            val offered = AutomatumBoards.handPlays(play, viewer).of(f.cardId)
+            val offered = AutomatumBoards.handPlays(play, caster).of(f.cardId)
             // ZON-113 (owner, 2026-12-24): another way keeps the extras it has too, as long as they can be paid
-            val times = HandCasts.keptExtras(source(play), viewer, offered, f, op.way, op.times, seeds())
+            val times = HandCasts.keptExtras(source(play), caster, offered, f, op.way, op.times, seeds())
             if (times != op.times) AppLog.info("cast", "${f.cardId}: way ${op.way} chosen with its extras paid $times times (the way before: ${op.times})")
             // STK-140: the counts as sent reach their extras by name; those kept for another way are in the order of its own extras
-            val options = HandCasts.options(source(play), AutomatumBoards.definitions(play), viewer, f.cardId, offered, op.way, times, seeds(),
+            val options = HandCasts.options(source(play), AutomatumBoards.definitions(play), caster, f.cardId, offered, op.way, times, seeds(),
                 op.keys.takeIf { times == op.times }) ?: return Outcome.Refuse(NOT_ALLOWED)
             val next = try { f.withChoice(options.chosen.input, options.times, options.extras.map { it.key }) } catch (_: IllegalArgumentException) {
                 return Outcome.Refuse(NOT_ALLOWED)
@@ -319,8 +321,8 @@ class CastSessions(private val viewer: String, private val log: EngineLog = Engi
             return try {
                 // A hand card's panel: its ways and extras worked out again on the new board
                 val options = op.hand?.let {
-                    HandCasts.options(source(play), AutomatumBoards.definitions(play), viewer, f.cardId,
-                        AutomatumBoards.handPlays(play, viewer).of(f.cardId), it.way, it.times, seeds(), it.keys)
+                    HandCasts.options(source(play), AutomatumBoards.definitions(play), caster, f.cardId,
+                        AutomatumBoards.handPlays(play, caster).of(f.cardId), it.way, it.times, seeds(), it.keys)
                 }
                 settle(f.on(source(play)), fresh = true, waits = "worked out again on a new board", c.autotap, c.keep, c.custom, clear = false, hand = options, picks = c.taps.taps())
             } catch (_: Exception) {

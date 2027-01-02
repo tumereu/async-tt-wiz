@@ -330,16 +330,6 @@ docs_only() { # docs_only <changed paths...>
 slot=${ATW_GRADLE_SLOT:-$wt/arcanum-tools/set-work/bin/gradle-slot.sh}
 n=0
 broke= # the log of the stage that failed last
-# Over a long gate the gate's own Kotlin daemon can outgrow its heap and spend its time collecting garbage: a
-# compile hung on it for 1h40m, another failed "GC overhead limit exceeded" (2026-12-15, three set lanes at once);
-# 5 GB ran out compiling the whole parser and engine test suites while set lanes built (2026-12-22), so 7 GB.
-gate_daemon_bloated() { # resident past 8 GB: the 7 GB heap full, plus the JVM's own memory
-    local p kb
-    for p in $(gate_daemon); do
-        kb=$(ps -o rss= -p "$p" 2>/dev/null) && [ "${kb:-0}" -gt 8388608 ] && return 0
-    done
-    return 1
-}
 # A stage that compiles another target set (the Wasm compiles after the JVM suites) in the daemon of the stage before starts
 # with that one's heap still full and outgrew the 7 GB: 20-30 minutes lost per light gate, or killed by the kernel
 # (2026-12-28). So every build of the gate starts with a fresh daemon.
@@ -353,23 +343,12 @@ stop_daemon() { # stops the gate's own Kotlin daemon, if there is one, says so, 
         say "[$name] stopped the gate's Kotlin daemon of the build before (pid $p, $((kb / 1024)) MB resident): this build starts with a fresh heap"
     done
 }
-run_slot() { # run_slot <gradle arguments...>: the stage's build, into $out, with a fresh Kotlin daemon; one that
-    # stays bloated for 3 minutes is stopped, so the build fails like a killed daemon and gets the out-of-memory retry
-    # instead of hanging
+run_slot() { # run_slot <gradle arguments...>: the stage's build, into $out, with a fresh Kotlin daemon
     stop_daemon
-    # the mark tells the gate's Kotlin daemon from workers' (gate_daemon)
+    # the mark tells the gate's Kotlin daemon from workers' (gate_daemon); in the background and waited for, so that
+    # stopping the gate (a trap) doesn't wait for the build
     (cd "$wt" && ATW_KOTLIN_MARK="-Datw.kotlin.daemon=merge-gate -Datw.kotlin.daemon.worktree=$wt" "$slot" "$@") >"$out" 2>&1 &
-    local pid=$! hot=0
-    while kill -0 "$pid" 2>/dev/null; do
-        sleep 10
-        if gate_daemon_bloated; then hot=$((hot + 1)); else hot=0; fi
-        if [ $hot -ge 18 ]; then
-            say "[$name] the gate's Kotlin daemon has been past its heap for 3 minutes: stopping it"
-            gate_daemon | xargs -r kill
-            hot=0
-        fi
-    done
-    wait "$pid"
+    wait $!
 }
 lost() { # lost <log>: the build lost the Kotlin daemon, in its last run (gradle-slot.sh runs it once more by itself)
     awk '/^gradle-slot: .*running once more/ {lost = 0} /Connection to the Kotlin daemon has been unexpectedly lost/ {lost = 1}

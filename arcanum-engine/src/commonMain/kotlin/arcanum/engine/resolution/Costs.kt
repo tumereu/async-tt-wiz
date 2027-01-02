@@ -292,7 +292,38 @@ internal object Costs {
         // something else done to an object after one is moved away is done to another
         val firstMove = open.indexOfFirst { it.moves }
         if (firstMove >= 0) open.drop(firstMove).filter { !it.moves }.forEach { groups += moves + it }
-        return groups.all { group -> group.size < 2 || arcanum.engine.casting.Costs.eachHasItsOwn(group.flatMap { u -> List(u.least) { u.options } }) }
+        return groups.all { group -> group.size < 2 || arcanum.engine.casting.Costs.eachHasItsOwn(group.flatMap { u -> List(u.least) { u.options } }) && totalsApart(scope, group) }
+    }
+
+    // cr 68
+    /** A part of a cost to be given objects: [need] in all, [worth] what each object that can pay it counts for (1 each where only their number matters). */
+    private class Place(val need: Int, val worth: Map<ObjectId, Int>)
+
+    /** Whether the parts of [group], which can't share an object, can all be paid when some need objects with a total ("collect evidence 3" for each of two
+     * age counters): each with objects of its own that reach it (CR 118.3, 702.24a). A search stopped at [MAX_PLACED] says yes (deny only with proof). */
+    private fun totalsApart(scope: Scope, group: List<Use>): Boolean {
+        val e = scope.eval()
+        val places = group.map { u ->
+            val total = (arcanum.engine.casting.Costs.objectsOf(u.part) as? CostObjects.Choose)?.total
+            if (total == null) Place(u.least, u.options.associateWith { 1 })
+            else Place(scope.value(total.atLeast), u.options.associateWith { e.property(total.property, it).coerceAtLeast(0) })
+        }.filter { it.need > 0 }
+        if (places.size < 2 || group.none { (arcanum.engine.casting.Costs.objectsOf(it.part) as? CostObjects.Choose)?.total != null }) return true
+        // the objects worth most first, each to the place that lacks most: what finds a way soonest
+        val objects = places.flatMap { it.worth.keys }.distinct().sortedByDescending { id -> places.maxOf { it.worth[id] ?: 0 } }
+        val left = places.map { p -> IntArray(objects.size + 1).also { sums -> for (i in objects.indices.reversed()) sums[i] = sums[i + 1] + (p.worth[objects[i]] ?: 0) } }
+        val most = IntArray(objects.size + 1).also { sums -> for (i in objects.indices.reversed()) sums[i] = sums[i + 1] + places.maxOf { it.worth[objects[i]] ?: 0 } }
+        val seen = mutableSetOf<Pair<Int, List<Int>>>()
+        fun place(i: Int, lacks: List<Int>): Boolean {
+            if (lacks.all { it <= 0 }) return true
+            if (i == objects.size || lacks.sum() > most[i] || lacks.indices.any { lacks[it] > left[it][i] }) return false
+            if (seen.size >= MAX_PLACED) return true
+            if (!seen.add(i to lacks)) return false
+            return lacks.indices.filter { lacks[it] > 0 && (places[it].worth[objects[i]] ?: 0) > 0 }.sortedByDescending { lacks[it] }.any { p ->
+                place(i + 1, lacks.mapIndexed { j, n -> if (j == p) (n - places[p].worth.getValue(objects[i])).coerceAtLeast(0) else n })
+            } || place(i + 1, lacks)
+        }
+        return place(0, places.map { it.need })
     }
 
     /** The parts of [uses] whose objects are chosen, without the objects the others name: "this creature and a creature" are two. */
@@ -397,6 +428,9 @@ internal object Costs {
 
     /** How many ways the rest of a cost could be paid are tried for its mana. */
     private const val MAX_TRIED = 40
+
+    /** How many steps of giving objects to the parts of a cost are tried ([totalsApart]). */
+    private const val MAX_PLACED = 20_000
 
     // cr 47
     /** What [cost] reduced by [less] may be, the payer's choice: how its hybrid and Phyrexian symbols are paid is chosen before the reduction applies (CR 118.13b, 118.7a). */
@@ -700,7 +734,13 @@ internal object Costs {
                 // mkm sweep: what a keyword action as a cost exiles is kept as this object's memory too, as the casting path keeps it
                 // (CR 607.2a: "you may collect evidence 1" in a triggered ability, then "each card exiled with it")
                 val bind = part.bind ?: part.remember?.let { "remembered:$it" }
-                Effects.perform(scope, arcanum.api.Effect.Action(part.action, bind))
+                // cr 68: cards that leave enough for the rest of the cost (CR 118.3, 702.24a)
+                val action = part.action
+                if (action is arcanum.api.KeywordAction.CollectEvidence) {
+                    val exile = arcanum.engine.casting.Costs.asCostPart(part) as CostPart.Exile
+                    val chosen = choose(scope, payer, exile, exile.what, exile.from, "exile", later, text = Effects.evidenceText(scope.value(action.amount)))
+                    Effects.collected(scope, chosen, bind)
+                } else Effects.perform(scope, arcanum.api.Effect.Action(action, bind))
                 part.remember?.let { key -> keep(scope, key, (bind?.let { scope.names[it] } as? NamedValue.Objects)?.ids.orEmpty()) }
             }
             // Only a casting cost (gift, CR 702.174a)
@@ -848,7 +888,7 @@ internal object Costs {
     /** The objects [payer] pays [part] with: those it names ([what]), or their choice among those that leave [later], the parts paid after it,
      * payable (aer sweep, CR 118.3); [used]: chosen already for parts of the same event. */
     private fun choose(scope: Scope, payer: PlayerId, part: CostPart, what: CostObjects, zone: Zone, verb: String, later: List<CostPart>,
-                       used: Set<ObjectId> = emptySet(), extra: (ObjectId) -> Boolean = { true }): List<ObjectId> {
+                       used: Set<ObjectId> = emptySet(), text: String = "Choose to $verb", extra: (ObjectId) -> Boolean = { true }): List<ObjectId> {
         val options = candidates(scope, payer, what, zone, extra)
         if (what !is CostObjects.Choose) return options
         // I-D18: a forced choice of cards only the payer sees ("discard a land card" with one land card in hand)
@@ -866,11 +906,12 @@ internal object Costs {
         // aer sweep: only objects with enough others that share the quality; the chosen ones all share it (CR 118.3, 201.2)
         val sharing = what.shared?.let { q -> leaving.filter { a -> leaving.count { b -> b != a && e.shares(q, a, b) } >= (n ?: 1) - 1 } } ?: leaving
         // cr 24, CR 701.59a: any number of cards with a total of 0 or more can be none
-        val chosen = if (total != null) scope.act.chooseReaching(payer, scope.self, sharing, if (!total.exactly && scope.value(total.atLeast) <= 0) 0 else 1, total.copy(atLeast = arcanum.api.Value.Fixed(scope.value(total.atLeast))), "Choose to $verb")
-            else scope.act.chooseObjects(payer, scope.self, sharing, count(scope, what), n, "Choose to $verb", hidden)
+        val chosen = if (total != null) scope.act.chooseReaching(payer, scope.self, sharing, if (!total.exactly && scope.value(total.atLeast) <= 0) 0 else 1, total.copy(atLeast = arcanum.api.Value.Fixed(scope.value(total.atLeast))), text)
+            else scope.act.chooseObjects(payer, scope.self, sharing, count(scope, what), n, text, hidden)
         what.shared?.let { q -> require(chosen.all { a -> chosen.all { b -> a == b || e.shares(q, a, b) } }) { "The chosen objects must share $q" } }
         what.distinct?.let { d -> require(distinctEnough(scope, what, chosen)) { "They must have ${d.atLeast} or more different ${d.quality} among them" } }
-        if (judged && chosen.size > 1 && chosen.size < sharing.size) require(leavesRest(chosen)) { NOTHING_LEFT }
+        // cr 68: for a total, all of them may be more than it takes
+        if (judged && chosen.size > 1 && (total != null || chosen.size < sharing.size)) require(leavesRest(chosen)) { NOTHING_LEFT }
         // cr 53: what this removes counters from leaves enough for the same again (CR 118.3)
         if (part is CostPart.RemoveCounters && !part.distributed && chosen.size < options.size) {
             val again = later.count { it == part }

@@ -1,0 +1,1 @@
+3: A copy of a melded creature with another creature mutated under it now has the mutated creature's abilities too.

@@ -1,0 +1,1 @@
+3: A Room now enters with the cost and colour of the half you cast, so cards that make some permanents enter tapped or with counters treat it correctly.

@@ -1,0 +1,1 @@
+3: Attacking a planeswalker still counts for the rest of the turn when that planeswalker has become something else.

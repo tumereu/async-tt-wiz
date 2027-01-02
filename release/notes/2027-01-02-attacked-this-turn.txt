@@ -1,0 +1,1 @@
+3: "If you attacked this turn" now stays true when your attacker had an attack trigger and has since changed controller or type.

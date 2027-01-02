@@ -155,6 +155,9 @@ internal object InrPhrases {
         // mkm chunk 08: Living Conundrum "there are no cards in your library"
         if (text == "your library has no cards in it" || text == "there are no cards in your library")
             return Condition.Not(Condition.Exists(Filters.all(ObjectFilter.InZone(arcanum.api.Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)), atLeast = 1))
+        // ala chunk 02a: Immortal Coil "there are no cards in your graveyard"
+        if (text == "there are no cards in your graveyard")
+            return Condition.Not(Condition.Exists(Filters.all(ObjectFilter.InZone(arcanum.api.Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You)), atLeast = 1))
         // inr chunk 07: Lupine Prototype "a player has no cards in hand" (any player, CR 402)
         if (text == "a player has no cards in hand")
             return Condition.PlayerExists(PlayerFilter.Where(Condition.Compare(Value.HandSize(Players.Tested), Comparison.Equal, Value.Fixed(0))), atLeast = 1)

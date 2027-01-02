@@ -62,7 +62,8 @@ class MayTitlesTest {
         "You may have this creature enter with a +1/+1 counter on it." to "Enter with a counter?",
         "You may have it deal 2 damage to target creature." to "Deal damage?", "You may have it fight another target creature." to "Fight?",
         "You may have this Equipment become a 2/1 Construct artifact creature." to "Become a creature?", "You may have it become a copy of that card." to "Become a copy?",
-        "You may have target opponent draw a card." to "Have them draw?", "You may have your life total become the total toughness of creatures you control." to "Change your life total?")
+        "You may have target opponent draw a card." to "Have them draw?", "You may have your life total become the total toughness of creatures you control." to "Change your life total?",
+        "You may have target creature block this creature this turn if able." to "Block?")
 
     // STK-285: "their" is the asked player's own when the sentence asks that player, the other's when it asks you
     @Test fun aPlayerAskedIsYou() = titled(

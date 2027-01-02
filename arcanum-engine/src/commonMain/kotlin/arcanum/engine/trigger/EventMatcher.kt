@@ -598,6 +598,9 @@ internal object EventMatcher {
                 RoleObjects(EventRole.Before, listOf(m.before.id)),
                 // cr 04, CR 713.8c, 731.3c: a merged or melded permanent's other cards too
                 RoleObjects(EventRole.After, listOf(m.after.id) + (if (m.from == Zone.Battlefield) m.parts.map { it.obj.id } else emptyList())),
+            ) + listOfNotNull(
+                // avr chunk 01, CR 303.4a, 608.2h: what an Aura or Equipment entered attached to, whatever it is attached to later
+                (m.after.attachedTo as? TargetRef.Object)?.takeIf { m.to == Zone.Battlefield }?.let { RoleObjects(EventRole.To, listOf(it.id)) },
             ),
             players = listOf(player),
         )

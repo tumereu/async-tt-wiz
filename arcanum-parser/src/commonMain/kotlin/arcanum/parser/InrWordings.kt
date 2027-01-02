@@ -18,7 +18,7 @@ internal object Inr {
     // inr chunk 01: Conduit of Storms: mana added later this turn (a delayed trigger, CR 603.7b)
     val ADD_AT_NEXT_MAIN_PHASE_THIS_TURN = Regex("""[Aa]dd ((?:\{[WUBRGC]\})+) at the beginning of your next main phase this turn\.""")
     // inr chunk 01: Garruk Relentless: "That creature deals damage equal to its power to him." (the earlier target fights back one way)
-    val THAT_CREATURE_DEALS_POWER_TO_SELF = Regex("""That creature deals damage equal to its power to (him|her|it)\.""")
+    val THAT_CREATURE_DEALS_POWER_TO_SELF = Regex("""That creature deals damage equal to its power to (.+?)\.""")
     // inr chunk 01: Garruk, the Veil-Cursed: "Sacrifice a creature. If you do, …" (CR 701.21a)
     val SACRIFICE_A_IF_YOU_DO = Regex("""(Sacrifice an? [^.]+?)\. If you do, (.+)""")
     val NAMES_THE_SACRIFICED = Regex("""\bthat (?:creature|permanent|artifact|land|card)\b|\bthe sacrificed\b""")
@@ -155,6 +155,9 @@ internal object InrPhrases {
         // mkm chunk 08: Living Conundrum "there are no cards in your library"
         if (text == "your library has no cards in it" || text == "there are no cards in your library")
             return Condition.Not(Condition.Exists(Filters.all(ObjectFilter.InZone(arcanum.api.Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)), atLeast = 1))
+        // ala chunk 02a: Immortal Coil "there are no cards in your graveyard"
+        if (text == "there are no cards in your graveyard")
+            return Condition.Not(Condition.Exists(Filters.all(ObjectFilter.InZone(arcanum.api.Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You)), atLeast = 1))
         // inr chunk 07: Lupine Prototype "a player has no cards in hand" (any player, CR 402)
         if (text == "a player has no cards in hand")
             return Condition.PlayerExists(PlayerFilter.Where(Condition.Compare(Value.HandSize(Players.Tested), Comparison.Equal, Value.Fixed(0))), atLeast = 1)

@@ -29,6 +29,11 @@ import kotlinx.serialization.Serializable
  */
 @Serializable
 sealed interface Continuation {
+    // avr chunk 03b
+    /** In a process being repeated (CR 608.2c): the index of its next [step], after [times] whole runs of it. */
+    @Serializable
+    data class Repeating(val times: Int = 0, val step: Int = 0)
+
     val then: Continuation?
 
     /** Casting a spell (CR 601.2) or activating an ability (CR 602.2), at [stage]. [made] are the changes made so far,
@@ -73,6 +78,10 @@ sealed interface Continuation {
         val kept: List<Change> = emptyList(),
         /** The game's timestamp counter before [kept] ([Paying.keptFrom]). */
         val keptFrom: Long = 0,
+        // avr chunk 03b
+        /** Where a repeated process ([arcanum.api.Step.RepeatWhile]) that is the step [step] is: its steps done so far are committed like any other, so what an earlier
+         * one did ("Exile the top card of your library") is seen while a later one asks ("you may put it onto the battlefield"). Null: at its beginning. */
+        val repeating: Repeating? = null,
     ) : Continuation
 
     /** Triggered abilities waiting to be put on the Stack (CR 603.3), next time a player would get priority; asks for

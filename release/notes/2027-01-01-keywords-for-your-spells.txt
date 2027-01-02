@@ -1,0 +1,1 @@
+3: Rules fix: web-slinging or emerge that a permanent gives to spells you cast is now only for your own spells, other players' cards you cast included, and no longer for your opponents' spells.

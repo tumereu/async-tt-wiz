@@ -223,6 +223,11 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
     /** Whether life can't pay toward this cast's or activation's cost (CR 119.4, 601.2h, 602.2b; [Mana.lifeBarred]). */
     val lifeBarred: Boolean by lazy { Mana.lifeBarred(snap.view, player, isManaAbility) }
     val isSpecialAction = ability is Ability.SpecialAction
+    // cr 73
+    /** A special action that exiles its source from the top of a library (plot, CR 702.170f): the card is exiled before the mana abilities paying for it: a triggered one
+     * (CR 605.1b) may draw or mill what is then the top card. From a hand nothing but its player's own choice takes it. */
+    val exiledFirst: Boolean = isSpecialAction && base.obj(sourceId)?.zone == Zone.Library &&
+        (((ability as Ability.SpecialAction).instructions.steps.firstOrNull() as? Step.Do)?.effect as? Effect.Move)?.let { it.objects == arcanum.api.Objects.Self && it.to.zone == Zone.Exile } == true
     /** The ability's own cost change: "This ability costs {1} less to activate for each …"; mkm: a disguise cost's "This cost is reduced by
      * {1} for each …" on the special action (CR 118.7). */
     private val ownCostChange: CostChange? get() = (ability as? Ability.Activated)?.rules?.costChange ?: (ability as? Ability.SpecialAction)?.costChange
@@ -268,7 +273,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         // ogw fixes: what it needs where it is for something else (counters to remove from it, a card to reveal)
         val needed = mutableSetOf<ObjectId>()
         // ogw sweep, CR 116.2: a special action is about its source, which is still there when it's done: the creature turned face up, the card plotted, the door unlocked
-        if (isSpecialAction) needed += sourceId
+        if (isSpecialAction && !exiledFirst) needed += sourceId
         val life = mutableListOf<arcanum.engine.mana.LifeAmount>()
         total.parts.forEach { kp ->
             // cr 64: and the object whose effect gave the ability ("Sacrifice [this Equipment]")
@@ -571,6 +576,16 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
                     prototypedAsWell = prototypedToo))
             }
         }.let { s -> Snapshot(s) { (if (paid.isEmpty() && alternativeKeyword == null) base.viewCache?.provisional(item) { Layers.view(s) } else null) ?: Layers.view(s) } }
+    }
+
+    // cr 73
+    /** [now], the board as the costs are paid, with the spell as its alternative cost makes it (prototyped, bestowed), which is recorded on it only once it is paid (CR 719.3b, 702.103b). */
+    fun asItIsCast(now: Snapshot): Snapshot {
+        val keyword = provisionalAlternative()?.takeIf { Legality.changesCharacteristics(it) } ?: return now
+        val spell = now.state.obj(itemId)?.takeIf { it.cast?.alternative == null } ?: return now
+        return Snapshot(now.state.deepCopy().also { s ->
+            s._objects[itemId] = spell.copy(cast = (spell.cast ?: arcanum.engine.state.CastFacts()).copy(alternative = arcanum.engine.state.PaidCost(keyword, 1)))
+        }, now.prefs)
     }
 
     /** mid chunk 10: the keyword of the alternative cost or keyword permission (disturb, flashback) the spell is cast for, as it will be recorded
@@ -1579,14 +1594,24 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
      * ("Sacrifice this creature, Sacrifice a creature"). */
     private fun notUsedByOthers(kp: KeyedPart, choice: Costs.ObjectChoice): Costs.ObjectChoice {
         val uses = Costs.usesOf(kp.part) ?: return choice
-        val used = total.parts.filter { it.key != kp.key && Costs.usesOf(it.part) == uses }.flatMap { other ->
-            when (val what = Costs.objectsOf(other.part)) {
-                arcanum.api.CostObjects.Self -> listOf(sourceId)
-                is arcanum.api.CostObjects.These -> if (Costs.mayBeNone(what.objects)) emptyList() else eval.objects(what.objects)
-                else -> (choices.names[OBJECTS + other.key] as? NamedValue.Objects)?.ids.orEmpty()
-            }
-        }.toSet()
+        val used = total.parts.filter { it.key != kp.key && Costs.usesOf(it.part) == uses }.flatMap(::objectsFor).toSet()
         return if (used.isEmpty()) choice else choice.copy(options = choice.options.filter { it !in used })
+    }
+
+    /** The objects [kp] is paid with: those chosen for it or those it names. */
+    private fun objectsFor(kp: KeyedPart): List<ObjectId> = when (val what = Costs.objectsOf(kp.part)) {
+        arcanum.api.CostObjects.Self -> listOf(sourceId)
+        is arcanum.api.CostObjects.These -> if (Costs.mayBeNone(what.objects)) emptyList() else eval.objects(what.objects)
+        else -> (choices.names[OBJECTS + kp.key] as? NamedValue.Objects)?.ids.orEmpty()
+    }
+
+    // cr 73
+    /** CR 601.2h: the parts of the total cost, paid in any order, to pay before those that move an object ("return a creature you control to its owner's hand"): what taps that object for
+     * another (teamwork), or takes counters from it. */
+    val beforeMoving: Set<String> by lazy {
+        val (moving, others) = total.parts.partition { Costs.usesOf(it.part) == Costs.Uses.Moves }
+        val moved = moving.flatMap(::objectsFor).toSet()
+        if (moved.isEmpty()) emptySet() else others.filter { kp -> objectsFor(kp).any { it in moved } }.map { it.key }.toSet()
     }
 
     // cr 62

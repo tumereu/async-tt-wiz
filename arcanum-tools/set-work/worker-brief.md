@@ -50,7 +50,7 @@ Your chunk file shows each card's verdict from `plan.tsv`.
   chunk creates `<Code>Cards.kt` in its package with the generic helpers it needs copied from the most recently worked
   set's helper file (named in `helpers.md`), not that set's set-specific ones.
 - Each test card has an invented name, never a real card's and never one another test defines differently (engine test
-  names are global); `InventedNamesTest` (in `--full`) checks both, and `grep -x -F "<name>" ~/projects/atw-cache/all-card-names.txt`
+  names are global); `InventedNamesTest` (in `--diff`) checks both, and `grep -x -F "<name>" ~/projects/atw-cache/all-card-names.txt`
   checks one name at once. Use the exact oracle text with the name replaced; change cost and subtypes only where it doesn't
   affect play.
 - Expected values come from the oracle text and the CR, never copied from parser output. Cite CR numbers in the test name or
@@ -62,13 +62,13 @@ oracle text and the CR. A real misread gets its parser rule fixed generally, wit
 alarm gets a test showing the model right. Name each one and which it was in your reply.
 
 ## Finish
-- While working: `bin/set-tests.sh <code> ['<pattern of a shared test class you changed>' ...]`: one Gradle call for your
-  set's parser and engine tests, printing counts and failures only.
+- While working: `bin/set-tests.sh <code> ['<pattern of another test class>' ...]`: one Gradle call for your set's parser and
+  engine tests and the test classes the branch's commits changed, printing counts and failures only.
   Before your set's parser test folder exists it runs the whole parser suite (about a minute).
   Extra patterns apply to the engine only once your set's engine test folder exists.
-- Last: `bin/set-tests.sh <code> --full`: the whole parser and engine suites (without the engine's long random-game and
-  fuzz classes, which later steps run), the automatum and Wasm compiles, `InventedNamesTest`, and a comparison of every
-  card's model with the set's starting point. Supported cards changed outside your set, cube changes and cards no longer
+- Last, after committing: `bin/set-tests.sh <code> --diff`: the same tests, the automatum compile, `InventedNamesTest`, and a
+  comparison of every card's model with the set's starting point. The whole suites run on master after the merge: don't run
+  them. Supported cards changed outside your set, cube changes and cards no longer
   read must all be 0, or named in your reply with the reason. Check each held-out card it lists as read differently and fix
   any now wrong; `cards of other running sets read differently` are cards another set is working on that no test guards
   yet: check each against its text (`bin/set-cards.py <THEIR CODE> <name>`) and fix your rule if it now reads one wrongly.
